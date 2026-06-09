@@ -63,7 +63,9 @@ interface SalonRepository : JpaRepository<Salon, UUID> {
         LEFT JOIN LATERAL (
             SELECT AVG(rv.rating)::DOUBLE PRECISION AS avg_rating,
                    COUNT(*)::BIGINT AS review_count
-            FROM reviews rv WHERE rv.salon_id = s.id
+            FROM reviews rv
+            JOIN master_profiles mp_r ON mp_r.id = rv.master_id
+            WHERE mp_r.salon_id = s.id AND rv.moderation_status = 'APPROVED'
         ) r ON true
         WHERE s.is_active = true
           AND s.deletion_finalized_at IS NULL
@@ -140,7 +142,9 @@ interface SalonRepository : JpaRepository<Salon, UUID> {
         FROM salons s
         LEFT JOIN LATERAL (
             SELECT AVG(rv.rating)::DOUBLE PRECISION AS avg_rating
-            FROM reviews rv WHERE rv.salon_id = s.id
+            FROM reviews rv
+            JOIN master_profiles mp_r ON mp_r.id = rv.master_id
+            WHERE mp_r.salon_id = s.id AND rv.moderation_status = 'APPROVED'
         ) r ON true
         WHERE s.is_active = true
           AND s.deletion_finalized_at IS NULL

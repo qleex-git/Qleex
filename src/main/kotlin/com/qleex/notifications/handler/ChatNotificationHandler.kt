@@ -72,18 +72,18 @@ class ChatNotificationHandler(
 
     override fun handle(type: DomainEventType, payload: String) {}
 
-    override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
+    override fun handle(type: DomainEventType, payload: String, outboxEventId: UUID) {
         try {
             val data = objectMapper.readValue(payload, ChatMessageEventData::class.java)
-            handleInbox(data, aggregateId)
-            handleTelegram(data, aggregateId)
-            handlePush(data, aggregateId)
+            handleInbox(data, outboxEventId)
+            handleTelegram(data, outboxEventId)
+            handlePush(data, outboxEventId)
         } catch (e: Exception) {
-            log.error("ChatNotificationHandler failed for {}: {}", aggregateId, e.message)
+            log.error("ChatNotificationHandler failed for {}: {}", outboxEventId, e.message)
         }
     }
 
-    private fun handleInbox(data: ChatMessageEventData, aggregateId: UUID) {
+    private fun handleInbox(data: ChatMessageEventData, outboxEventId: UUID) {
         inboxService.create(
             recipientId = data.recipientId,
             type = NotificationType.CHAT_MESSAGE,
@@ -94,14 +94,14 @@ class ChatNotificationHandler(
         )
     }
 
-    private fun handleTelegram(data: ChatMessageEventData, aggregateId: UUID) {
+    private fun handleTelegram(data: ChatMessageEventData, outboxEventId: UUID) {
         val chatId = data.recipientTelegramChatId ?: return
         // Phase A1 — dispatch gate. TELEGRAM channel always-on today but
         // routed through dispatch for counter emission + future flexibility.
         if (!shouldDispatchVia(NotificationChannel.TELEGRAM, data.recipientId)) return
         // Wave 2b.5 \u2014 two-layer guard:
         //   1. Persistent dedup (outer): blocks an outbox replay of the
-        //      same aggregateId once the handler has processed it.
+        //      same outboxEventId once the handler has processed it.
         //   2. In-burst Redis debounce (inner): rate-limits parallel chat
         //      bursts within a 5-min window; surplus messages collapse
         //      into a summary on subsequent reads.
@@ -111,7 +111,7 @@ class ChatNotificationHandler(
         // through; rate-limit-skip is a feature of this handler, and
         // re-running the handler from an outbox replay must not unblock
         // the user's in-burst limit.
-        telegramDedup.onceForUser(aggregateId, data.recipientId, DomainEventType.CHAT_MESSAGE_SENT.name) {
+        telegramDedup.onceForUser(outboxEventId, data.recipientId, DomainEventType.CHAT_MESSAGE_SENT.name) {
             val debounceKey = "chat:tg:${data.bookingId}:${data.recipientId}"
             try {
                 val isFirst = redisTemplate.opsForValue().setIfAbsent(debounceKey, "1", TELEGRAM_DEBOUNCE_TTL) ?: true
@@ -148,11 +148,11 @@ class ChatNotificationHandler(
             .replace(">", "&gt;")
             .replace("\"", "&quot;")
 
-    private fun handlePush(data: ChatMessageEventData, aggregateId: UUID) {
+    private fun handlePush(data: ChatMessageEventData, outboxEventId: UUID) {
         if (!pushProperties.enabled) return
 
         val userId = data.recipientId
-        if (deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(aggregateId, NotificationChannel.PUSH, userId)) return
+        if (deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(outboxEventId, NotificationChannel.PUSH, userId)) return
 
         // Phase A1 — dispatch gate. Replaces redundancy with the
         // isChannelEnabled check below as defence-in-depth; counter emitted.
@@ -160,7 +160,7 @@ class ChatNotificationHandler(
             val user = userRepository.findById(userId).orElse(null) ?: return
             deliveryRepository.save(
                 NotificationDelivery(
-                    outboxEventId = aggregateId, user = user, channel = NotificationChannel.PUSH,
+                    outboxEventId = outboxEventId, user = user, channel = NotificationChannel.PUSH,
                     eventType = "CHAT_MESSAGE_SENT", recipient = "push:$userId",
                     status = DeliveryStatus.SKIPPED, maxAttempts = 3,
                 ),
@@ -174,7 +174,7 @@ class ChatNotificationHandler(
         if (!enabled) {
             deliveryRepository.save(
                 NotificationDelivery(
-                    outboxEventId = aggregateId, user = user, channel = NotificationChannel.PUSH,
+                    outboxEventId = outboxEventId, user = user, channel = NotificationChannel.PUSH,
                     eventType = "CHAT_MESSAGE_SENT", recipient = "push:$userId",
                     status = DeliveryStatus.SKIPPED, maxAttempts = 3,
                 )
@@ -184,7 +184,7 @@ class ChatNotificationHandler(
 
         val pushPayload = pushContentBuilder.buildChatPush(data) ?: return
         val delivery = NotificationDelivery(
-            outboxEventId = aggregateId, user = user, channel = NotificationChannel.PUSH,
+            outboxEventId = outboxEventId, user = user, channel = NotificationChannel.PUSH,
             eventType = "CHAT_MESSAGE_SENT", recipient = "push:$userId", maxAttempts = 3,
         )
         delivery.attempts = 1

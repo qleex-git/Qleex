@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -458,7 +459,12 @@ class EmailCampaignLifecycleIntegrationTest : AbstractIntegrationTest() {
             actorEmail = "admin-${admin.id}@test.com",
         )
         val approver = seedSecondAdmin()
-        return campaignService.approve(draft.id, "integration test auto-approval", approver)
+        val approved = campaignService.approve(draft.id, "integration test auto-approval", approver)
+        // approve() now sends a campaign-approved notification to the creator via
+        // emailDeliveryService.send. Reset the mock so each test counts only its own
+        // campaign-batch sends, not this setup-time side-effect.
+        clearInvocations(emailDeliveryService)
+        return approved
     }
 
     /**

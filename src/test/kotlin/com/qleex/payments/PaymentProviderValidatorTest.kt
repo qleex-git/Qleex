@@ -23,8 +23,9 @@ class PaymentProviderValidatorTest {
     @Test
     fun `passes when STUB on prod profile but payments disabled`() {
         // Offline Settlement Mode launch posture: payments off → STUB is correct.
+        // paymentsEnabled=false short-circuits the guard before activeProfiles is
+        // ever read, so stubbing the profile here would be an unnecessary stubbing.
         val env = mock<Environment>()
-        whenever(env.activeProfiles).thenReturn(arrayOf("prod"))
 
         assertDoesNotThrow {
             PaymentProviderValidator("STUB", false, env).validate()

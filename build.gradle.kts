@@ -253,6 +253,12 @@ tasks.register<Test>("integrationTest") {
     useJUnitPlatform {
         includeTags("integration")
     }
+    // Integration tests load several full Spring ApplicationContexts that the
+    // TestContext framework caches simultaneously (each distinct @TestPropertySource
+    // / @DynamicPropertySource set forks a new cached context). The default executor
+    // heap OOMs once a few are live; pin a generous max so context-cache pressure
+    // never manifests as spurious "Failed to load ApplicationContext" cascades.
+    maxHeapSize = "2g"
     shouldRunAfter(tasks.named("test"))
 }
 

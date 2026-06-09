@@ -110,7 +110,7 @@ class MagicLinkHttpSmokeTest {
         // Capture the link without exercising render/consent/provider — the send
         // returns a benign Sent result (AuthService ignores the value).
         doReturn(DeliveryResult.Sent("smoke")).whenever(magicLinkEmailService)
-            .sendMagicLink(any(), any(), anyOrNull(), any())
+            .sendMagicLink(any(), any(), anyOrNull(), any(), any())
         clearInvocations(magicLinkEmailService)
     }
 
@@ -133,7 +133,7 @@ class MagicLinkHttpSmokeTest {
     /** Pull the freshly-emitted `#token=` value out of the captured login URL. */
     private fun captureIssuedToken(email: String): String {
         val captor = argumentCaptor<String>()
-        verify(magicLinkEmailService).sendMagicLink(eq(email), captor.capture(), anyOrNull(), any())
+        verify(magicLinkEmailService).sendMagicLink(eq(email), captor.capture(), anyOrNull(), any(), any())
         val loginUrl = captor.firstValue
         assertTrue(loginUrl.contains("/auth/magic#token="), "login URL must carry a fragment token: $loginUrl")
         return loginUrl.substringAfter("#token=")

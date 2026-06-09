@@ -59,18 +59,18 @@ class RebookNotificationHandler(
         // 3-arg variant preferred
     }
 
-    override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
+    override fun handle(type: DomainEventType, payload: String, outboxEventId: UUID) {
         try {
             val data = objectMapper.readValue(payload, RebookReminderEventData::class.java)
-            handleInbox(data, aggregateId)
-            handleTelegram(data, aggregateId)
-            handlePush(data, aggregateId)
+            handleInbox(data, outboxEventId)
+            handleTelegram(data, outboxEventId)
+            handlePush(data, outboxEventId)
         } catch (e: Exception) {
-            log.error("Failed to handle rebook notification {}: {}", aggregateId, e.message)
+            log.error("Failed to handle rebook notification {}: {}", outboxEventId, e.message)
         }
     }
 
-    private fun handleInbox(data: RebookReminderEventData, aggregateId: UUID) {
+    private fun handleInbox(data: RebookReminderEventData, outboxEventId: UUID) {
         val slotInfo = data.nextSlotAt?.let { contentBuilder.formatSlotDateTime(it, data.masterTimezone) }
         inboxService.create(
             recipientId = data.clientId,
@@ -82,32 +82,32 @@ class RebookNotificationHandler(
         )
     }
 
-    private fun handleTelegram(data: RebookReminderEventData, aggregateId: UUID) {
+    private fun handleTelegram(data: RebookReminderEventData, outboxEventId: UUID) {
         val chatId = data.clientChatId ?: return
         // Phase A1 — dispatch gate (channel-off + quiet-hours + REBOOK_REMINDERS opt-out).
         if (!shouldDispatchVia(NotificationChannel.TELEGRAM, data.clientId)) return
         // Wave 2b.5 — content build is cheap and idempotent; keeping it
         // inside the closure mirrors the email/push legs which also
         // short-circuit the content path on dedup-skip.
-        telegramDedup.onceForUser(aggregateId, data.clientId, DomainEventType.REBOOK_REMINDER.name) {
+        telegramDedup.onceForUser(outboxEventId, data.clientId, DomainEventType.REBOOK_REMINDER.name) {
             val slotInfo = data.nextSlotAt?.let { contentBuilder.formatSlotDateTime(it, data.masterTimezone) }
             val text = contentBuilder.buildTelegramText(data.masterDisplayName, data.serviceName, slotInfo)
             notificationService.sendRebookReminder(chatId, text, data.deepLinkUrl)
         }
     }
 
-    private fun handlePush(data: RebookReminderEventData, aggregateId: UUID) {
+    private fun handlePush(data: RebookReminderEventData, outboxEventId: UUID) {
         if (!pushProperties.enabled) return
 
         if (deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(
-                aggregateId, NotificationChannel.PUSH, data.clientId)) return
+                outboxEventId, NotificationChannel.PUSH, data.clientId)) return
 
         // Phase A1 — dispatch gate.
         if (!shouldDispatchVia(NotificationChannel.PUSH, data.clientId)) {
             val user = userRepository.findById(data.clientId).orElse(null) ?: return
             deliveryRepository.save(
                 NotificationDelivery(
-                    outboxEventId = aggregateId,
+                    outboxEventId = outboxEventId,
                     user = user,
                     channel = NotificationChannel.PUSH,
                     eventType = DomainEventType.REBOOK_REMINDER.name,
@@ -125,7 +125,7 @@ class RebookNotificationHandler(
         if (!enabled) {
             deliveryRepository.save(
                 NotificationDelivery(
-                    outboxEventId = aggregateId,
+                    outboxEventId = outboxEventId,
                     user = user,
                     channel = NotificationChannel.PUSH,
                     eventType = DomainEventType.REBOOK_REMINDER.name,
@@ -139,7 +139,7 @@ class RebookNotificationHandler(
 
         val payload = pushContentBuilder.buildRebookPush(data)
         val delivery = NotificationDelivery(
-            outboxEventId = aggregateId,
+            outboxEventId = outboxEventId,
             user = user,
             channel = NotificationChannel.PUSH,
             eventType = DomainEventType.REBOOK_REMINDER.name,

@@ -73,19 +73,19 @@ class WaitlistNotificationHandler(
         // 3-arg variant preferred
     }
 
-    override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
+    override fun handle(type: DomainEventType, payload: String, outboxEventId: UUID) {
         try {
             val data = objectMapper.readValue(payload, WaitlistNotificationData::class.java)
-            handleInbox(data, aggregateId)
-            handleTelegram(data, aggregateId)
-            handlePush(data, aggregateId)
-            handleEmail(data, aggregateId)
+            handleInbox(data, outboxEventId)
+            handleTelegram(data, outboxEventId)
+            handlePush(data, outboxEventId)
+            handleEmail(data, outboxEventId)
         } catch (e: Exception) {
-            log.error("Failed to handle waitlist notification {}: {}", aggregateId, e.message)
+            log.error("Failed to handle waitlist notification {}: {}", outboxEventId, e.message)
         }
     }
 
-    private fun handleInbox(data: WaitlistNotificationData, aggregateId: UUID) {
+    private fun handleInbox(data: WaitlistNotificationData, outboxEventId: UUID) {
         inboxService.create(
             recipientId = data.clientId,
             type = NotificationType.WAITLIST_AVAILABLE,
@@ -96,7 +96,7 @@ class WaitlistNotificationHandler(
         )
     }
 
-    private fun handleTelegram(data: WaitlistNotificationData, aggregateId: UUID) {
+    private fun handleTelegram(data: WaitlistNotificationData, outboxEventId: UUID) {
         val chatId = data.clientChatId ?: return
         // Phase A1 (CRITICAL) — dispatch gate. TELEGRAM channel-off is a
         // no-op today (channel always-on per FE policy) but routing through
@@ -106,17 +106,17 @@ class WaitlistNotificationHandler(
         // Wave 2b.5 — gate on per-(event, user) Telegram dedup. The deep-link
         // build is intentionally inside the closure: it's cheap, and skipping
         // it on the no-op path matches the existing push/email legs' shape.
-        telegramDedup.onceForUser(aggregateId, data.clientId, DomainEventType.WAITLIST_SLOT_AVAILABLE.name) {
+        telegramDedup.onceForUser(outboxEventId, data.clientId, DomainEventType.WAITLIST_SLOT_AVAILABLE.name) {
             val deepLinkUrl = notificationService.buildWaitlistDeepLink(data)
             notificationService.sendWaitlistAvailable(chatId, data, deepLinkUrl)
         }
     }
 
-    private fun handlePush(data: WaitlistNotificationData, aggregateId: UUID) {
+    private fun handlePush(data: WaitlistNotificationData, outboxEventId: UUID) {
         if (!pushProperties.enabled) return
 
         if (deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(
-                aggregateId, NotificationChannel.PUSH, data.clientId)) return
+                outboxEventId, NotificationChannel.PUSH, data.clientId)) return
 
         // Phase A1 — dispatch gate. Replaces the channel-off check below
         // (kept for backward metric-tag compatibility — SKIPPED row still
@@ -125,7 +125,7 @@ class WaitlistNotificationHandler(
             val user = userRepository.findById(data.clientId).orElse(null) ?: return
             deliveryRepository.save(
                 NotificationDelivery(
-                    outboxEventId = aggregateId,
+                    outboxEventId = outboxEventId,
                     user = user,
                     channel = NotificationChannel.PUSH,
                     eventType = DomainEventType.WAITLIST_SLOT_AVAILABLE.name,
@@ -143,7 +143,7 @@ class WaitlistNotificationHandler(
         if (!enabled) {
             deliveryRepository.save(
                 NotificationDelivery(
-                    outboxEventId = aggregateId,
+                    outboxEventId = outboxEventId,
                     user = user,
                     channel = NotificationChannel.PUSH,
                     eventType = DomainEventType.WAITLIST_SLOT_AVAILABLE.name,
@@ -157,7 +157,7 @@ class WaitlistNotificationHandler(
 
         val payload = pushContentBuilder.buildWaitlistPush(data)
         val delivery = NotificationDelivery(
-            outboxEventId = aggregateId,
+            outboxEventId = outboxEventId,
             user = user,
             channel = NotificationChannel.PUSH,
             eventType = DomainEventType.WAITLIST_SLOT_AVAILABLE.name,
@@ -203,7 +203,7 @@ class WaitlistNotificationHandler(
      * Time-sensitive event: send is synchronous via LifecycleEmailService
      * (matching the security-alert latency reasoning — slots are first-come).
      */
-    private fun handleEmail(data: WaitlistNotificationData, aggregateId: UUID) {
+    private fun handleEmail(data: WaitlistNotificationData, outboxEventId: UUID) {
         val resolver = contactResolver ?: return
         val sender = lifecycleEmailService ?: return
 
@@ -219,7 +219,7 @@ class WaitlistNotificationHandler(
         if (!shouldDispatchVia(NotificationChannel.EMAIL, data.clientId)) return
 
         if (deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(
-                aggregateId, NotificationChannel.EMAIL, data.clientId)) return
+                outboxEventId, NotificationChannel.EMAIL, data.clientId)) return
 
         val contacts = resolver.resolveVerifiedContacts(data.clientId)
         val email = contacts.email ?: return
@@ -227,7 +227,7 @@ class WaitlistNotificationHandler(
 
         val enabled = preferenceService.isChannelEnabled(data.clientId, NotificationChannel.EMAIL)
         val delivery = NotificationDelivery(
-            outboxEventId = aggregateId,
+            outboxEventId = outboxEventId,
             user = user,
             channel = NotificationChannel.EMAIL,
             eventType = DomainEventType.WAITLIST_SLOT_AVAILABLE.name,
@@ -275,7 +275,7 @@ class WaitlistNotificationHandler(
                 }
             }
         } catch (e: Exception) {
-            log.warn("Waitlist email send FAILED for user={} event={}: {}", data.clientId, aggregateId, e.message)
+            log.warn("Waitlist email send FAILED for user={} event={}: {}", data.clientId, outboxEventId, e.message)
             delivery.status = DeliveryStatus.PENDING
             delivery.errorMessage = e.message
         }

@@ -109,7 +109,7 @@ class OutboxProcessorTest {
 
         processingService.processEvents()
 
-        verify(handler).handle(eq(DomainEventType.BOOKING_CREATED), eq("""{"extracted":"data"}"""), eq(event.aggregateId))
+        verify(handler).handle(eq(DomainEventType.BOOKING_CREATED), eq("""{"extracted":"data"}"""), eq(event.id!!))
         assertNotNull(event.processedAt)
         verify(outboxRepository).save(event)
         assertEquals(1.0, meterRegistry.counter("outbox.processed").count())
@@ -130,7 +130,7 @@ class OutboxProcessorTest {
 
         processingService.processEvents()
 
-        verify(handler).handle(eq(DomainEventType.BOOKING_CONFIRMED), eq("{}"), eq(event.aggregateId))
+        verify(handler).handle(eq(DomainEventType.BOOKING_CONFIRMED), eq("{}"), eq(event.id!!))
         assertNotNull(event.processedAt)
     }
 
@@ -149,7 +149,7 @@ class OutboxProcessorTest {
 
         processingService.processEvents()
 
-        verify(handler).handle(eq(DomainEventType.BOOKING_CANCELLED), eq("{}"), eq(event.aggregateId))
+        verify(handler).handle(eq(DomainEventType.BOOKING_CANCELLED), eq("{}"), eq(event.id!!))
     }
 
     @Test
@@ -167,7 +167,7 @@ class OutboxProcessorTest {
 
         processingService.processEvents()
 
-        verify(handler).handle(eq(DomainEventType.AUTO_NO_SHOW), eq("{}"), eq(event.aggregateId))
+        verify(handler).handle(eq(DomainEventType.AUTO_NO_SHOW), eq("{}"), eq(event.id!!))
     }
 
     @Test
@@ -185,7 +185,7 @@ class OutboxProcessorTest {
 
         processingService.processEvents()
 
-        verify(handler).handle(eq(DomainEventType.REMINDER_24H), eq("{}"), eq(event.aggregateId))
+        verify(handler).handle(eq(DomainEventType.REMINDER_24H), eq("{}"), eq(event.id!!))
     }
 
     @Test
@@ -203,7 +203,7 @@ class OutboxProcessorTest {
 
         processingService.processEvents()
 
-        verify(handler).handle(eq(DomainEventType.REMINDER_1H), eq("{}"), eq(event.aggregateId))
+        verify(handler).handle(eq(DomainEventType.REMINDER_1H), eq("{}"), eq(event.id!!))
     }
 
     @Test
@@ -351,7 +351,7 @@ class OutboxProcessorTest {
         processingService.processEvents()
 
         // Legacy payload passed as-is to handler
-        verify(handler).handle(eq(DomainEventType.BOOKING_CREATED), eq(legacyPayload), eq(event.aggregateId))
+        verify(handler).handle(eq(DomainEventType.BOOKING_CREATED), eq(legacyPayload), eq(event.id!!))
         assertNotNull(event.processedAt)
     }
 }

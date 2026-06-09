@@ -37,7 +37,7 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
         val user = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(user, UpsertMasterProfileDto(
             displayName = "Geo Master", city = "Moscow",
-            latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+            latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL, address = "Москва",
         ))
         val profile = masterProfileRepository.findByUserId(user.id!!)!!
         assertEquals(55.7558, profile.latitude)
@@ -76,14 +76,14 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
         val nearUser = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(nearUser, UpsertMasterProfileDto(
             displayName = "Near Master", city = "Moscow",
-            latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+            latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL, address = "Москва",
         ))
 
         // Far master (~50km from origin)
         val farUser = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(farUser, UpsertMasterProfileDto(
             displayName = "Far Master", city = "Moscow",
-            latitude = 56.2000, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+            latitude = 56.2000, longitude = 37.6173, geoSource = GeoSource.MANUAL, address = "Москва",
         ))
 
         val filters = MasterCatalogFilters.from(
@@ -103,7 +103,7 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
         val user = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(user, UpsertMasterProfileDto(
             displayName = "3km Master", city = "Moscow",
-            latitude = 55.7300, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+            latitude = 55.7300, longitude = 37.6173, geoSource = GeoSource.MANUAL, address = "Москва",
         ))
 
         val filters = MasterCatalogFilters.from(
@@ -126,14 +126,14 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
         val user3km = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(user3km, UpsertMasterProfileDto(
             displayName = "3km Master", city = "Moscow",
-            latitude = 55.7300, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+            latitude = 55.7300, longitude = 37.6173, geoSource = GeoSource.MANUAL, address = "Москва",
         ))
 
         // Master at 1km
         val user1km = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(user1km, UpsertMasterProfileDto(
             displayName = "1km Master", city = "Moscow",
-            latitude = 55.7468, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+            latitude = 55.7468, longitude = 37.6173, geoSource = GeoSource.MANUAL, address = "Москва",
         ))
 
         // When searching with big radius, both returned, nearest first
@@ -156,14 +156,14 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
         val moscowUser = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(moscowUser, UpsertMasterProfileDto(
             displayName = "Moscow Geo", city = "Moscow",
-            latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+            latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL, address = "Москва",
         ))
 
         // Master in SPB with geo (far from Moscow origin)
         val spbUser = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(spbUser, UpsertMasterProfileDto(
             displayName = "SPB Master", city = "SPB",
-            latitude = 59.9343, longitude = 30.3351, geoSource = GeoSource.MANUAL,
+            latitude = 59.9343, longitude = 30.3351, geoSource = GeoSource.MANUAL, address = "Москва",
         ))
 
         val filters = MasterCatalogFilters.from(
@@ -182,12 +182,12 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
         val near = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(near, com.qleex.masters.dto.UpsertMasterProfileDto(
             displayName = "MSK Inside", city = "Moscow",
-            latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+            latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL, address = "Москва",
         ))
         val far = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(far, com.qleex.masters.dto.UpsertMasterProfileDto(
             displayName = "SPB Outside", city = "SPB",
-            latitude = 59.9343, longitude = 30.3351, geoSource = GeoSource.MANUAL,
+            latitude = 59.9343, longitude = 30.3351, geoSource = GeoSource.MANUAL, address = "Москва",
         ))
 
         val filters = MasterCatalogFilters.from(
@@ -209,13 +209,13 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
         val both = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(both, com.qleex.masters.dto.UpsertMasterProfileDto(
             displayName = "Both", city = "Moscow",
-            latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+            latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL, address = "Москва",
         ))
         // Inside bbox but outside 3km radius → fails intersection.
         val bboxOnly = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(bboxOnly, com.qleex.masters.dto.UpsertMasterProfileDto(
             displayName = "BboxOnly", city = "Moscow",
-            latitude = 55.8000, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+            latitude = 55.8000, longitude = 37.6173, geoSource = GeoSource.MANUAL, address = "Москва",
         ))
 
         val filters = MasterCatalogFilters.from(
@@ -241,12 +241,12 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
         val near = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(near, com.qleex.masters.dto.UpsertMasterProfileDto(
             displayName = "Near", city = "Moscow",
-            latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+            latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL, address = "Москва",
         ))
         val far = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(far, com.qleex.masters.dto.UpsertMasterProfileDto(
             displayName = "Far", city = "Moscow",
-            latitude = 56.2000, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+            latitude = 56.2000, longitude = 37.6173, geoSource = GeoSource.MANUAL, address = "Москва",
         ))
 
         val filters = MasterCatalogFilters.from(
@@ -326,7 +326,7 @@ class GeoSearchIntegrationTest : AbstractIntegrationTest() {
         val geoUser = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         masterProfileService.createProfile(geoUser, UpsertMasterProfileDto(
             displayName = "Geo Master", city = "Moscow",
-            latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL,
+            latitude = 55.7558, longitude = 37.6173, geoSource = GeoSource.MANUAL, address = "Москва",
         ))
 
         // Master without geo

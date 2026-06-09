@@ -113,7 +113,12 @@ class OutboxProcessingService(
             val handlerName = handler::class.simpleName ?: "unknown"
             val timerSample = io.micrometer.core.instrument.Timer.start(meterRegistry)
             try {
-                handler.handle(eventType, dataPayload, event.aggregateId)
+                // Pass the OUTBOX EVENT id (not aggregateId): handlers feed this into
+                // TelegramDeliveryDedup / NotificationDelivery.outboxEventId, whose column
+                // has an FK to outbox_events(id) and whose dedup key omits eventType (so it
+                // must be unique per event, not per aggregate — a booking has many events
+                // sharing one aggregateId).
+                handler.handle(eventType, dataPayload, event.id!!)
                 timerSample.stop(
                     meterRegistry.timer(
                         "outbox.handler.duration",
@@ -184,7 +189,12 @@ class OutboxProcessingService(
             run.lastAttemptedAt = Instant.now(clock)
 
             try {
-                handler.handle(eventType, dataPayload, event.aggregateId)
+                // Pass the OUTBOX EVENT id (not aggregateId): handlers feed this into
+                // TelegramDeliveryDedup / NotificationDelivery.outboxEventId, whose column
+                // has an FK to outbox_events(id) and whose dedup key omits eventType (so it
+                // must be unique per event, not per aggregate — a booking has many events
+                // sharing one aggregateId).
+                handler.handle(eventType, dataPayload, event.id!!)
                 run.processedAt = Instant.now(clock)
                 run.lastError = null
                 handlerRunRepository.save(run)

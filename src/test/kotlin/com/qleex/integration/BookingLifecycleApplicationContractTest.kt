@@ -25,6 +25,7 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.UUID
 
+@org.springframework.test.context.TestPropertySource(properties = ["app.payments.enabled=true"])
 class BookingLifecycleApplicationContractTest : AbstractIntegrationTest() {
 
     @Autowired

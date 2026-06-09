@@ -66,7 +66,7 @@ class DoubleBookingIntegrationTest : AbstractIntegrationTest() {
                 ),
             )
         }
-        assertEquals("The selected time slot is already taken", exception.message)
+        assertEquals("Выбранный временной слот уже занят", exception.message)
     }
 
     @Test

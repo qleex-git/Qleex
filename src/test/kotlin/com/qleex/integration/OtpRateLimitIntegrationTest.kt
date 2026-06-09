@@ -28,7 +28,7 @@ class OtpRateLimitIntegrationTest : AbstractIntegrationTest() {
         val exception = assertThrows<BusinessRuleException> {
             otpCodeService.generate(phone, OtpType.PHONE)
         }
-        assert(exception.message == "Too many OTP requests")
+        assert(exception.message == "Слишком много запросов кода")
     }
 
     @Test

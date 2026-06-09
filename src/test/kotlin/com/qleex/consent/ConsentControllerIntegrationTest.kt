@@ -65,7 +65,7 @@ class ConsentControllerIntegrationTest : AbstractIntegrationTest() {
         assertEquals(ConsentDecision.GRANTED, result.analytics)
         assertEquals(AnalyticsConsentMode.FULL, result.analyticsMode)
         assertEquals(ConsentDecision.DENIED, result.marketing)
-        assertEquals(1, result.currentPolicyVersion)
+        assertEquals(2, result.currentPolicyVersion)
         assertEquals(false, result.isOutdated)
 
         val saved = consentRepo.findAnonymousByDeviceId(testDeviceId)

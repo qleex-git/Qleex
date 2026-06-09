@@ -30,7 +30,7 @@ class FavoriteNotificationHandler(
 
     override fun handle(type: DomainEventType, payload: String) {}
 
-    override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
+    override fun handle(type: DomainEventType, payload: String, outboxEventId: UUID) {
         val data = objectMapper.readValue(payload, FavoriteMilestoneData::class.java)
         // Phase A1 dispatch gate — short-circuit перед dedup так чтобы
         // quiet-hours / channel-off не "съели" dedup row.
@@ -47,7 +47,7 @@ class FavoriteNotificationHandler(
             )
             if (decision != NotificationDispatchService.Decision.SEND) return
         }
-        telegramDedup.onceForUser(aggregateId, data.masterId, DomainEventType.FAVORITE_MILESTONE.name) {
+        telegramDedup.onceForUser(outboxEventId, data.masterId, DomainEventType.FAVORITE_MILESTONE.name) {
             notificationService.notifyMasterFavoriteMilestone(data)
         }
     }
