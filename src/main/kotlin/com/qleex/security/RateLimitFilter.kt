@@ -39,6 +39,16 @@ class RateLimitFilter(
             return
         }
 
+        // Never rate-limit ops endpoints. The Docker healthcheck polls
+        // /actuator/health from loopback (127.0.0.1); without this exemption it
+        // shares the general per-IP bucket and the container flaps to UNHEALTHY.
+        // Health/metrics/liveness must always answer.
+        val rawPath = request.servletPath.takeIf { it.isNotEmpty() } ?: request.requestURI
+        if (rawPath.startsWith("/actuator")) {
+            filterChain.doFilter(request, response)
+            return
+        }
+
         // Prefer servletPath (Tomcat-decoded, normalized) over requestURI (raw,
         // percent-encoded) so that e.g. /auth/phone/v%65rify resolves to "verify"
         // category rather than falling through to the weaker "auth" bucket.
