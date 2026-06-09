@@ -89,6 +89,7 @@ class MasterCatalogPrivacyTest {
             slotEngine = org.mockito.Mockito.mock(com.qleex.bookings.SlotEngine::class.java),
             availabilityFlag = com.qleex.masters.MasterAvailabilityFeatureFlag(com.qleex.masters.MasterAvailabilityProperties()),
             meterRegistry = io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
+            catalogProperties = MasterCatalogProperties(),
             clock = clock,
         )
     }
@@ -186,7 +187,7 @@ class MasterCatalogPrivacyTest {
                 bboxMinLat = anyOrNull(), bboxMinLng = anyOrNull(),
                 bboxMaxLat = anyOrNull(), bboxMaxLng = anyOrNull(),
                 limit = any(), offset = any(),
-            ),
+             requireTax = any(),),
         ).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(any())).thenReturn(emptyList())
         whenever(intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
@@ -226,7 +227,7 @@ class MasterCatalogPrivacyTest {
                 bboxMinLat = anyOrNull(), bboxMinLng = anyOrNull(),
                 bboxMaxLat = anyOrNull(), bboxMaxLng = anyOrNull(),
                 limit = any(), offset = any(),
-            ),
+             requireTax = any(),),
         ).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(any())).thenReturn(emptyList())
         whenever(intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())

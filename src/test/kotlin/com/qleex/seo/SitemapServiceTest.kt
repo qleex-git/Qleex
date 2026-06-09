@@ -31,7 +31,7 @@ class SitemapServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = SitemapService(masterProfileRepository, salonRepository)
+        service = SitemapService(masterProfileRepository, salonRepository, com.qleex.masters.MasterCatalogProperties())
     }
 
     private fun setId(entity: Any, id: UUID) {
@@ -76,6 +76,41 @@ class SitemapServiceTest {
         whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(emptyList()))
 
         assertTrue(service.masterEntries().isEmpty())
+    }
+
+    @Test
+    fun `masterEntries includes NOT_SET masters when require-tax is false (offline era)`() {
+        // Entity default taxStatus is NOT_SET; the default service has require-tax=false.
+        val mp = MasterProfile(user = owner, displayName = "NoTax", city = "Moscow").apply {
+            slug = "notax"
+            setId(this, UUID.fromString("00000000-0000-0000-0000-000000000210"))
+        }
+        assertEquals(com.qleex.masters.enums.TaxStatus.NOT_SET, mp.taxStatus)
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(mp)))
+
+        assertEquals(1, service.masterEntries().size)
+    }
+
+    @Test
+    fun `masterEntries excludes NOT_SET masters when require-tax is true`() {
+        val taxed = MasterProfile(user = owner, displayName = "Taxed", city = "Moscow").apply {
+            slug = "taxed"; taxStatus = com.qleex.masters.enums.TaxStatus.NPD
+            setId(this, UUID.fromString("00000000-0000-0000-0000-000000000211"))
+        }
+        val notSet = MasterProfile(user = owner, displayName = "NotSet", city = "Moscow").apply {
+            slug = "notset" // taxStatus defaults to NOT_SET
+            setId(this, UUID.fromString("00000000-0000-0000-0000-000000000212"))
+        }
+        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(taxed, notSet)))
+        val strict = SitemapService(
+            masterProfileRepository, salonRepository,
+            com.qleex.masters.MasterCatalogProperties(requireTaxDeclaration = true),
+        )
+
+        val entries = strict.masterEntries()
+
+        assertEquals(1, entries.size)
+        assertEquals("/masters/taxed", entries[0].path)
     }
 
     @Test

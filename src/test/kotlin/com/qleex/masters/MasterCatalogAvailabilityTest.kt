@@ -87,7 +87,7 @@ class MasterCatalogAvailabilityTest {
             masterProfileRepository, masterServiceRepository, serviceVariantRepository,
             nextSlotService, intakeFormRepository, slugHistoryRepository,
             masterProfileService, landmarkService, batch, slotEngine, flag,
-            SimpleMeterRegistry(), fixedClock,
+            SimpleMeterRegistry(), MasterCatalogProperties(), fixedClock,
         )
     }
 
@@ -177,7 +177,7 @@ class MasterCatalogAvailabilityTest {
                 anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
                 anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
                 any(), any(),
-            ),
+             any(),),
         ).thenReturn(projections.toList())
     }
 

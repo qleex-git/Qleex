@@ -193,10 +193,12 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
               AND bk.created_at > NOW() - INTERVAL '30 days'
         ) b ON true
         WHERE mp.is_active = true
-          -- V41 — masters who have not completed signup wizard (no declared
-          -- tax status) are hidden from public catalog. ЗоЗПП ст.10 — клиент
-          -- должен видеть налоговую форму исполнителя до бронирования.
-          AND mp.tax_status != 'NOT_SET'
+          -- V41 — masters without a declared tax status are hidden from the public
+          -- catalog ONLY when the policy requires it (ЗоЗПП ст.10 — клиент должен
+          -- видеть налоговую форму до бронирования). Gated on :requireTax
+          -- (app.masters.catalog.require-tax-declaration) — false during the
+          -- offline-settlement era so new masters are visible without tax.
+          AND (:requireTax = false OR mp.tax_status != 'NOT_SET')
           AND (:city IS NULL OR LOWER(mp.city) = LOWER(CAST(:city AS TEXT)))
           AND (CAST(:salonId AS UUID) IS NULL OR mp.salon_id = CAST(:salonId AS UUID))
           AND (
@@ -298,7 +300,14 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
         @Param("bboxMaxLng") bboxMaxLng: Double? = null,
         @Param("limit") limit: Int = 200,
         @Param("offset") offset: Int = 0,
+        // Catalog tax-visibility policy (app.masters.catalog.require-tax-declaration).
+        // false → masters without a declared tax status are still listed.
+        @Param("requireTax") requireTax: Boolean = true,
     ): List<MasterSearchProjection>
 
     fun findAllByDeletionRequestedAtBeforeAndDeletionFinalizedAtIsNull(cutoff: java.time.Instant): List<MasterProfile>
+
+    /** Backing counts for the `masters_public_catalog_count` gauge (MasterCatalogService). */
+    fun countByIsActiveTrue(): Long
+    fun countByIsActiveTrueAndTaxStatusNot(taxStatus: com.qleex.masters.enums.TaxStatus): Long
 }

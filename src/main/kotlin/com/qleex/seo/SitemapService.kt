@@ -1,5 +1,7 @@
 package com.qleex.seo
 
+import com.qleex.masters.MasterCatalogProperties
+import com.qleex.masters.enums.TaxStatus
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.salons.repository.SalonRepository
 import com.qleex.users.enums.UserStatus
@@ -12,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional
 class SitemapService(
     private val masterProfileRepository: MasterProfileRepository,
     private val salonRepository: SalonRepository,
+    private val catalogProperties: MasterCatalogProperties,
 ) {
     companion object {
         private const val PAGE_SIZE = 500
@@ -33,6 +36,9 @@ class SitemapService(
             val batch = masterProfileRepository.findAllByIsActiveTrue(PageRequest.of(page, PAGE_SIZE))
             batch.forEach { mp ->
                 if (mp.user.status in EXCLUDED_USER_STATUSES) return@forEach
+                // Stay in lockstep with the catalog/detail tax-visibility policy —
+                // a master hidden from the catalog must not leak into the sitemap.
+                if (catalogProperties.requireTaxDeclaration && mp.taxStatus == TaxStatus.NOT_SET) return@forEach
                 val path = mp.slug?.let { "/masters/$it" } ?: "/masters/${mp.id}"
                 result.add(SitemapEntry(path = path, updatedAt = mp.updatedAt.toString()))
             }

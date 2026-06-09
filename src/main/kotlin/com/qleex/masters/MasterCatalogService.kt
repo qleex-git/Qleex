@@ -54,9 +54,27 @@ class MasterCatalogService(
     private val slotEngine: SlotEngine,
     private val availabilityFlag: MasterAvailabilityFeatureFlag,
     private val meterRegistry: MeterRegistry,
+    private val catalogProperties: MasterCatalogProperties,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+
+    init {
+        // Observability: how many masters are publicly visible right now. Watch
+        // before/after a require-tax flip so a visibility cliff is caught.
+        io.micrometer.core.instrument.Gauge
+            .builder("masters_public_catalog_count") {
+                if (catalogProperties.requireTaxDeclaration) {
+                    masterProfileRepository.countByIsActiveTrueAndTaxStatusNot(
+                        com.qleex.masters.enums.TaxStatus.NOT_SET,
+                    )
+                } else {
+                    masterProfileRepository.countByIsActiveTrue()
+                }
+            }
+            .description("Active masters visible in the public catalog under the current tax-visibility policy")
+            .register(meterRegistry)
+    }
 
     companion object {
         const val SEARCH_MAX_RESULTS: Int = 200
@@ -323,6 +341,7 @@ class MasterCatalogService(
             bboxMaxLng = filters.bbox?.maxLng,
             limit = limit,
             offset = offset,
+            requireTax = catalogProperties.requireTaxDeclaration,
         )
     }
 
@@ -450,8 +469,11 @@ class MasterCatalogService(
         throw NotFoundException("Мастер не найден")
     }
 
+    // Single visibility predicate for detail / slots / slug — must agree with the
+    // list query (searchMasters) and the sitemap, all reading catalogProperties.
     private fun isMasterPubliclyVisible(profile: MasterProfile): Boolean =
         profile.isActive &&
             profile.user.status == UserStatus.ACTIVE &&
-            profile.taxStatus != com.qleex.masters.enums.TaxStatus.NOT_SET
+            (!catalogProperties.requireTaxDeclaration ||
+                profile.taxStatus != com.qleex.masters.enums.TaxStatus.NOT_SET)
 }
