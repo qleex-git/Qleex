@@ -1455,6 +1455,136 @@ class MasterProfileServiceTest {
         assertEquals(com.qleex.masters.enums.GeoSource.BROWSER, profile.geoSource)
     }
 
+    // ── V3 polish fields: specialization / experience / socials ──
+
+    private fun mockUpdateReads(profile: MasterProfile) {
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+    }
+
+    @Test
+    fun `updateProfile saves valid specialization tags and workingSince`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        mockUpdateReads(profile)
+        val dto = UpsertMasterProfileDto(
+            displayName = "X", city = "Москва",
+            tags = listOf("manicure", "gel_polish"), workingSince = 2020,
+        )
+
+        service.updateProfile(user, dto)
+
+        assertEquals(listOf("manicure", "gel_polish"), profile.specializationTags)
+        assertEquals(2020, profile.workingSince)
+    }
+
+    @Test
+    fun `updateProfile with unknown specialization tag throws`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val dto = UpsertMasterProfileDto(
+            displayName = "X", city = "Москва", tags = listOf("manicure", "not_a_real_tag"),
+        )
+        assertThrows(IllegalArgumentException::class.java) { service.updateProfile(user, dto) }
+    }
+
+    @Test
+    fun `updateProfile with more than 12 tags throws`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val dto = UpsertMasterProfileDto(
+            displayName = "X", city = "Москва", tags = List(13) { "manicure" },
+        )
+        assertThrows(IllegalArgumentException::class.java) { service.updateProfile(user, dto) }
+    }
+
+    @Test
+    fun `updateProfile with future workingSince throws`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        // fixedClock is 2026 → 2030 is in the future.
+        val dto = UpsertMasterProfileDto(displayName = "X", city = "Москва", workingSince = 2030)
+        assertThrows(IllegalArgumentException::class.java) { service.updateProfile(user, dto) }
+    }
+
+    @Test
+    fun `updateProfile normalizes social handles and prepends https to scheme-less website`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        mockUpdateReads(profile)
+        val dto = UpsertMasterProfileDto(
+            displayName = "X", city = "Москва",
+            socialVk = "@anna.nails", socialTelegram = "anna_tg", website = "anna.example.com",
+        )
+
+        service.updateProfile(user, dto)
+
+        assertEquals("anna.nails", profile.socialVk)
+        assertEquals("anna_tg", profile.socialTelegram)
+        assertEquals("https://anna.example.com", profile.website)
+    }
+
+    @Test
+    fun `updateProfile keeps an explicit https website unchanged`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        mockUpdateReads(profile)
+        val dto = UpsertMasterProfileDto(
+            displayName = "X", city = "Москва", website = "https://anna.example.com/portfolio",
+        )
+
+        service.updateProfile(user, dto)
+
+        assertEquals("https://anna.example.com/portfolio", profile.website)
+    }
+
+    @Test
+    fun `updateProfile rejects a javascript website`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        mockUpdateReads(profile)
+        val dto = UpsertMasterProfileDto(
+            displayName = "X", city = "Москва", website = "javascript:alert(1)",
+        )
+        assertThrows(IllegalArgumentException::class.java) { service.updateProfile(user, dto) }
+    }
+
+    @Test
+    fun `updateProfile rejects a social handle with illegal characters`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        mockUpdateReads(profile)
+        val dto = UpsertMasterProfileDto(
+            displayName = "X", city = "Москва", socialVk = "anna/../evil",
+        )
+        assertThrows(IllegalArgumentException::class.java) { service.updateProfile(user, dto) }
+    }
+
+    @Test
+    fun `updateProfile clears polish fields when sent blank or empty`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user).apply {
+            socialVk = "old"
+            socialTelegram = "old_tg"
+            website = "https://old.example.com"
+            specializationTags = listOf("manicure")
+        }
+        mockUpdateReads(profile)
+        val dto = UpsertMasterProfileDto(
+            displayName = "X", city = "Москва",
+            socialVk = "", socialTelegram = "", website = "", tags = emptyList(),
+        )
+
+        service.updateProfile(user, dto)
+
+        assertNull(profile.socialVk)
+        assertNull(profile.socialTelegram)
+        assertNull(profile.website)
+        assertNull(profile.specializationTags)
+    }
+
     @Test
     fun `createProfile with lat lng and geoSource BROWSER saves correctly`() {
         val user = testUser(id = userId, role = Role.MASTER)
