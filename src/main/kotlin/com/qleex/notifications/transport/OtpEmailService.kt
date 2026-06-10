@@ -75,17 +75,23 @@ class OtpEmailService(
         // CODE-delivery email a slightly off-brand-but-correct code beats no
         // code at all, so on any render failure we degrade to the base
         // `otp-login`, which has existed since day one and shares the contract.
-        val email = runCatching { render(templateName, locale, deliveryId, unsubscribeUrl, code) }
-            .getOrElse { ex ->
-                if (templateName == "otp-login") throw ex
-                log.error(
-                    "OTP email template '{}' failed to render — falling back to base 'otp-login' so sign-in still works. " +
-                        "Check that '{}.subject'/'{}.preview' exist in BOTH email.properties + email_ru.properties and the " +
-                        "template is registered in EmailTemplateRenderer. Likely a stale backend image (deploy-ordering gap).",
-                    templateName, templateName, templateName, ex,
-                )
-                render("otp-login", locale, deliveryId, unsubscribeUrl, code)
-            }
+        // `renderedTemplate` tracks what we ACTUALLY sent so the tag stays
+        // consistent with the renderer-set X-Qleex-Template header (a divergence
+        // here is the bug the headers comment below calls out).
+        var renderedTemplate = templateName
+        val email = try {
+            render(templateName, locale, deliveryId, unsubscribeUrl, code)
+        } catch (ex: Exception) {
+            if (templateName == "otp-login") throw ex
+            log.error(
+                "OTP email template '{}' failed to render — falling back to base 'otp-login' so sign-in still works. " +
+                    "Check that '{}.subject'/'{}.preview' exist in BOTH email.properties + email_ru.properties and the " +
+                    "template is registered in EmailTemplateRenderer. Likely a stale backend image (deploy-ordering gap).",
+                templateName, templateName, templateName, ex,
+            )
+            renderedTemplate = "otp-login"
+            render("otp-login", locale, deliveryId, unsubscribeUrl, code)
+        }
 
         val subject = if (staff) "${email.subject} (staff)" else email.subject
 
@@ -106,7 +112,10 @@ class OtpEmailService(
                 // through unmodified.
                 headers = email.headers,
                 tags = mapOf(
-                    "template" to templateName,
+                    // Reflect the template ACTUALLY rendered (== templateName
+                    // normally; "otp-login" if we fell back) so the tag matches
+                    // the renderer-set X-Qleex-Template header above.
+                    "template" to renderedTemplate,
                     "deliveryId" to deliveryId.toString(),
                     "staff" to staff.toString(),
                 ),
