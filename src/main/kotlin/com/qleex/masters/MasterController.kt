@@ -111,6 +111,10 @@ class MasterController(
         @RequestParam(required = false) radiusKm: Int?,
         @RequestParam(required = false) bbox: String?,
         @RequestParam(required = false) specialization: String?,
+        // Явный opt-in ярусной (авито-стиль) выдачи — ставят ТОЛЬКО чипы
+        // «Популярные услуги» на главной. Без него q+category остаются строгим
+        // AND (поиск внутри категории из каталога/топбара не меняет семантику).
+        @RequestParam(required = false, defaultValue = "false") tiered: Boolean,
     ): ResponseEntity<ApiResponse<List<MasterProfileSummaryDto>>> {
         val filters = MasterCatalogFilters.from(
             city = city, salonId = salonId, q = q, sort = sort, category = category,
@@ -119,6 +123,7 @@ class MasterController(
             latitude = latitude, longitude = longitude, radiusKm = radiusKm,
             bbox = com.qleex.masters.dto.BoundingBox.parse(bbox),
             specialization = specialization,
+            tiered = tiered,
         )
         return ResponseEntity.ok(ApiResponse.success(masterCatalogService.listMasters(filters)))
     }

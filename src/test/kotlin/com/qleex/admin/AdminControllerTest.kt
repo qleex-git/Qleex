@@ -555,22 +555,22 @@ class AdminControllerTest {
         val result = SetCategoryResultDto(
             service = MasterServiceDto(
                 id = serviceId, title = "Стрижка", price = 2000,
-                durationMinutes = 60, isActive = true, category = ServiceCategory.HAIR,
+                durationMinutes = 60, isActive = true, category = ServiceCategory.HAIRCUTS,
             ),
             oldCategory = null,
-            newCategory = ServiceCategory.HAIR,
+            newCategory = ServiceCategory.HAIRCUTS,
         )
-        whenever(serviceCategoryAdminService.setCategory(eq(serviceId), eq(ServiceCategory.HAIR), any(), any()))
+        whenever(serviceCategoryAdminService.setCategory(eq(serviceId), eq(ServiceCategory.HAIRCUTS), any(), any()))
             .thenReturn(result)
 
         mockMvc.perform(
             patch("/api/v1/admin/services/$serviceId/category")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"category":"HAIR"}""")
+                .content("""{"category":"HAIRCUTS"}""")
                 .with(mockUser(role = Role.ADMIN, userId = actorId))
         )
             .andExpect(status().isOk)
-            .andExpect(jsonPath("$.data.newCategory").value("HAIR"))
+            .andExpect(jsonPath("$.data.newCategory").value("HAIRCUTS"))
             .andExpect(jsonPath("$.data.oldCategory").doesNotExist())
     }
 
@@ -583,7 +583,7 @@ class AdminControllerTest {
         mockMvc.perform(
             patch("/api/v1/admin/services/$unknownId/category")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"category":"HAIR"}""")
+                .content("""{"category":"HAIRCUTS"}""")
                 .with(mockUser(role = Role.ADMIN, userId = actorId))
         )
             .andExpect(status().isNotFound)
@@ -592,21 +592,21 @@ class AdminControllerTest {
     @Test
     fun `PATCH bulk-category returns 200 with counts`() {
         val result = BulkCategoryResultDto(
-            requestedCount = 3, matchedCount = 3, updatedCount = 2, category = ServiceCategory.NAILS,
+            requestedCount = 3, matchedCount = 3, updatedCount = 2, category = ServiceCategory.MANICURE,
         )
-        whenever(serviceCategoryAdminService.bulkSetCategory(any(), eq(ServiceCategory.NAILS), eq(true), any(), any()))
+        whenever(serviceCategoryAdminService.bulkSetCategory(any(), eq(ServiceCategory.MANICURE), eq(true), any(), any()))
             .thenReturn(result)
 
         mockMvc.perform(
             patch("/api/v1/admin/services/bulk-category")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"serviceIds":["${UUID.randomUUID()}","${UUID.randomUUID()}","${UUID.randomUUID()}"],"category":"NAILS","onlyIfNull":true}""")
+                .content("""{"serviceIds":["${UUID.randomUUID()}","${UUID.randomUUID()}","${UUID.randomUUID()}"],"category":"MANICURE","onlyIfNull":true}""")
                 .with(mockUser(role = Role.ADMIN, userId = actorId))
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.requestedCount").value(3))
             .andExpect(jsonPath("$.data.updatedCount").value(2))
-            .andExpect(jsonPath("$.data.category").value("NAILS"))
+            .andExpect(jsonPath("$.data.category").value("MANICURE"))
     }
 
     @Test
@@ -614,7 +614,7 @@ class AdminControllerTest {
         mockMvc.perform(
             patch("/api/v1/admin/services/bulk-category")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"serviceIds":[],"category":"HAIR","onlyIfNull":true}""")
+                .content("""{"serviceIds":[],"category":"HAIRCUTS","onlyIfNull":true}""")
                 .with(mockUser(role = Role.ADMIN, userId = actorId))
         )
             .andExpect(status().isBadRequest)

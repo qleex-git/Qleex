@@ -105,7 +105,7 @@ class MasterCatalogService(
      * Cache is keyed by filters only (not viewer) because the *anonymous*
      * projection is identical for every non-owner.
      */
-    @Cacheable("masters-list", key = "T(String).valueOf(#filters.q ?: '') + ':' + #filters.sort.name() + ':' + T(String).valueOf(#filters.city ?: 'all') + ':' + T(String).valueOf(#filters.salonId ?: 'none') + ':' + T(String).valueOf(#filters.category?.name() ?: 'all') + ':' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + ':' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + ':' + T(String).valueOf(#filters.minRating ?: 'none') + ':' + #filters.availableToday + ':' + T(String).valueOf(#filters.today ?: 'none') + ':' + T(String).valueOf(#filters.latitude != null ? T(Math).round(#filters.latitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.longitude != null ? T(Math).round(#filters.longitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.radiusKm ?: 'none') + ':' + T(String).valueOf(#filters.specialization ?: 'none')")
+    @Cacheable("masters-list", key = "T(String).valueOf(#filters.q ?: '') + ':' + #filters.sort.name() + ':' + T(String).valueOf(#filters.city ?: 'all') + ':' + T(String).valueOf(#filters.salonId ?: 'none') + ':' + T(String).valueOf(#filters.category?.name() ?: 'all') + ':' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + ':' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + ':' + T(String).valueOf(#filters.minRating ?: 'none') + ':' + #filters.availableToday + ':' + T(String).valueOf(#filters.today ?: 'none') + ':' + T(String).valueOf(#filters.latitude != null ? T(Math).round(#filters.latitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.longitude != null ? T(Math).round(#filters.longitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.radiusKm ?: 'none') + ':' + T(String).valueOf(#filters.specialization ?: 'none') + ':' + #filters.tiered + ':' + T(String).valueOf(#filters.bbox ?: 'none')")
     fun listMasters(
         filters: MasterCatalogFilters,
         limit: Int = SEARCH_MAX_RESULTS,
@@ -132,7 +132,7 @@ class MasterCatalogService(
      */
     @Cacheable(
         "masters-availability",
-        key = "T(String).valueOf(#filters.q ?: '') + '|' + #filters.sort.name() + '|' + T(String).valueOf(#filters.city ?: 'all') + '|' + T(String).valueOf(#filters.salonId ?: 'none') + '|' + T(String).valueOf(#filters.category?.name() ?: 'all') + '|' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + '|' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + '|' + T(String).valueOf(#filters.minRating ?: 'none') + '|' + T(String).valueOf(#filters.availableDate) + '|' + #filters.timesOfDay.toString() + '|' + T(String).valueOf(#filters.latitude != null ? T(Math).round(#filters.latitude * 1000) : 'none') + '|' + T(String).valueOf(#filters.longitude != null ? T(Math).round(#filters.longitude * 1000) : 'none') + '|' + T(String).valueOf(#filters.radiusKm ?: 'none') + '|' + T(String).valueOf(#filters.specialization ?: 'none') + '|p' + #page + '|s' + #size",
+        key = "T(String).valueOf(#filters.q ?: '') + '|' + #filters.sort.name() + '|' + T(String).valueOf(#filters.city ?: 'all') + '|' + T(String).valueOf(#filters.salonId ?: 'none') + '|' + T(String).valueOf(#filters.category?.name() ?: 'all') + '|' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + '|' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + '|' + T(String).valueOf(#filters.minRating ?: 'none') + '|' + T(String).valueOf(#filters.availableDate) + '|' + #filters.timesOfDay.toString() + '|' + T(String).valueOf(#filters.latitude != null ? T(Math).round(#filters.latitude * 1000) : 'none') + '|' + T(String).valueOf(#filters.longitude != null ? T(Math).round(#filters.longitude * 1000) : 'none') + '|' + T(String).valueOf(#filters.radiusKm ?: 'none') + '|' + T(String).valueOf(#filters.specialization ?: 'none') + '|' + T(String).valueOf(#filters.bbox ?: 'none') + '|p' + #page + '|s' + #size",
         // Never cache a degraded (Stage-2 timed-out) result — a transient blip
         // would otherwise pin the unfiltered fallback under this key for the
         // whole 30s TTL.
@@ -332,6 +332,16 @@ class MasterCatalogService(
         // in memory after Stage 2, so for candidate selection it behaves as DEFAULT.
         // Normalise explicitly (don't rely on the SQL CASE silently falling through).
         val sqlSort = if (filters.sort == MasterSort.EARLIEST_AVAILABLE) MasterSort.DEFAULT.name else filters.sort.name
+        // Avito-style tiered ranking: explicit opt-in (?tiered=true — only the
+        // home-page popular-service chips set it, /masters?category=X&q=Y&tiered=true)
+        // AND both q + category present. Ranks exact service-name matches in
+        // the selected city first (tier 1), then same-city category matches
+        // (tier 2), then other cities (tier 3) — instead of the strict AND
+        // that silently drops masters with uncategorized services. WITHOUT the
+        // explicit flag q+category stays strict AND, so search-within-category
+        // from the catalog/topbar keeps its semantics. Kept OFF in
+        // availability mode: its Stage-1 pre-filter must stay strict.
+        val tiered = filters.tiered && filters.q != null && filters.category != null && !useAvailability
         return masterProfileRepository.searchMasters(
             query = escapedQuery,
             city = filters.city,
@@ -355,6 +365,7 @@ class MasterCatalogService(
             offset = offset,
             requireTax = catalogProperties.requireTaxDeclaration,
             specialization = filters.specialization,
+            tiered = tiered,
         )
     }
 

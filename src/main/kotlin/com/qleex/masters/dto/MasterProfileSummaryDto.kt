@@ -48,6 +48,11 @@ data class MasterProfileSummaryDto(
     val workingSince: Int? = null,
     /** COMPLETED visits in the trailing 30 days — powers the "N записей за месяц" chip. */
     val bookingsLast30d: Int = 0,
+    /** Tiered-search rank (q+category chip mode): 1 = service-name match in the
+     *  selected city, 2 = same-city category match, 3 = other-city match.
+     *  Null outside tiered mode — omitted from JSON, so the plain catalog
+     *  payload stays byte-identical. */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val matchTier: Int? = null,
 ) {
     companion object {
         fun from(
@@ -155,6 +160,7 @@ data class MasterProfileSummaryDto(
                 profileType = projection.getProfileType(),
                 workingSince = projection.getWorkingSince(),
                 bookingsLast30d = projection.getBookings30dCount(),
+                matchTier = projection.getMatchTier().takeIf { it > 0 },
             )
         }
 

@@ -115,7 +115,7 @@ class MasterCatalogAvailabilityTest {
     }
 
     private fun svc(id: UUID, master: MasterProfile, duration: Int = 60): MasterService {
-        val s = MasterService(master = master, name = "S${id.toString().takeLast(2)}", priceKopecks = 200000L, durationMinutes = duration, category = ServiceCategory.HAIR)
+        val s = MasterService(master = master, name = "S${id.toString().takeLast(2)}", priceKopecks = 200000L, durationMinutes = duration, category = ServiceCategory.HAIRCUTS)
         setId(s, id)
         return s
     }
@@ -170,6 +170,7 @@ class MasterCatalogAvailabilityTest {
         override fun getShortAddress(): String? = null
         override fun getUserId(): UUID = UUID.randomUUID()
         override fun getLandmark(): String? = null
+        override fun getMatchTier(): Int = 0
     }
 
     private fun stubSearch(vararg projections: MasterSearchProjection) {
@@ -180,7 +181,7 @@ class MasterCatalogAvailabilityTest {
                 anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
                 anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
                 any(), any(),
-             any(), anyOrNull(),),
+             any(), anyOrNull(), any(),),
         ).thenReturn(projections.toList())
     }
 

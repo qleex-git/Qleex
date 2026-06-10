@@ -87,7 +87,7 @@ class AnyMasterSlotServiceTest {
     private fun testMasterService(
         id: UUID,
         master: MasterProfile,
-        category: ServiceCategory = ServiceCategory.HAIR,
+        category: ServiceCategory = ServiceCategory.HAIRCUTS,
         durationMinutes: Int = 60,
         priceKopecks: Long = 200000L,
     ): MasterService {
@@ -162,8 +162,8 @@ class AnyMasterSlotServiceTest {
     fun `slotsFromMultipleMasters — two masters with matching category produce slots from both`() {
         val profile1 = testProfile(masterId1, masterUser1)
         val profile2 = testProfile(masterId2, masterUser2)
-        val svc1 = testMasterService(serviceId1, profile1, ServiceCategory.HAIR)
-        val svc2 = testMasterService(serviceId2, profile2, ServiceCategory.HAIR)
+        val svc1 = testMasterService(serviceId1, profile1, ServiceCategory.HAIRCUTS)
+        val svc2 = testMasterService(serviceId2, profile2, ServiceCategory.HAIRCUTS)
         val sched1 = schedule(profile1, DayOfWeek.MONDAY)
         val sched2 = schedule(profile2, DayOfWeek.MONDAY)
 
@@ -173,7 +173,7 @@ class AnyMasterSlotServiceTest {
             schedules = listOf(sched1, sched2),
         )
 
-        val result = service.findSlots(ServiceCategory.HAIR, testDate, null)
+        val result = service.findSlots(ServiceCategory.HAIRCUTS, testDate, null)
 
         assertTrue(result.isNotEmpty())
         val masterIdsInResult = result.map { it.masterId }.toSet()
@@ -183,8 +183,8 @@ class AnyMasterSlotServiceTest {
     @Test
     fun `filtersByCategory — only services matching requested category included`() {
         val profile1 = testProfile(masterId1, masterUser1)
-        val hairService = testMasterService(serviceId1, profile1, ServiceCategory.HAIR)
-        val nailsService = testMasterService(serviceId2, profile1, ServiceCategory.NAILS)
+        val hairService = testMasterService(serviceId1, profile1, ServiceCategory.HAIRCUTS)
+        val nailsService = testMasterService(serviceId2, profile1, ServiceCategory.MANICURE)
         val sched = schedule(profile1, DayOfWeek.MONDAY)
 
         setupDefaults(
@@ -193,7 +193,7 @@ class AnyMasterSlotServiceTest {
             schedules = listOf(sched),
         )
 
-        val result = service.findSlots(ServiceCategory.NAILS, testDate, null)
+        val result = service.findSlots(ServiceCategory.MANICURE, testDate, null)
 
         assertTrue(result.isNotEmpty())
         assertTrue(result.all { it.serviceId == serviceId2 })
@@ -204,8 +204,8 @@ class AnyMasterSlotServiceTest {
     fun `filtersByCity — only masters in requested city included`() {
         val profileMoscow = testProfile(masterId1, masterUser1, city = "Moscow")
         val profileSpb = testProfile(masterId2, masterUser2, city = "Saint Petersburg")
-        val svc1 = testMasterService(serviceId1, profileMoscow, ServiceCategory.HAIR)
-        val svc2 = testMasterService(serviceId2, profileSpb, ServiceCategory.HAIR)
+        val svc1 = testMasterService(serviceId1, profileMoscow, ServiceCategory.HAIRCUTS)
+        val svc2 = testMasterService(serviceId2, profileSpb, ServiceCategory.HAIRCUTS)
         val sched1 = schedule(profileMoscow, DayOfWeek.MONDAY)
         val sched2 = schedule(profileSpb, DayOfWeek.MONDAY)
 
@@ -215,7 +215,7 @@ class AnyMasterSlotServiceTest {
             schedules = listOf(sched1, sched2),
         )
 
-        val result = service.findSlots(ServiceCategory.HAIR, testDate, "Moscow")
+        val result = service.findSlots(ServiceCategory.HAIRCUTS, testDate, "Moscow")
 
         assertTrue(result.isNotEmpty())
         assertTrue(result.all { it.masterId == masterId1 })
@@ -229,8 +229,8 @@ class AnyMasterSlotServiceTest {
             vacationEnd = LocalDate.of(2026, 3, 20),
         )
         val profile2 = testProfile(masterId2, masterUser2)
-        val svc1 = testMasterService(serviceId1, profile1, ServiceCategory.HAIR)
-        val svc2 = testMasterService(serviceId2, profile2, ServiceCategory.HAIR)
+        val svc1 = testMasterService(serviceId1, profile1, ServiceCategory.HAIRCUTS)
+        val svc2 = testMasterService(serviceId2, profile2, ServiceCategory.HAIRCUTS)
         val sched1 = schedule(profile1, DayOfWeek.MONDAY)
         val sched2 = schedule(profile2, DayOfWeek.MONDAY)
 
@@ -240,7 +240,7 @@ class AnyMasterSlotServiceTest {
             schedules = listOf(sched1, sched2),
         )
 
-        val result = service.findSlots(ServiceCategory.HAIR, testDate, null)
+        val result = service.findSlots(ServiceCategory.HAIRCUTS, testDate, null)
 
         // Only master2 should have slots
         assertTrue(result.isNotEmpty())
@@ -250,7 +250,7 @@ class AnyMasterSlotServiceTest {
     @Test
     fun `respectsTimeBlocks — blocked time excluded`() {
         val profile1 = testProfile(masterId1, masterUser1)
-        val svc1 = testMasterService(serviceId1, profile1, ServiceCategory.HAIR, durationMinutes = 60)
+        val svc1 = testMasterService(serviceId1, profile1, ServiceCategory.HAIRCUTS, durationMinutes = 60)
         val sched1 = schedule(profile1, DayOfWeek.MONDAY)
 
         // Block 09:00-12:00
@@ -269,7 +269,7 @@ class AnyMasterSlotServiceTest {
             timeBlocks = listOf(block),
         )
 
-        val result = service.findSlots(ServiceCategory.HAIR, testDate, null)
+        val result = service.findSlots(ServiceCategory.HAIRCUTS, testDate, null)
 
         assertTrue(result.isNotEmpty())
         // No slot should start before 12:00
@@ -289,7 +289,7 @@ class AnyMasterSlotServiceTest {
             val sid = UUID.fromString("00000000-0000-0000-0000-00000000030$i")
             val user = testUser(id = uid, role = Role.MASTER)
             val profile = testProfile(mid, user)
-            val svc = testMasterService(sid, profile, ServiceCategory.HAIR, durationMinutes = 30) // many slots in 9-18
+            val svc = testMasterService(sid, profile, ServiceCategory.HAIRCUTS, durationMinutes = 30) // many slots in 9-18
             val sched = schedule(profile, DayOfWeek.MONDAY)
             masters.add(profile)
             services.add(svc)
@@ -302,7 +302,7 @@ class AnyMasterSlotServiceTest {
             schedules = schedules,
         )
 
-        val result = service.findSlots(ServiceCategory.HAIR, testDate, null)
+        val result = service.findSlots(ServiceCategory.HAIRCUTS, testDate, null)
 
         // 10 masters x ~18 slots each (30-min in 9h window with 15-min step) >> 50
         assertTrue(result.size <= 50)
@@ -313,8 +313,8 @@ class AnyMasterSlotServiceTest {
     fun `deterministicRanking — startsAt ASC, rating DESC, price ASC`() {
         val profile1 = testProfile(masterId1, masterUser1)
         val profile2 = testProfile(masterId2, masterUser2)
-        val svc1 = testMasterService(serviceId1, profile1, ServiceCategory.HAIR, priceKopecks = 300000)
-        val svc2 = testMasterService(serviceId2, profile2, ServiceCategory.HAIR, priceKopecks = 200000)
+        val svc1 = testMasterService(serviceId1, profile1, ServiceCategory.HAIRCUTS, priceKopecks = 300000)
+        val svc2 = testMasterService(serviceId2, profile2, ServiceCategory.HAIRCUTS, priceKopecks = 200000)
         val sched1 = schedule(profile1, DayOfWeek.MONDAY)
         val sched2 = schedule(profile2, DayOfWeek.MONDAY)
 
@@ -325,7 +325,7 @@ class AnyMasterSlotServiceTest {
             ratings = mapOf(masterId1 to 4.5, masterId2 to 4.8),
         )
 
-        val result = service.findSlots(ServiceCategory.HAIR, testDate, null)
+        val result = service.findSlots(ServiceCategory.HAIRCUTS, testDate, null)
 
         assertTrue(result.size >= 2)
 
@@ -355,7 +355,7 @@ class AnyMasterSlotServiceTest {
             schedules = emptyList(),
         )
 
-        val result = service.findSlots(ServiceCategory.HAIR, testDate, null)
+        val result = service.findSlots(ServiceCategory.HAIRCUTS, testDate, null)
 
         assertTrue(result.isEmpty())
     }

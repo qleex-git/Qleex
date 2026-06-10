@@ -234,7 +234,25 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             mp.longitude AS "longitude",
             CASE WHEN CAST(:lat AS DOUBLE PRECISION) IS NOT NULL AND mp.location IS NOT NULL THEN
               ST_Distance(mp.location, ST_SetSRID(ST_MakePoint(CAST(:lng AS DOUBLE PRECISION), CAST(:lat AS DOUBLE PRECISION)), 4326)::geography)
-            ELSE NULL END AS "distanceMeters"
+            ELSE NULL END AS "distanceMeters",
+            -- Tiered (avito-style) rank for the q+category chip mode. CASE
+            -- branches are evaluated in order, so the :tiered = false guard
+            -- short-circuits before any :query usage outside tiered mode.
+            CASE
+              WHEN :tiered = false THEN 0
+              WHEN (:city IS NULL OR LOWER(mp.city) = LOWER(CAST(:city AS TEXT)))
+                   AND (
+                     mp.display_name ILIKE '%' || CAST(:query AS TEXT) || '%' ESCAPE '!'
+                     OR EXISTS (
+                         SELECT 1 FROM master_services msq
+                         WHERE msq.master_id = mp.id
+                           AND msq.is_active = true
+                           AND msq.name ILIKE '%' || CAST(:query AS TEXT) || '%' ESCAPE '!'
+                     )
+                   ) THEN 1
+              WHEN (:city IS NULL OR LOWER(mp.city) = LOWER(CAST(:city AS TEXT))) THEN 2
+              ELSE 3
+            END AS "matchTier"
         FROM master_profiles mp
         LEFT JOIN salons s ON s.id = mp.salon_id
         -- booking_count is a rolling 30-day window; V35 denorm covers
@@ -261,10 +279,13 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
           -- positional params. NOTE keep this comment free of quote and qmark chars
           -- (the ValueExpression rewriter does not skip SQL comments).
           AND (:specialization IS NULL OR jsonb_exists(mp.specialization_tags, CAST(:specialization AS TEXT)))
-          AND (:city IS NULL OR LOWER(mp.city) = LOWER(CAST(:city AS TEXT)))
+          -- In tiered mode the city is a RANKING dimension (see matchTier),
+          -- not a filter — other-city masters surface as tier 3.
+          AND (:tiered = true OR :city IS NULL OR LOWER(mp.city) = LOWER(CAST(:city AS TEXT)))
           AND (CAST(:salonId AS UUID) IS NULL OR mp.salon_id = CAST(:salonId AS UUID))
           AND (
-              :query IS NULL
+              :tiered = true
+              OR :query IS NULL
               OR mp.display_name ILIKE '%' || CAST(:query AS TEXT) || '%' ESCAPE '!'
               OR EXISTS (
                   SELECT 1 FROM master_services ms
@@ -274,12 +295,28 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
               )
           )
           AND (
-              :category IS NULL
+              :tiered = true
+              OR :category IS NULL
               OR EXISTS (
                   SELECT 1 FROM master_services ms2
                   WHERE ms2.master_id = mp.id
                     AND ms2.is_active = true
                     AND ms2.category = CAST(:category AS TEXT)
+              )
+          )
+          -- Tiered mode: q and category OR-combine (name match wins tier 1,
+          -- category match fills tiers 2-3) instead of the strict AND above.
+          AND (
+              :tiered = false
+              OR mp.display_name ILIKE '%' || CAST(:query AS TEXT) || '%' ESCAPE '!'
+              OR EXISTS (
+                  SELECT 1 FROM master_services mst
+                  WHERE mst.master_id = mp.id
+                    AND mst.is_active = true
+                    AND (
+                        mst.name ILIKE '%' || CAST(:query AS TEXT) || '%' ESCAPE '!'
+                        OR mst.category = CAST(:category AS TEXT)
+                    )
               )
           )
           AND (
@@ -328,6 +365,7 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
               )
           ))
         ORDER BY
+            "matchTier" ASC,
             CASE WHEN :sort = 'DISTANCE' AND CAST(:lat AS DOUBLE PRECISION) IS NOT NULL AND mp.location IS NOT NULL THEN
               ST_Distance(mp.location, ST_SetSRID(ST_MakePoint(CAST(:lng AS DOUBLE PRECISION), CAST(:lat AS DOUBLE PRECISION)), 4326)::geography)
             ELSE 2147483647 END ASC,
@@ -368,6 +406,11 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
         @Param("requireTax") requireTax: Boolean,
         // Optional specialization tag key (single-select catalog filter).
         @Param("specialization") specialization: String? = null,
+        // Avito-style tiered mode — ONLY meaningful when BOTH query and
+        // category are non-null (MasterCatalogService derives it). Switches
+        // q+category from strict AND to OR-with-ranking and relaxes the city
+        // filter into a ranking dimension (see the matchTier SELECT column).
+        @Param("tiered") tiered: Boolean = false,
     ): List<MasterSearchProjection>
 
     fun findAllByDeletionRequestedAtBeforeAndDeletionFinalizedAtIsNull(cutoff: java.time.Instant): List<MasterProfile>

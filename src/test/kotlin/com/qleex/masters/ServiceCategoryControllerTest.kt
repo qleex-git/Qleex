@@ -41,12 +41,12 @@ class ServiceCategoryControllerTest {
     fun `categories sorted by order`() {
         mockMvc.perform(get("/api/v1/public/service-categories"))
             .andExpect(status().isOk)
-            .andExpect(jsonPath("$.data[0].id").value("HAIR"))
+            .andExpect(jsonPath("$.data[0].id").value("HAIRCUTS"))
             .andExpect(jsonPath("$.data[0].order").value(1))
-            .andExpect(jsonPath("$.data[1].id").value("NAILS"))
+            .andExpect(jsonPath("$.data[1].id").value("COLORING"))
             .andExpect(jsonPath("$.data[1].order").value(2))
-            .andExpect(jsonPath("$.data[7].id").value("OTHER"))
-            .andExpect(jsonPath("$.data[7].order").value(99))
+            .andExpect(jsonPath("$.data[11].id").value("OTHER"))
+            .andExpect(jsonPath("$.data[11].order").value(99))
     }
 
     @Test

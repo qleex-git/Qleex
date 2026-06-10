@@ -35,6 +35,10 @@ data class MasterCatalogFilters(
     // free slot on that date, optionally narrowed to [timesOfDay] windows.
     val availableDate: LocalDate? = null,
     val timesOfDay: EnumSet<TimeOfDay> = EnumSet.noneOf(TimeOfDay::class.java),
+    // Explicit opt-in for the avito-style tiered ranking (home-page popular
+    // service chips). Effective only with BOTH q and category present —
+    // see MasterCatalogService.searchProjections.
+    val tiered: Boolean = false,
 ) {
     companion object {
         fun from(
@@ -55,6 +59,7 @@ data class MasterCatalogFilters(
             availableDate: LocalDate? = null,
             timesOfDay: EnumSet<TimeOfDay> = EnumSet.noneOf(TimeOfDay::class.java),
             specialization: String? = null,
+            tiered: Boolean = false,
         ): MasterCatalogFilters {
             if (priceMin != null && priceMin < 0)
                 throw BusinessRuleException("priceMin must be >= 0")
@@ -110,6 +115,7 @@ data class MasterCatalogFilters(
                 availableDate = availableDate,
                 timesOfDay = timesOfDay,
                 specialization = specialization?.trim()?.takeIf { it.isNotBlank() },
+                tiered = tiered,
             )
         }
     }

@@ -187,7 +187,7 @@ class MasterCatalogPrivacyTest {
                 bboxMinLat = anyOrNull(), bboxMinLng = anyOrNull(),
                 bboxMaxLat = anyOrNull(), bboxMaxLng = anyOrNull(),
                 limit = any(), offset = any(),
-             requireTax = any(), specialization = anyOrNull(),),
+             requireTax = any(), specialization = anyOrNull(), tiered = any(),),
         ).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(any())).thenReturn(emptyList())
         whenever(intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
@@ -227,7 +227,7 @@ class MasterCatalogPrivacyTest {
                 bboxMinLat = anyOrNull(), bboxMinLng = anyOrNull(),
                 bboxMaxLat = anyOrNull(), bboxMaxLng = anyOrNull(),
                 limit = any(), offset = any(),
-             requireTax = any(), specialization = anyOrNull(),),
+             requireTax = any(), specialization = anyOrNull(), tiered = any(),),
         ).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(any())).thenReturn(emptyList())
         whenever(intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
@@ -285,6 +285,7 @@ class MasterCatalogPrivacyTest {
         override fun getShortAddress() = "Тверская 7"
         override fun getUserId() = UUID.randomUUID()
         override fun getLandmark() = "Рядом с м. Тверская"
+        override fun getMatchTier(): Int = 0
     }
 
     companion object {

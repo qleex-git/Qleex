@@ -427,7 +427,7 @@ class MasterControllerTest {
     fun `GET public masters with category filter`() {
         whenever(masterCatalogService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
 
-        mockMvc.perform(get("/api/v1/public/masters").param("category", "HAIR"))
+        mockMvc.perform(get("/api/v1/public/masters").param("category", "HAIRCUTS"))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data").isArray)
     }

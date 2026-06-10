@@ -111,7 +111,7 @@ class AdminAuditServiceTest {
             entityType = "MASTER_SERVICE", entityId = "service-1",
             details = mapOf(
                 "oldCategory" to null,
-                "newCategory" to "HAIR",
+                "newCategory" to "HAIRCUTS",
                 "isOverwrite" to false,
                 "serviceName" to "Стрижка",
             ),
@@ -124,7 +124,7 @@ class AdminAuditServiceTest {
             entityId = eq("service-1"),
             metadata = argThat {
                 contains("actorRole") && contains("ADMIN") &&
-                    contains("newCategory") && contains("HAIR") &&
+                    contains("newCategory") && contains("HAIRCUTS") &&
                     contains("serviceName") && contains("Стрижка") &&
                     contains("isOverwrite")
             },

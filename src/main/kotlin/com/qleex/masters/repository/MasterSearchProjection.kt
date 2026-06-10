@@ -40,4 +40,9 @@ interface MasterSearchProjection {
     /** Stored landmark ("Рядом с м. Тверская, ..."). Used as public fallback
      *  when the profile is GENERALIZED and the caller is anonymous. */
     fun getLandmark(): String?
+
+    /** Tiered-search rank (q+category mode): 1 = service-name match in the
+     *  selected city, 2 = same-city category match, 3 = other-city match.
+     *  Always 0 outside tiered mode. */
+    fun getMatchTier(): Int
 }

@@ -7661,13 +7661,17 @@
         "properties": {
           "category": {
             "enum": [
-              "HAIR",
-              "NAILS",
+              "HAIRCUTS",
+              "COLORING",
+              "MANICURE",
+              "PEDICURE",
+              "BROWS",
+              "LASHES",
               "MAKEUP",
-              "BROWS_LASHES",
               "MASSAGE",
-              "SKINCARE",
+              "COSMETOLOGY",
               "HAIR_REMOVAL",
+              "TATTOO",
               "OTHER"
             ],
             "type": "string"
@@ -7713,13 +7717,17 @@
         "properties": {
           "category": {
             "enum": [
-              "HAIR",
-              "NAILS",
+              "HAIRCUTS",
+              "COLORING",
+              "MANICURE",
+              "PEDICURE",
+              "BROWS",
+              "LASHES",
               "MAKEUP",
-              "BROWS_LASHES",
               "MASSAGE",
-              "SKINCARE",
+              "COSMETOLOGY",
               "HAIR_REMOVAL",
+              "TATTOO",
               "OTHER"
             ],
             "type": "string"
@@ -8679,13 +8687,17 @@
           },
           "category": {
             "enum": [
-              "HAIR",
-              "NAILS",
+              "HAIRCUTS",
+              "COLORING",
+              "MANICURE",
+              "PEDICURE",
+              "BROWS",
+              "LASHES",
               "MAKEUP",
-              "BROWS_LASHES",
               "MASSAGE",
-              "SKINCARE",
+              "COSMETOLOGY",
               "HAIR_REMOVAL",
+              "TATTOO",
               "OTHER"
             ],
             "type": "string"
@@ -8942,13 +8954,17 @@
           },
           "category": {
             "enum": [
-              "HAIR",
-              "NAILS",
+              "HAIRCUTS",
+              "COLORING",
+              "MANICURE",
+              "PEDICURE",
+              "BROWS",
+              "LASHES",
               "MAKEUP",
-              "BROWS_LASHES",
               "MASSAGE",
-              "SKINCARE",
+              "COSMETOLOGY",
               "HAIR_REMOVAL",
+              "TATTOO",
               "OTHER"
             ],
             "type": "string"
@@ -11454,6 +11470,10 @@
             "format": "double",
             "type": "number"
           },
+          "matchTier": {
+            "format": "int32",
+            "type": "integer"
+          },
           "nextSlotAt": {
             "format": "date-time",
             "type": "string"
@@ -11652,13 +11672,17 @@
           },
           "category": {
             "enum": [
-              "HAIR",
-              "NAILS",
+              "HAIRCUTS",
+              "COLORING",
+              "MANICURE",
+              "PEDICURE",
+              "BROWS",
+              "LASHES",
               "MAKEUP",
-              "BROWS_LASHES",
               "MASSAGE",
-              "SKINCARE",
+              "COSMETOLOGY",
               "HAIR_REMOVAL",
+              "TATTOO",
               "OTHER"
             ],
             "type": "string"
@@ -13606,7 +13630,7 @@
               "format": "uuid",
               "type": "string"
             },
-            "maxItems": 30,
+            "maxItems": 20,
             "minItems": 1,
             "type": "array"
           }
@@ -14937,13 +14961,17 @@
           },
           "category": {
             "enum": [
-              "HAIR",
-              "NAILS",
+              "HAIRCUTS",
+              "COLORING",
+              "MANICURE",
+              "PEDICURE",
+              "BROWS",
+              "LASHES",
               "MAKEUP",
-              "BROWS_LASHES",
               "MASSAGE",
-              "SKINCARE",
+              "COSMETOLOGY",
               "HAIR_REMOVAL",
+              "TATTOO",
               "OTHER"
             ],
             "type": "string"
@@ -15639,26 +15667,34 @@
         "properties": {
           "newCategory": {
             "enum": [
-              "HAIR",
-              "NAILS",
+              "HAIRCUTS",
+              "COLORING",
+              "MANICURE",
+              "PEDICURE",
+              "BROWS",
+              "LASHES",
               "MAKEUP",
-              "BROWS_LASHES",
               "MASSAGE",
-              "SKINCARE",
+              "COSMETOLOGY",
               "HAIR_REMOVAL",
+              "TATTOO",
               "OTHER"
             ],
             "type": "string"
           },
           "oldCategory": {
             "enum": [
-              "HAIR",
-              "NAILS",
+              "HAIRCUTS",
+              "COLORING",
+              "MANICURE",
+              "PEDICURE",
+              "BROWS",
+              "LASHES",
               "MAKEUP",
-              "BROWS_LASHES",
               "MASSAGE",
-              "SKINCARE",
+              "COSMETOLOGY",
               "HAIR_REMOVAL",
+              "TATTOO",
               "OTHER"
             ],
             "type": "string"
@@ -15710,13 +15746,17 @@
         "properties": {
           "category": {
             "enum": [
-              "HAIR",
-              "NAILS",
+              "HAIRCUTS",
+              "COLORING",
+              "MANICURE",
+              "PEDICURE",
+              "BROWS",
+              "LASHES",
               "MAKEUP",
-              "BROWS_LASHES",
               "MASSAGE",
-              "SKINCARE",
+              "COSMETOLOGY",
               "HAIR_REMOVAL",
+              "TATTOO",
               "OTHER"
             ],
             "type": "string"
@@ -17403,13 +17443,17 @@
           },
           "category": {
             "enum": [
-              "HAIR",
-              "NAILS",
+              "HAIRCUTS",
+              "COLORING",
+              "MANICURE",
+              "PEDICURE",
+              "BROWS",
+              "LASHES",
               "MAKEUP",
-              "BROWS_LASHES",
               "MASSAGE",
-              "SKINCARE",
+              "COSMETOLOGY",
               "HAIR_REMOVAL",
+              "TATTOO",
               "OTHER"
             ],
             "type": "string"
@@ -30547,13 +30591,17 @@
             "required": false,
             "schema": {
               "enum": [
-                "HAIR",
-                "NAILS",
+                "HAIRCUTS",
+                "COLORING",
+                "MANICURE",
+                "PEDICURE",
+                "BROWS",
+                "LASHES",
                 "MAKEUP",
-                "BROWS_LASHES",
                 "MASSAGE",
-                "SKINCARE",
+                "COSMETOLOGY",
                 "HAIR_REMOVAL",
+                "TATTOO",
                 "OTHER"
               ],
               "type": "string"
@@ -30636,6 +30684,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "tiered",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -30707,13 +30764,17 @@
             "required": false,
             "schema": {
               "enum": [
-                "HAIR",
-                "NAILS",
+                "HAIRCUTS",
+                "COLORING",
+                "MANICURE",
+                "PEDICURE",
+                "BROWS",
+                "LASHES",
                 "MAKEUP",
-                "BROWS_LASHES",
                 "MASSAGE",
-                "SKINCARE",
+                "COSMETOLOGY",
                 "HAIR_REMOVAL",
+                "TATTOO",
                 "OTHER"
               ],
               "type": "string"
@@ -31981,13 +32042,17 @@
             "required": true,
             "schema": {
               "enum": [
-                "HAIR",
-                "NAILS",
+                "HAIRCUTS",
+                "COLORING",
+                "MANICURE",
+                "PEDICURE",
+                "BROWS",
+                "LASHES",
                 "MAKEUP",
-                "BROWS_LASHES",
                 "MASSAGE",
-                "SKINCARE",
+                "COSMETOLOGY",
                 "HAIR_REMOVAL",
+                "TATTOO",
                 "OTHER"
               ],
               "type": "string"

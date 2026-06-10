@@ -89,23 +89,23 @@ class ServiceCategoryAdminServiceTest {
         whenever(masterServiceRepository.findById(svc.id!!)).thenReturn(Optional.of(svc))
         whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer { it.arguments[0] }
 
-        val result = service.setCategory(svc.id!!, ServiceCategory.HAIR, actor, request)
+        val result = service.setCategory(svc.id!!, ServiceCategory.HAIRCUTS, actor, request)
 
         assertNull(result.oldCategory)
-        assertEquals(ServiceCategory.HAIR, result.newCategory)
-        assertEquals(ServiceCategory.HAIR, svc.category)
+        assertEquals(ServiceCategory.HAIRCUTS, result.newCategory)
+        assertEquals(ServiceCategory.HAIRCUTS, svc.category)
     }
 
     @Test
     fun `setCategory overwrites existing category`() {
-        val svc = createMasterService(category = ServiceCategory.HAIR)
+        val svc = createMasterService(category = ServiceCategory.HAIRCUTS)
         whenever(masterServiceRepository.findById(svc.id!!)).thenReturn(Optional.of(svc))
         whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer { it.arguments[0] }
 
-        val result = service.setCategory(svc.id!!, ServiceCategory.NAILS, actor, request)
+        val result = service.setCategory(svc.id!!, ServiceCategory.MANICURE, actor, request)
 
-        assertEquals(ServiceCategory.HAIR, result.oldCategory)
-        assertEquals(ServiceCategory.NAILS, result.newCategory)
+        assertEquals(ServiceCategory.HAIRCUTS, result.oldCategory)
+        assertEquals(ServiceCategory.MANICURE, result.newCategory)
     }
 
     @Test
@@ -114,18 +114,18 @@ class ServiceCategoryAdminServiceTest {
         whenever(masterServiceRepository.findById(unknownId)).thenReturn(Optional.empty())
 
         assertThrows<NotFoundException> {
-            service.setCategory(unknownId, ServiceCategory.HAIR, actor, request)
+            service.setCategory(unknownId, ServiceCategory.HAIRCUTS, actor, request)
         }
     }
 
     @Test
     fun `setCategory audits with rich details`() {
         val master = createMasterProfile()
-        val svc = createMasterService(master = master, category = ServiceCategory.HAIR)
+        val svc = createMasterService(master = master, category = ServiceCategory.HAIRCUTS)
         whenever(masterServiceRepository.findById(svc.id!!)).thenReturn(Optional.of(svc))
         whenever(masterServiceRepository.save(any<MasterService>())).thenAnswer { it.arguments[0] }
 
-        service.setCategory(svc.id!!, ServiceCategory.NAILS, actor, request)
+        service.setCategory(svc.id!!, ServiceCategory.MANICURE, actor, request)
 
         verify(adminAuditService).logWriteActionWithDetails(
             action = eq("SET_SERVICE_CATEGORY"),
@@ -134,8 +134,8 @@ class ServiceCategoryAdminServiceTest {
             entityType = eq("MASTER_SERVICE"),
             entityId = eq(svc.id.toString()),
             details = argThat {
-                this["oldCategory"] == "HAIR" &&
-                    this["newCategory"] == "NAILS" &&
+                this["oldCategory"] == "HAIRCUTS" &&
+                    this["newCategory"] == "MANICURE" &&
                     this["isOverwrite"] == true &&
                     this["serviceName"] == "Стрижка" &&
                     this["masterId"] == master.id.toString() &&
@@ -153,7 +153,7 @@ class ServiceCategoryAdminServiceTest {
         whenever(masterServiceRepository.findAllById(listOf(id))).thenReturn(listOf(svc))
         whenever(masterServiceRepository.saveAll(any<List<MasterService>>())).thenAnswer { it.arguments[0] }
 
-        val result = service.bulkSetCategory(listOf(id, id, id), ServiceCategory.HAIR, true, actor, request)
+        val result = service.bulkSetCategory(listOf(id, id, id), ServiceCategory.HAIRCUTS, true, actor, request)
 
         assertEquals(1, result.requestedCount)
         verify(masterServiceRepository).findAllById(listOf(id))
@@ -162,35 +162,35 @@ class ServiceCategoryAdminServiceTest {
     @Test
     fun `bulkSetCategory with onlyIfNull=true skips already-categorized`() {
         val svc1 = createMasterService(category = null)
-        val svc2 = createMasterService(category = ServiceCategory.HAIR)
+        val svc2 = createMasterService(category = ServiceCategory.HAIRCUTS)
         whenever(masterServiceRepository.findAllById(any<List<UUID>>())).thenReturn(listOf(svc1, svc2))
         whenever(masterServiceRepository.saveAll(any<List<MasterService>>())).thenAnswer { it.arguments[0] }
 
         val result = service.bulkSetCategory(
-            listOf(svc1.id!!, svc2.id!!), ServiceCategory.NAILS, onlyIfNull = true, actor, request,
+            listOf(svc1.id!!, svc2.id!!), ServiceCategory.MANICURE, onlyIfNull = true, actor, request,
         )
 
         assertEquals(2, result.requestedCount)
         assertEquals(2, result.matchedCount)
         assertEquals(1, result.updatedCount)
-        assertEquals(ServiceCategory.NAILS, svc1.category)
-        assertEquals(ServiceCategory.HAIR, svc2.category) // not overwritten
+        assertEquals(ServiceCategory.MANICURE, svc1.category)
+        assertEquals(ServiceCategory.HAIRCUTS, svc2.category) // not overwritten
     }
 
     @Test
     fun `bulkSetCategory with onlyIfNull=false overwrites all`() {
         val svc1 = createMasterService(category = null)
-        val svc2 = createMasterService(category = ServiceCategory.HAIR)
+        val svc2 = createMasterService(category = ServiceCategory.HAIRCUTS)
         whenever(masterServiceRepository.findAllById(any<List<UUID>>())).thenReturn(listOf(svc1, svc2))
         whenever(masterServiceRepository.saveAll(any<List<MasterService>>())).thenAnswer { it.arguments[0] }
 
         val result = service.bulkSetCategory(
-            listOf(svc1.id!!, svc2.id!!), ServiceCategory.NAILS, onlyIfNull = false, actor, request,
+            listOf(svc1.id!!, svc2.id!!), ServiceCategory.MANICURE, onlyIfNull = false, actor, request,
         )
 
         assertEquals(2, result.updatedCount)
-        assertEquals(ServiceCategory.NAILS, svc1.category)
-        assertEquals(ServiceCategory.NAILS, svc2.category)
+        assertEquals(ServiceCategory.MANICURE, svc1.category)
+        assertEquals(ServiceCategory.MANICURE, svc2.category)
     }
 
     @Test
@@ -200,7 +200,7 @@ class ServiceCategoryAdminServiceTest {
         whenever(masterServiceRepository.saveAll(any<List<MasterService>>())).thenAnswer { it.arguments[0] }
 
         val result = service.bulkSetCategory(
-            listOf(svc.id!!, UUID.randomUUID()), ServiceCategory.HAIR, true, actor, request,
+            listOf(svc.id!!, UUID.randomUUID()), ServiceCategory.HAIRCUTS, true, actor, request,
         )
 
         assertEquals(2, result.requestedCount)
@@ -214,7 +214,7 @@ class ServiceCategoryAdminServiceTest {
         whenever(masterServiceRepository.findAllById(any<List<UUID>>())).thenReturn(emptyList())
         whenever(masterServiceRepository.saveAll(any<List<MasterService>>())).thenAnswer { it.arguments[0] }
 
-        val result = service.bulkSetCategory(listOf(unknownId), ServiceCategory.HAIR, true, actor, request)
+        val result = service.bulkSetCategory(listOf(unknownId), ServiceCategory.HAIRCUTS, true, actor, request)
 
         assertEquals(1, result.requestedCount)
         assertEquals(0, result.matchedCount)
@@ -227,7 +227,7 @@ class ServiceCategoryAdminServiceTest {
         whenever(masterServiceRepository.findAllById(any<List<UUID>>())).thenReturn(listOf(svc))
         whenever(masterServiceRepository.saveAll(any<List<MasterService>>())).thenAnswer { it.arguments[0] }
 
-        service.bulkSetCategory(listOf(svc.id!!), ServiceCategory.HAIR, true, actor, request)
+        service.bulkSetCategory(listOf(svc.id!!), ServiceCategory.HAIRCUTS, true, actor, request)
 
         verify(adminAuditService).logWriteActionWithDetails(
             action = eq("BULK_SET_SERVICE_CATEGORY"),
@@ -236,7 +236,7 @@ class ServiceCategoryAdminServiceTest {
             entityType = eq("MASTER_SERVICE"),
             entityId = eq("bulk"),
             details = argThat {
-                this["category"] == "HAIR" &&
+                this["category"] == "HAIRCUTS" &&
                     this["requestedCount"] == 1 &&
                     this["matchedCount"] == 1 &&
                     this["updatedCount"] == 1 &&
