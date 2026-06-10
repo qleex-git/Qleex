@@ -435,7 +435,11 @@ class MasterProfileService(
         if (hasLat) {
             profile.latitude = dto.latitude
             profile.longitude = dto.longitude
-            profile.geoSource = dto.geoSource ?: GeoSource.MANUAL
+            // Preserve the existing source on partial updates that don't re-send it
+            // (MasterProfileDto doesn't expose geoSource, so the edit form / onboarding
+            // patch omit it). Without `?: profile.geoSource` a bio-only save would
+            // default to MANUAL and wrongly flip a geocoded address to NEEDS_VERIFICATION.
+            profile.geoSource = dto.geoSource ?: profile.geoSource ?: GeoSource.MANUAL
             profile.geoUpdatedAt = Instant.now(clock)
             // Precision: trust DTO if provided, otherwise derive from profile type.
             // Salon members + studios default to EXACT; private INDIVIDUAL defaults

@@ -558,6 +558,36 @@ class MasterProfileServiceTest {
     }
 
     @Test
+    fun `updateProfile keeps a geocoded address VERIFIED when a non-geo field changes (geoSource not re-sent)`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user).apply {
+            address = "Москва, ул. Тверская, д. 7"
+            latitude = 55.7601; longitude = 37.6089
+            geoSource = com.qleex.masters.enums.GeoSource.GEOCODER
+            precisionLevel = com.qleex.masters.enums.PrecisionLevel.EXACT
+            addressVerification = com.qleex.masters.enums.AddressVerificationStatus.VERIFIED
+        }
+        // Edit-form/onboarding re-sends address + coords but omits geoSource (the read
+        // DTO doesn't expose it). Must NOT flip VERIFIED → NEEDS_VERIFICATION.
+        val dto = UpsertMasterProfileDto(
+            displayName = "Updated", city = "Москва", bio = "New bio",
+            address = "Москва, ул. Тверская, д. 7", latitude = 55.7601, longitude = 37.6089,
+        )
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+
+        val result = service.updateProfile(user, dto)
+
+        assertEquals("VERIFIED", result.addressVerification)
+        assertEquals(com.qleex.masters.enums.GeoSource.GEOCODER, profile.geoSource)
+    }
+
+    @Test
     fun `updateProfile throws NotFoundException when no profile`() {
         val user = testUser(id = userId, role = Role.MASTER)
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
