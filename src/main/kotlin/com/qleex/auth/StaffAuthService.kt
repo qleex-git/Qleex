@@ -162,6 +162,9 @@ class StaffAuthService(
             passwordChangedAtMillis = user.passwordChangedAt?.toEpochMilli() ?: 0L,
             nonce = newNonce(),
             mfaMethod = method,
+            // Bind step 2 to the exact email identity we matched + mailed the OTP to. `identity` is
+            // non-null + verified here (guarded above); generate keyed the OTP on its providerUserId.
+            emailIdentityId = requireNotNull(identity.id) { "matched email identity has no id" },
             expiresAt = Instant.now(clock).plusSeconds(staffAuthProperties.preAuthTtlSeconds),
         )
         return StaffLoginStep1Result(
@@ -171,8 +174,9 @@ class StaffAuthService(
         )
     }
 
-    /** Verify the pre-auth token + reload the user under a lock + re-check status/role/pwd-binding. */
-    private fun verifyPreAuthAndLoad(preAuthToken: String): User {
+    /** Verify the pre-auth token + reload the user under a lock + re-check status/role/pwd-binding.
+     *  Returns the reloaded user alongside the verified payload (the OTP path needs `emailIdentityId`). */
+    private fun verifyPreAuthAndLoad(preAuthToken: String): Pair<User, StaffOtpPendingPayload> {
         val payload = (staffOtpPendingTokenService.verify(preAuthToken) as? HmacTokenVerifyResult.Valid)?.payload
             ?: throw BadCredentialsException("Login session invalid or expired")
         val user = userRepository.findByIdForUpdate(payload.userId)
@@ -184,7 +188,24 @@ class StaffAuthService(
         if ((user.passwordChangedAt?.toEpochMilli() ?: 0L) != payload.passwordChangedAtMillis) {
             throw BadCredentialsException("Login session invalid or expired")
         }
-        return user
+        return user to payload
+    }
+
+    /**
+     * Resolve the email the step-2 OTP must be verified against — the SAME address step 1 mailed it
+     * to, identified by [StaffOtpPendingPayload.emailIdentityId]. This is the fix for the admin/
+     * support "код неверный": the old path re-derived the email via the first verified EMAIL identity
+     * (`firstOrNull`, no ordering), so an account with >1 verified email could verify against the
+     * wrong address while the client/master flow (which keys both ends on the typed email) worked.
+     * Fail-closed: the identity must still exist, belong to this user, and be a verified EMAIL one.
+     */
+    private fun resolveOtpEmail(user: User, payload: StaffOtpPendingPayload): String {
+        val identity = userAuthIdentityRepository.findById(payload.emailIdentityId).orElse(null)
+            ?: throw BadCredentialsException("Authentication failed")
+        if (identity.user.id != user.id || identity.provider != AuthProvider.EMAIL || !identity.verified) {
+            throw BadCredentialsException("Authentication failed")
+        }
+        return identity.providerUserId
     }
 
     /** Failed 2nd factor → bump the staff lockout counter (lock on threshold). */
@@ -217,12 +238,14 @@ class StaffAuthService(
      */
     @Transactional(noRollbackFor = [BadCredentialsException::class])
     fun staffLoginVerify(preAuthToken: String, code: String, deviceId: String?): StaffLoginVerifyResult {
-        val user = verifyPreAuthAndLoad(preAuthToken)
+        val (user, payload) = verifyPreAuthAndLoad(preAuthToken)
         if (staffMfaService.isEnrolled(user.id!!) && !staffAuthProperties.allowOtpFallback) {
             auditService.log(action = "STAFF_OTP_BLOCKED_ENROLLED", actorId = user.id, entityType = "AUTH")
             throw BadCredentialsException("MFA_METHOD_NOT_ALLOWED")
         }
-        val email = emailFor(user.id) ?: throw BadCredentialsException("Authentication failed")
+        // Verify against the address the OTP was actually mailed to (step-1 identity), not an
+        // arbitrary verified email — see resolveOtpEmail. Keeps generate/verify identifiers identical.
+        val email = resolveOtpEmail(user, payload)
         if (!otpCodeService.verify(email, OtpType.EMAIL_STAFF, code)) {
             accrueLockout(user)
             meterRegistry.counter("auth.staff_otp", "stage", "failed").increment()
@@ -238,14 +261,14 @@ class StaffAuthService(
     /** STEP 2 (WebAuthn) — options: verify the pre-auth token, then issue an assertion challenge. */
     @Transactional(noRollbackFor = [BadCredentialsException::class])
     fun staffLoginWebauthnOptions(preAuthToken: String): String {
-        val user = verifyPreAuthAndLoad(preAuthToken)
+        val (user, _) = verifyPreAuthAndLoad(preAuthToken)
         return staffMfaService.startAssertion(user.id!!)
     }
 
     /** STEP 2 (WebAuthn) — verify the passkey assertion, then mint tokens. */
     @Transactional(noRollbackFor = [BadCredentialsException::class])
     fun staffLoginWebauthnVerify(preAuthToken: String, assertionJson: String, deviceId: String?): StaffLoginVerifyResult {
-        val user = verifyPreAuthAndLoad(preAuthToken)
+        val (user, _) = verifyPreAuthAndLoad(preAuthToken)
         if (!staffMfaService.isEnrolled(user.id!!)) throw BadCredentialsException("Authentication failed")
         try {
             staffMfaService.finishAssertion(user.id!!, assertionJson)
@@ -260,7 +283,7 @@ class StaffAuthService(
     /** STEP 2 (recovery code) — single-use; forces re-enrollment + alerts the owner. */
     @Transactional(noRollbackFor = [BadCredentialsException::class])
     fun staffLoginRecovery(preAuthToken: String, recoveryCode: String, deviceId: String?): StaffLoginVerifyResult {
-        val user = verifyPreAuthAndLoad(preAuthToken)
+        val (user, _) = verifyPreAuthAndLoad(preAuthToken)
         if (!staffMfaService.consumeRecoveryCode(user.id!!, recoveryCode)) {
             accrueLockout(user)
             auditService.log(action = "STAFF_RECOVERY_CODE_FAILED", actorId = user.id, entityType = "AUTH")

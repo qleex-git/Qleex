@@ -152,6 +152,7 @@ class StaffAuthServiceTest {
         val user = testUser(role = role).apply { passwordHash = "encoded" }
         val identity = com.qleex.users.entity.UserAuthIdentity(
             user = user, provider = AuthProvider.EMAIL, providerUserId = "admin@example.com", verified = verified,
+            id = java.util.UUID.randomUUID(),
         )
         return user to identity
     }
@@ -235,7 +236,7 @@ class StaffAuthServiceTest {
         whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
         val step1 = service.staffLoginStep1("admin@example.com", "pw", "dev", StaffAudience.ADMIN)
 
-        whenever(userAuthIdentityRepository.findAllByUserId(any())).thenReturn(listOf(identity))
+        whenever(userAuthIdentityRepository.findById(identity.id!!)).thenReturn(Optional.of(identity))
         whenever(otpCodeService.verify(eq("admin@example.com"), eq(OtpType.EMAIL_STAFF), eq("123456"))).thenReturn(true)
         val tokens = TokenResponseDto(accessToken = "at", refreshToken = "rt")
         whenever(tokenIssuance.generateTokens(eq(user), eq("dev"), eq(AuthProvider.EMAIL), any(), any())).thenReturn(tokens)
@@ -244,6 +245,55 @@ class StaffAuthServiceTest {
 
         assertEquals(tokens, result.tokens)
         assertEquals(true, result.mustChangePassword)
+    }
+
+    @Test
+    fun `staffLoginVerify — multi-email account verifies against the address the OTP was sent to`() {
+        // Regression for the admin/support "код неверный": an account with >1 verified EMAIL
+        // identity must verify the OTP against the address step 1 matched + mailed (carried in the
+        // pre-auth token as emailIdentityId), NOT an arbitrary verified email. The old emailFor()
+        // path used firstOrNull (no ordering) and could pick the wrong address → false rejection.
+        val (user, loginIdentity) = staffWithEmail() // providerUserId = admin@example.com
+        // A second, also-verified email on the same account — the trap the old code could fall into.
+        com.qleex.users.entity.UserAuthIdentity(
+            user = user, provider = AuthProvider.EMAIL, providerUserId = "personal@gmail.com", verified = true,
+            id = java.util.UUID.randomUUID(),
+        )
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any())).thenReturn(loginIdentity)
+        whenever(userRepository.findByIdForUpdate(any())).thenReturn(user)
+        whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
+        val step1 = service.staffLoginStep1("admin@example.com", "pw", "dev", StaffAudience.ADMIN)
+
+        whenever(userAuthIdentityRepository.findById(loginIdentity.id!!)).thenReturn(Optional.of(loginIdentity))
+        // Code is valid ONLY for the login address; the other email would (correctly) miss.
+        whenever(otpCodeService.verify(eq("admin@example.com"), eq(OtpType.EMAIL_STAFF), eq("123456"))).thenReturn(true)
+        val tokens = TokenResponseDto(accessToken = "at", refreshToken = "rt")
+        whenever(tokenIssuance.generateTokens(eq(user), eq("dev"), eq(AuthProvider.EMAIL), any(), any())).thenReturn(tokens)
+
+        val result = service.staffLoginVerify(step1.preAuthToken!!, "123456", "dev")
+
+        assertEquals(tokens, result.tokens)
+        // Pin it: the OTP was verified against the matched login address, not the other email.
+        verify(otpCodeService).verify(eq("admin@example.com"), eq(OtpType.EMAIL_STAFF), eq("123456"))
+        verify(otpCodeService, never()).verify(eq("personal@gmail.com"), any(), any())
+    }
+
+    @Test
+    fun `staffLoginVerify — pre-auth email identity revoked between steps is rejected`() {
+        // Fail-closed: if the matched EMAIL identity disappears (or is unverified/reassigned)
+        // before step 2, resolveOtpEmail must reject rather than fall back to another address.
+        val (user, identity) = staffWithEmail()
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserId(any(), any())).thenReturn(identity)
+        whenever(userRepository.findByIdForUpdate(any())).thenReturn(user)
+        whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
+        val step1 = service.staffLoginStep1("admin@example.com", "pw", "dev", StaffAudience.ADMIN)
+
+        whenever(userAuthIdentityRepository.findById(identity.id!!)).thenReturn(Optional.empty())
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.staffLoginVerify(step1.preAuthToken!!, "123456", "dev")
+        }
+        verify(otpCodeService, never()).verify(any(), any(), any())
     }
 
     @Test
@@ -261,7 +311,7 @@ class StaffAuthServiceTest {
         whenever(userRepository.findByIdForUpdate(any())).thenReturn(user)
         whenever(passwordEncoder.matches(any(), any())).thenReturn(true)
         val step1 = service.staffLoginStep1("admin@example.com", "pw", "dev", StaffAudience.ADMIN)
-        whenever(userAuthIdentityRepository.findAllByUserId(any())).thenReturn(listOf(identity))
+        whenever(userAuthIdentityRepository.findById(identity.id!!)).thenReturn(Optional.of(identity))
         whenever(otpCodeService.verify(any(), any(), any())).thenReturn(false)
 
         val before = user.failedLoginAttempts
