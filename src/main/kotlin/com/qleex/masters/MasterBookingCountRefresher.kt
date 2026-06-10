@@ -5,6 +5,7 @@ import com.qleex.common.scheduling.JobCategory
 import com.qleex.common.scheduling.JobConfig
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.repository.MasterProfileRepository
+import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.event.EventListener
@@ -28,6 +29,7 @@ import java.time.Duration
 class MasterBookingCountRefresher(
     private val masterProfileRepository: MasterProfileRepository,
     private val executor: ScheduledJobExecutor,
+    private val meterRegistry: MeterRegistry,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -44,6 +46,11 @@ class MasterBookingCountRefresher(
         ) {
             val updated = masterProfileRepository.refreshBookings30dCounts()
             val zeroed = masterProfileRepository.zeroStaleBookings30dCounts()
+            // Observability for the denorm cache on the hot catalog path: a sudden
+            // spike or a flatline (always 0) signals stale/diverging counts (e.g. a
+            // completed_at or timezone regression). Surfaced as counters for Grafana.
+            meterRegistry.counter("master.bookings_30d_count.refresh", "outcome", "updated").increment(updated.toDouble())
+            meterRegistry.counter("master.bookings_30d_count.refresh", "outcome", "zeroed").increment(zeroed.toDouble())
             if (updated > 0 || zeroed > 0) {
                 log.debug("bookings_30d_count refresh: {} updated, {} zeroed", updated, zeroed)
             }

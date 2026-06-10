@@ -32,6 +32,12 @@ class DeepLinkBuilderTest {
     }
 
     @Test
+    fun `reviewLink builds the client booking URL with review=1 so the CTA opens the review form`() {
+        val url = builder.reviewLink(bookingId)
+        assertEquals("https://qleex.com/bookings?open=$bookingId&review=1", url)
+    }
+
+    @Test
     fun `ticketNotificationLink CLIENT builds correct URL`() {
         val url = builder.ticketNotificationLink(RecipientRole.CLIENT, ticketId)
         assertEquals("https://qleex.com/tickets/$ticketId", url)

@@ -15,6 +15,7 @@ import com.qleex.reviews.ReviewPolicy
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -67,11 +68,11 @@ class ReviewRequestSchedulerTest {
         field.set(entity, id)
     }
 
-    private fun testBooking(): Booking {
+    private fun testBooking(bId: UUID = bookingId, cId: UUID = clientUserId): Booking {
         val masterUser = testUser(id = masterUserId, role = Role.MASTER, telegramMasterChatId = 100L)
         val master = MasterProfile(user = masterUser, displayName = "Master", city = "Moscow", timezone = "UTC")
         setId(master, masterProfileId)
-        val clientUser = testUser(id = clientUserId, role = Role.CLIENT, name = "Client", telegramClientChatId = 200L)
+        val clientUser = testUser(id = cId, role = Role.CLIENT, name = "Client", telegramClientChatId = 200L)
         val service = MasterService(master = master, name = "Haircut", priceKopecks = 200000, durationMinutes = 60)
         setId(service, serviceId)
         val booking = Booking(
@@ -82,7 +83,7 @@ class ReviewRequestSchedulerTest {
             bookingNumber = 42,
             completedAt = now.minus(Duration.ofHours(3)),
         )
-        setId(booking, bookingId)
+        setId(booking, bId)
         return booking
     }
 
@@ -143,6 +144,29 @@ class ReviewRequestSchedulerTest {
 
         verify(notificationService, never()).notifyClientReviewRequest(any())
         verify(publisher, times(1)).markHandled(eq(bookingId), eq(now))
+    }
+
+    @Test
+    fun `notify exception is isolated — next booking still processed, failed counted`() {
+        val secondClientId = UUID.fromString("00000000-0000-0000-0000-000000000099")
+        val secondBookingId = UUID.fromString("00000000-0000-0000-0000-0000000000aa")
+        whenever(bookingRepository.findNeedingReviewRequest(any(), any(), any()))
+            .thenReturn(listOf(testBooking(), testBooking(secondBookingId, secondClientId)))
+        whenever(dispatchService.shouldDispatch(any(), any(), any())).thenReturn(Decision.SEND)
+        // First booking's notify throws; the loop must continue to the second.
+        whenever(notificationService.notifyClientReviewRequest(any()))
+            .thenThrow(RuntimeException("telegram blip"))
+            .thenAnswer { }
+
+        scheduler.sendReviewRequests()
+
+        // Both attempted; the failed one is NOT marked (retries next tick), the
+        // second is delivered + marked.
+        verify(notificationService, times(2)).notifyClientReviewRequest(any())
+        verify(publisher, never()).markHandled(eq(bookingId), any())
+        verify(publisher, times(1)).markHandled(eq(secondBookingId), eq(now))
+        assertEquals(1.0, meterRegistry.counter("review_request.failed").count())
+        assertEquals(1.0, meterRegistry.counter("review_request.sent").count())
     }
 
     @Test

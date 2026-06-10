@@ -17,6 +17,15 @@ class DeepLinkBuilder(private val urlProperties: AppUrlProperties) {
         RecipientRole.MASTER -> urlProperties.masterUrl("/master/bookings?open=$bookingId")
     }
 
+    /**
+     * Client review-request CTA target: opens the booking sheet AND auto-opens the
+     * review form (`review=1`) so "Оставить отзыв" lands directly on the form for a
+     * COMPLETED visit — one tap, not two. The FE bookings page reads `review` and
+     * passes it to BookingDetailSheet (which no-ops if a review already exists).
+     */
+    fun reviewLink(bookingId: UUID): String =
+        urlProperties.clientUrl("/bookings?open=$bookingId&review=1")
+
     fun ticketNotificationLink(role: RecipientRole, ticketId: UUID): String = when (role) {
         RecipientRole.CLIENT -> urlProperties.clientUrl("/tickets/$ticketId")
         RecipientRole.MASTER -> urlProperties.masterUrl("/master/tickets/$ticketId")

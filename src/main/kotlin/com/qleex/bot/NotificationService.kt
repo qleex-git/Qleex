@@ -260,7 +260,7 @@ class NotificationService(
         """.trimIndent()
         val bookingId = data.bookingId
         if (bookingId != null) {
-            val url = deepLinkBuilder.bookingNotificationLink(RecipientRole.CLIENT, bookingId)
+            val url = deepLinkBuilder.reviewLink(bookingId)
             clientBot.sendMessageWithWebAppButton(chatId, text, "Оставить отзыв", url)
         } else {
             clientBot.sendMessage(chatId, text)

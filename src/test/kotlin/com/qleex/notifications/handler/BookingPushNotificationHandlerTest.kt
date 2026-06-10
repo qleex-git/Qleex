@@ -160,6 +160,21 @@ class BookingPushNotificationHandlerTest {
     }
 
     @Test
+    fun `null bookingId in payload is skipped — never falls back to the outbox event id`() {
+        // Regression guard: the 3rd handle() arg is the OUTBOX EVENT id, not a booking
+        // id. A null payload bookingId must NOT become the deep-link target (it would
+        // 404 at /bookings?open=<id>) — the handler skips instead.
+        val outboxEventId = UUID.randomUUID()
+        val data = bookingData().copy(bookingId = null)
+
+        handler.handle(DomainEventType.BOOKING_CREATED, objectMapper.writeValueAsString(data), outboxEventId)
+
+        verify(pushOrchestrator, never()).deliver(any(), any())
+        verify(deliveryRepository, never()).save(any<NotificationDelivery>())
+        verifyNoInteractions(pushContentBuilder)
+    }
+
+    @Test
     fun `disabled push properties skips everything`() {
         val disabledHandler = BookingPushNotificationHandler(
             deliveryRepository, preferenceService, pushContentBuilder,

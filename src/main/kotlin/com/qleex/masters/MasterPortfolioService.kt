@@ -115,6 +115,30 @@ class MasterPortfolioService(
         return PortfolioPhotoDto.from(photo)
     }
 
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
+    fun reorderPortfolio(user: User, dto: com.qleex.masters.dto.ReorderPortfolioDto): List<PortfolioPhotoDto> {
+        val profile = masterProfileService.getMasterProfileByUser(user)
+        val photos = masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(profile.id!!)
+            .associateBy { it.id!! }
+
+        if (dto.photoIds.toSet().size != dto.photoIds.size) {
+            throw BusinessRuleException("Дублирующиеся ID фото в запросе сортировки")
+        }
+        dto.photoIds.forEach { id ->
+            if (id !in photos) throw NotFoundException("Фото $id не найдено")
+        }
+
+        dto.photoIds.forEachIndexed { index, id ->
+            photos[id]!!.sortOrder = index
+        }
+        masterPortfolioPhotoRepository.saveAll(photos.values)
+        return photos.values
+            .filter { it.moderationStatus != ModerationStatus.REJECTED }
+            .sortedBy { it.sortOrder }
+            .map { PortfolioPhotoDto.from(it) }
+    }
+
     fun getPortfolioForMaster(masterId: UUID, serviceId: UUID?): List<PortfolioPhotoDto> {
         val profile = masterProfileRepository.findById(masterId)
             .orElseThrow { NotFoundException("Мастер не найден") }

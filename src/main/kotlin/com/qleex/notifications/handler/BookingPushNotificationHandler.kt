@@ -64,48 +64,55 @@ class BookingPushNotificationHandler(
         // 3-arg variant is used
     }
 
-    override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
+    override fun handle(type: DomainEventType, payload: String, outboxEventId: UUID) {
         if (!pushProperties.enabled) return
 
         try {
             if (type == DomainEventType.BOOKING_RESCHEDULED) {
-                handleReschedule(payload, aggregateId)
+                handleReschedule(payload, outboxEventId)
                 return
             }
             val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
-            val bookingId = data.bookingId ?: aggregateId
+            // Booking events always carry bookingId; never fall back to outboxEventId
+            // here — it is the OUTBOX EVENT id, not a booking id, so the deep link
+            // (/bookings?open=<id>) would 404. Skip rather than emit a broken link.
+            val bookingId = data.bookingId
+            if (bookingId == null) {
+                log.warn("Push skipped for {} (outbox {}): payload has no bookingId", type, outboxEventId)
+                return
+            }
             val recipients = resolveRecipients(type, data)
 
             for ((userId, role) in recipients) {
-                deliverPush(aggregateId, userId, type.name) {
+                deliverPush(outboxEventId, userId, type.name) {
                     pushContentBuilder.buildBookingPush(type, data, role, bookingId)
                 }
             }
         } catch (e: Exception) {
-            log.error("Push handler failed for {} {}: {}", type, aggregateId, e.message)
+            log.error("Push handler failed for {} {}: {}", type, outboxEventId, e.message)
         }
     }
 
-    private fun handleReschedule(payload: String, aggregateId: UUID) {
+    private fun handleReschedule(payload: String, outboxEventId: UUID) {
         val data = objectMapper.readValue(payload, RescheduleEventData::class.java)
         val recipients = listOf(
             data.masterId to RecipientRole.MASTER,
             data.clientId to RecipientRole.CLIENT,
         )
         for ((userId, role) in recipients) {
-            deliverPush(aggregateId, userId, DomainEventType.BOOKING_RESCHEDULED.name) {
+            deliverPush(outboxEventId, userId, DomainEventType.BOOKING_RESCHEDULED.name) {
                 pushContentBuilder.buildReschedulePush(data, role)
             }
         }
     }
 
     private fun deliverPush(
-        aggregateId: UUID,
+        outboxEventId: UUID,
         userId: UUID,
         eventType: String,
         buildPayload: () -> com.qleex.notifications.push.payload.PushPayload?,
     ) {
-        if (deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(aggregateId, NotificationChannel.PUSH, userId)) {
+        if (deliveryRepository.existsByOutboxEventIdAndChannelAndUserId(outboxEventId, NotificationChannel.PUSH, userId)) {
             return
         }
 
@@ -115,7 +122,7 @@ class BookingPushNotificationHandler(
             val user = userRepository.findById(userId).orElse(null) ?: return
             deliveryRepository.save(
                 NotificationDelivery(
-                    outboxEventId = aggregateId,
+                    outboxEventId = outboxEventId,
                     user = user,
                     channel = NotificationChannel.PUSH,
                     eventType = eventType,
@@ -134,7 +141,7 @@ class BookingPushNotificationHandler(
         if (!enabled) {
             deliveryRepository.save(
                 NotificationDelivery(
-                    outboxEventId = aggregateId,
+                    outboxEventId = outboxEventId,
                     user = user,
                     channel = NotificationChannel.PUSH,
                     eventType = eventType,
@@ -150,7 +157,7 @@ class BookingPushNotificationHandler(
         val payload = buildPayload() ?: return
 
         val delivery = NotificationDelivery(
-            outboxEventId = aggregateId,
+            outboxEventId = outboxEventId,
             user = user,
             channel = NotificationChannel.PUSH,
             eventType = eventType,

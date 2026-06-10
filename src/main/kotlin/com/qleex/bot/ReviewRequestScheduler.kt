@@ -87,31 +87,42 @@ class ReviewRequestScheduler(
             var sent = 0
             var suppressed = 0
             var deferred = 0
+            var failed = 0
             bookings.forEach { booking ->
                 val clientId = booking.client.id ?: return@forEach
                 val bookingId = booking.id ?: return@forEach
-                when (dispatchService.shouldDispatch(clientId, NotificationType.REVIEW_REQUEST, NotificationChannel.TELEGRAM)) {
-                    NotificationDispatchService.Decision.SEND -> {
-                        notificationService.notifyClientReviewRequest(booking.toNotificationData())
-                        publisher.markHandled(bookingId, now)
-                        sent++
+                // Per-item isolation to honour FailureMode.CONTINUE_PER_ITEM: one bad
+                // booking (e.g. a transient Telegram/DB error in notify or markHandled)
+                // must not abort the rest of the tick. The failed item stays unmarked
+                // (review_request_sent_at NULL) so the next tick retries it.
+                try {
+                    when (dispatchService.shouldDispatch(clientId, NotificationType.REVIEW_REQUEST, NotificationChannel.TELEGRAM)) {
+                        NotificationDispatchService.Decision.SEND -> {
+                            notificationService.notifyClientReviewRequest(booking.toNotificationData())
+                            publisher.markHandled(bookingId, now)
+                            sent++
+                        }
+                        NotificationDispatchService.Decision.DROP_CHANNEL_OFF,
+                        NotificationDispatchService.Decision.DROP_CATEGORY_OPT_OUT -> {
+                            // Terminal — user opted out / disabled the channel. Stop selecting.
+                            publisher.markHandled(bookingId, now)
+                            suppressed++
+                        }
+                        NotificationDispatchService.Decision.DROP_QUIET_HOURS -> {
+                            // Leave NULL — retry next tick after the quiet window.
+                            deferred++
+                        }
                     }
-                    NotificationDispatchService.Decision.DROP_CHANNEL_OFF,
-                    NotificationDispatchService.Decision.DROP_CATEGORY_OPT_OUT -> {
-                        // Terminal — user opted out / disabled the channel. Stop selecting.
-                        publisher.markHandled(bookingId, now)
-                        suppressed++
-                    }
-                    NotificationDispatchService.Decision.DROP_QUIET_HOURS -> {
-                        // Leave NULL — retry next tick after the quiet window.
-                        deferred++
-                    }
+                } catch (e: Exception) {
+                    failed++
+                    log.error("Review-request failed for booking {}: {}", bookingId, e.message)
                 }
             }
             meterRegistry.counter("review_request.sent").increment(sent.toDouble())
             meterRegistry.counter("review_request.suppressed").increment(suppressed.toDouble())
             meterRegistry.counter("review_request.deferred_quiet").increment(deferred.toDouble())
-            log.info("Review requests: sent={} suppressed={} deferred(quiet)={}", sent, suppressed, deferred)
+            meterRegistry.counter("review_request.failed").increment(failed.toDouble())
+            log.info("Review requests: sent={} suppressed={} deferred(quiet)={} failed={}", sent, suppressed, deferred, failed)
         }
     }
 }

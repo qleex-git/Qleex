@@ -10384,7 +10384,8 @@
               "REVIEW_CREATED",
               "REVIEW_REPLY",
               "TIP_RECEIVED",
-              "REBOOK_REMINDER"
+              "REBOOK_REMINDER",
+              "REVIEW_REQUEST"
             ],
             "type": "string"
           }
@@ -11297,8 +11298,20 @@
           "socialInstagram": {
             "type": "string"
           },
+          "socialTelegram": {
+            "type": "string"
+          },
           "socialTiktok": {
             "type": "string"
+          },
+          "socialVk": {
+            "type": "string"
+          },
+          "specializationTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "taxStatus": {
             "type": "string"
@@ -11324,6 +11337,13 @@
           "vacationStart": {
             "format": "date",
             "type": "string"
+          },
+          "website": {
+            "type": "string"
+          },
+          "workingSince": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
@@ -11382,6 +11402,10 @@
           },
           "bio": {
             "type": "string"
+          },
+          "bookingsLast30d": {
+            "format": "int32",
+            "type": "integer"
           },
           "city": {
             "type": "string"
@@ -11468,11 +11492,16 @@
           },
           "timezone": {
             "type": "string"
+          },
+          "workingSince": {
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
           "availableSlotsPreview",
           "badges",
+          "bookingsLast30d",
           "city",
           "displayName",
           "favoritesCount",
@@ -13567,6 +13596,23 @@
         },
         "required": [
           "reason"
+        ],
+        "type": "object"
+      },
+      "ReorderPortfolioDto": {
+        "properties": {
+          "photoIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "photoIds"
         ],
         "type": "object"
       },
@@ -17648,15 +17694,44 @@
             "minLength": 0,
             "type": "string"
           },
+          "socialTelegram": {
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          },
           "socialTiktok": {
             "maxLength": 100,
             "minLength": 0,
             "type": "string"
           },
+          "socialVk": {
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "minItems": 0,
+            "type": "array"
+          },
           "timezone": {
             "maxLength": 50,
             "minLength": 0,
             "type": "string"
+          },
+          "website": {
+            "maxLength": 500,
+            "minLength": 0,
+            "type": "string"
+          },
+          "workingSince": {
+            "format": "int32",
+            "maximum": 2100,
+            "minimum": 1950,
+            "type": "integer"
           }
         },
         "required": [
@@ -25345,6 +25420,36 @@
         ]
       }
     },
+    "/api/v1/app/masters/me/portfolio/reorder": {
+      "put": {
+        "operationId": "reorderPortfolio",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderPortfolioDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListPortfolioPhotoDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "master-controller"
+        ]
+      }
+    },
     "/api/v1/app/masters/me/portfolio/{photoId}": {
       "delete": {
         "operationId": "deletePortfolioPhoto",
@@ -30519,6 +30624,14 @@
           {
             "in": "query",
             "name": "bbox",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "specialization",
             "required": false,
             "schema": {
               "type": "string"

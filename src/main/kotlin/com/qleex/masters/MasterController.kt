@@ -441,6 +441,14 @@ class MasterController(
     ): ResponseEntity<ApiResponse<PortfolioPhotoDto>> =
         ResponseEntity.ok(ApiResponse.success(masterPortfolioService.updatePortfolioPhoto(user, photoId, dto)))
 
+    @PutMapping("/api/v1/app/masters/me/portfolio/reorder")
+    @PreAuthorize("hasRole('MASTER')")
+    fun reorderPortfolio(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: com.qleex.masters.dto.ReorderPortfolioDto,
+    ): ResponseEntity<ApiResponse<List<PortfolioPhotoDto>>> =
+        ResponseEntity.ok(ApiResponse.success(masterPortfolioService.reorderPortfolio(user, dto)))
+
     @DeleteMapping("/api/v1/app/masters/me/portfolio/{photoId}")
     @PreAuthorize("hasRole('MASTER')")
     fun deletePortfolioPhoto(
