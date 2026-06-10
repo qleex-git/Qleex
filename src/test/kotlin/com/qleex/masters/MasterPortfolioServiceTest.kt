@@ -90,6 +90,17 @@ class MasterPortfolioServiceTest {
     }
 
     @Test
+    fun `reorderPortfolio rejects a partial list (would collide sortOrder)`() {
+        whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile())
+        whenever(photoRepo.findAllByMasterIdOrderBySortOrderAsc(profileId))
+            .thenReturn(listOf(photo(p1, 0), photo(p2, 1), photo(p3, 2)))
+
+        assertThrows(BusinessRuleException::class.java) {
+            service.reorderPortfolio(masterUser, ReorderPortfolioDto(listOf(p3, p1)))  // p2 omitted
+        }
+    }
+
+    @Test
     fun `reorderPortfolio rejects an unknown photo id`() {
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile())
         whenever(photoRepo.findAllByMasterIdOrderBySortOrderAsc(profileId)).thenReturn(listOf(photo(p1, 0)))

@@ -89,7 +89,7 @@ class BookingPushNotificationHandler(
                 }
             }
         } catch (e: Exception) {
-            log.error("Push handler failed for {} {}: {}", type, outboxEventId, e.message)
+            log.error("Push handler failed for {} {}: {}", type, outboxEventId, e.message, e)
         }
     }
 

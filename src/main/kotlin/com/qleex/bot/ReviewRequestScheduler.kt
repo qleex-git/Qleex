@@ -113,9 +113,14 @@ class ReviewRequestScheduler(
                             deferred++
                         }
                     }
+                } catch (e: InterruptedException) {
+                    // Executor shutdown mid-tick: restore the flag + abort cleanly.
+                    Thread.currentThread().interrupt()
+                    throw e
                 } catch (e: Exception) {
                     failed++
-                    log.error("Review-request failed for booking {}: {}", bookingId, e.message)
+                    // Pass `e` (not e.message) as the last arg so SLF4J appends the stack trace.
+                    log.error("Review-request failed for booking {}: {}", bookingId, e.message, e)
                 }
             }
             meterRegistry.counter("review_request.sent").increment(sent.toDouble())

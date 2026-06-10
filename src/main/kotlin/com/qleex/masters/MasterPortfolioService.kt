@@ -125,6 +125,14 @@ class MasterPortfolioService(
         if (dto.photoIds.toSet().size != dto.photoIds.size) {
             throw BusinessRuleException("Дублирующиеся ID фото в запросе сортировки")
         }
+        // Require the COMPLETE set: a partial list would leave the omitted photos
+        // at their old sortOrder, colliding with the reindexed ones (no DB unique
+        // on (master_id, sort_order)). The client always sends the full order.
+        if (dto.photoIds.size != photos.size) {
+            throw BusinessRuleException(
+                "Передайте полный список фото в новом порядке (${photos.size}), получено ${dto.photoIds.size}",
+            )
+        }
         dto.photoIds.forEach { id ->
             if (id !in photos) throw NotFoundException("Фото $id не найдено")
         }
