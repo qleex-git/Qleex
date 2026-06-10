@@ -398,6 +398,56 @@ class MasterProfileServiceTest {
         verify(masterProfileRepository, atLeast(1)).save(any<MasterProfile>())
     }
 
+    private fun mockCreateRepos() {
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer {
+            val p = it.arguments[0] as MasterProfile
+            TestIdHelper.setId(p, masterId)
+            p
+        }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(false)
+        whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
+        whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
+    }
+
+    @Test
+    fun `createProfile flags a manual address (no coords) as NEEDS_VERIFICATION`() {
+        mockCreateRepos()
+        val dto = UpsertMasterProfileDto(
+            displayName = "Manual Master", city = "Москва",
+            address = "Где-то у трёх берёз, дом без номера",
+        )
+        val result = service.createProfile(testUser(id = userId, role = Role.MASTER), dto)
+        assertEquals("NEEDS_VERIFICATION", result.addressVerification)
+    }
+
+    @Test
+    fun `createProfile marks a geocoded EXACT address VERIFIED`() {
+        mockCreateRepos()
+        val dto = UpsertMasterProfileDto(
+            displayName = "Geo Master", city = "Москва",
+            address = "Москва, ул. Тверская, д. 7",
+            latitude = 55.7601, longitude = 37.6089,
+            geoSource = com.qleex.masters.enums.GeoSource.GEOCODER,
+            precisionLevel = com.qleex.masters.enums.PrecisionLevel.EXACT,
+        )
+        val result = service.createProfile(testUser(id = userId, role = Role.MASTER), dto)
+        assertEquals("VERIFIED", result.addressVerification)
+    }
+
+    @Test
+    fun `createProfile with no address leaves nothing to verify (VERIFIED)`() {
+        mockCreateRepos()
+        val dto = UpsertMasterProfileDto(displayName = "No Address", city = "Москва")
+        val result = service.createProfile(testUser(id = userId, role = Role.MASTER), dto)
+        assertEquals("VERIFIED", result.addressVerification)
+    }
+
     @Test
     fun `createProfile sets fee promo deadline at clock now plus configured days`() {
         val user = testUser(id = userId, role = Role.MASTER)

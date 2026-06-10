@@ -420,6 +420,34 @@ class AdminController(
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 
+    // --- Master address verification queue ---
+
+    @GetMapping("/masters/addresses")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_PORTFOLIO')")
+    fun listMasterAddresses(
+        @RequestParam(defaultValue = "NEEDS_VERIFICATION") status: com.qleex.masters.enums.AddressVerificationStatus,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "50") size: Int,
+    ): ResponseEntity<ApiResponse<List<com.qleex.admin.dto.AdminMasterAddressDto>>> {
+        if (page < 0 || size <= 0) return ResponseEntity.badRequest()
+            .body(ApiResponse.error("page должен быть >= 0, size должен быть >= 1"))
+        val cappedSize = size.coerceAtMost(100)
+        val dtos = adminMasterQueryService.listAddressesForVerification(status, page, cappedSize)
+        return ResponseEntity.ok(ApiResponse.success(dtos))
+    }
+
+    @PatchMapping("/masters/{masterId}/address/verify")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_PORTFOLIO')")
+    fun verifyMasterAddress(
+        @PathVariable masterId: UUID,
+        @Valid @RequestBody dto: com.qleex.admin.dto.VerifyAddressDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        adminMasterModerationService.verifyAddress(masterId, dto, actor, request)
+        return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
+
     // --- Service Categories ---
 
     @GetMapping("/services/uncategorized")

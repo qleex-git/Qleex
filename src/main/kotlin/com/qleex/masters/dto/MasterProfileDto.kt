@@ -39,6 +39,10 @@ data class MasterProfileDto(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val precisionLevel: String = "EXACT",
+    // Address trust grade for the master's own / admin views ("VERIFIED" |
+    // "NEEDS_VERIFICATION"). Forced to "VERIFIED" on the public generalized view
+    // so a master's unverified state never leaks to clients.
+    val addressVerification: String = "VERIFIED",
     val accessNotes: Map<String, Any?>? = null,
     val landmark: String? = null,
     val confidence: Double? = null,
@@ -127,6 +131,8 @@ data class MasterProfileDto(
             latitude = locationOverride?.latitude ?: profile.latitude,
             longitude = locationOverride?.longitude ?: profile.longitude,
             precisionLevel = profile.precisionLevel.name,
+            // Never leak verification state on the public generalized view.
+            addressVerification = if (locationOverride != null) "VERIFIED" else profile.addressVerification.name,
             accessNotes = if (locationOverride != null) locationOverride.accessNotes else profile.accessNotes,
             landmark = locationOverride?.landmark ?: profile.landmark,
             confidence = profile.confidence,

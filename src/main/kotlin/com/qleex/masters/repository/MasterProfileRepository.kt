@@ -16,6 +16,12 @@ import java.util.UUID
 interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     fun findByUserId(userId: UUID): MasterProfile?
 
+    /** Admin address-verification queue — backed by the partial index from V8. */
+    fun findAllByAddressVerification(
+        status: com.qleex.masters.enums.AddressVerificationStatus,
+        pageable: Pageable,
+    ): Page<MasterProfile>
+
     /**
      * T-7 promo expiry reminder window: masters whose 0%-fee promo ends in the
      * provided `[from, to]` interval and who haven't yet been reminded

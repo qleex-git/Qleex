@@ -180,6 +180,11 @@ class MasterProfileService(
             )
         )
 
+        // Flag the freshly-saved address for review if it's manual / low-trust.
+        profile.addressVerification = deriveAddressVerification(
+            profile.address, profile.geoSource, profile.latitude != null, profile.precisionLevel,
+        )
+
         // Auto-create or reactivate salon for SALON_OWNER
         if (profile.profileType == com.qleex.masters.enums.MasterProfileType.SALON_OWNER) {
             ensureSalonForOwner(user, profile.displayName)
@@ -464,6 +469,38 @@ class MasterProfileService(
         // when DTO provided them (partial updates preserve current values).
         dto.landmark?.let { profile.landmark = it }
         dto.confidence?.let { profile.confidence = it }
+
+        // Re-derive the verification grade from the freshly-applied geo state.
+        profile.addressVerification = deriveAddressVerification(
+            profile.address, profile.geoSource, profile.latitude != null, profile.precisionLevel,
+        )
+    }
+
+    /**
+     * Trust grade for a saved address. A hand-typed (MANUAL) address, a
+     * coordinate-less address, or a low-precision one (AREA/NONE) needs an admin
+     * to eyeball it; a geocoded EXACT/GENERALIZED address with coordinates is
+     * trusted. An empty address has nothing to review → VERIFIED. Keep in sync
+     * with the V8 backfill.
+     */
+    private fun deriveAddressVerification(
+        address: String?,
+        geoSource: GeoSource?,
+        hasCoords: Boolean,
+        precision: com.qleex.masters.enums.PrecisionLevel,
+    ): com.qleex.masters.enums.AddressVerificationStatus {
+        if (address.isNullOrBlank() && !hasCoords) {
+            return com.qleex.masters.enums.AddressVerificationStatus.VERIFIED
+        }
+        val lowTrust = !hasCoords ||
+            geoSource == GeoSource.MANUAL ||
+            precision == com.qleex.masters.enums.PrecisionLevel.AREA ||
+            precision == com.qleex.masters.enums.PrecisionLevel.NONE
+        return if (lowTrust) {
+            com.qleex.masters.enums.AddressVerificationStatus.NEEDS_VERIFICATION
+        } else {
+            com.qleex.masters.enums.AddressVerificationStatus.VERIFIED
+        }
     }
 
     // ── Shared lookups ──────────────────────────────────────────────────────

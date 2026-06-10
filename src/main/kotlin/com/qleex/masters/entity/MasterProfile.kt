@@ -1,5 +1,6 @@
 package com.qleex.masters.entity
 
+import com.qleex.masters.enums.AddressVerificationStatus
 import com.qleex.masters.enums.GeoSource
 import com.qleex.masters.enums.PrecisionLevel
 import com.qleex.masters.enums.TaxStatus
@@ -121,6 +122,12 @@ class MasterProfile(
 
     @Column(name = "confidence")
     var confidence: Double? = null,
+
+    // Trust grade of [address]/coordinates. Auto-derived on save; NEEDS_VERIFICATION
+    // surfaces in the admin address-verification queue. See AddressVerificationStatus.
+    @Enumerated(EnumType.STRING)
+    @Column(name = "address_verification", nullable = false)
+    var addressVerification: AddressVerificationStatus = AddressVerificationStatus.VERIFIED,
 
     @Column(name = "social_instagram")
     var socialInstagram: String? = null,
