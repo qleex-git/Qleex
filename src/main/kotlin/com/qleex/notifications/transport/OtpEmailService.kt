@@ -5,6 +5,7 @@ import com.qleex.notifications.content.LegalProperties
 import com.qleex.notifications.delivery.DeliveryResult
 import com.qleex.notifications.delivery.EmailDeliveryService
 import com.qleex.notifications.transport.postbox.PostboxProperties
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.util.Locale
 import java.util.UUID
@@ -31,6 +32,8 @@ class OtpEmailService(
     private val legal: LegalProperties,
     private val postboxProperties: PostboxProperties,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     /**
      * Send a sign-in code email. `staff` toggles the subject line variant (security ops
      * channel uses `(staff)` suffix to keep operator inboxes filtered separately).
@@ -60,29 +63,29 @@ class OtpEmailService(
             staffAudience == com.qleex.auth.StaffAudience.SUPPORT -> "otp-login-support"
             else -> "otp-login-admin"
         }
-        val email = renderer.render(
-            EmailTemplateRenderer.RenderInput(
-                template = templateName,
-                locale = locale,
-                deliveryId = deliveryId,
-                unsubscribeUrl = unsubscribeUrl,
-                model = mapOf(
-                    "code" to code,
-                    "ttlText" to (if (locale.language == "en") "The code is valid for 5 minutes." else "Код действует 5 минут."),
-                    "manageUrl" to unsubscribeUrl,
-                    "manageLabel" to (if (locale.language == "en") "About this email" else "Об этом письме"),
-                    // `reasonForReceipt` auto-injected by EmailTemplateRenderer
-                    // (PurposeCategory.OTP → footer.reason.otp). PR-32 §7.1.
-                    "legalEntityName" to legal.entityName,
-                    "legalEntityInn" to legal.entityInn,
-                    "legalEntityOgrn" to legal.entityOgrn,
-                    "legalEntityAddress" to legal.entityAddress,
-                    "supportEmail" to legal.supportEmail,
-                    "privacyUrl" to "https://qleex.com/legal/privacy",
-                    "termsUrl" to "https://qleex.com/legal/terms",
-                ),
-            ),
-        )
+
+        // Sign-in must NEVER hinge on a brand-variant template rendering cleanly.
+        // The brand variants (otp-login-{master,admin,support}) carry the SAME
+        // model contract as the base `otp-login`; the only thing that can make a
+        // variant throw where the base wouldn't is a *deploy-ordering* gap —
+        // e.g. the variant `.tsx`/HTML shipped but its `<name>.subject`/`.preview`
+        // i18n keys or category registration landed in a later image (this is
+        // exactly the 2026-06-08 master-OTP incident: a missing key → render
+        // throws → the whole OTP request 500s → the user can't sign in). For a
+        // CODE-delivery email a slightly off-brand-but-correct code beats no
+        // code at all, so on any render failure we degrade to the base
+        // `otp-login`, which has existed since day one and shares the contract.
+        val email = runCatching { render(templateName, locale, deliveryId, unsubscribeUrl, code) }
+            .getOrElse { ex ->
+                if (templateName == "otp-login") throw ex
+                log.error(
+                    "OTP email template '{}' failed to render — falling back to base 'otp-login' so sign-in still works. " +
+                        "Check that '{}.subject'/'{}.preview' exist in BOTH email.properties + email_ru.properties and the " +
+                        "template is registered in EmailTemplateRenderer. Likely a stale backend image (deploy-ordering gap).",
+                    templateName, templateName, templateName, ex,
+                )
+                render("otp-login", locale, deliveryId, unsubscribeUrl, code)
+            }
 
         val subject = if (staff) "${email.subject} (staff)" else email.subject
 
@@ -113,4 +116,36 @@ class OtpEmailService(
             eventType = if (staff) "OTP_STAFF" else "OTP",
         )
     }
+
+    /** Render one OTP template with the shared model contract. Extracted so the
+     *  brand-variant → base `otp-login` fallback in [sendCode] reuses it verbatim. */
+    private fun render(
+        templateName: String,
+        locale: Locale,
+        deliveryId: UUID,
+        unsubscribeUrl: String,
+        code: String,
+    ) = renderer.render(
+        EmailTemplateRenderer.RenderInput(
+            template = templateName,
+            locale = locale,
+            deliveryId = deliveryId,
+            unsubscribeUrl = unsubscribeUrl,
+            model = mapOf(
+                "code" to code,
+                "ttlText" to (if (locale.language == "en") "The code is valid for 5 minutes." else "Код действует 5 минут."),
+                "manageUrl" to unsubscribeUrl,
+                "manageLabel" to (if (locale.language == "en") "About this email" else "Об этом письме"),
+                // `reasonForReceipt` auto-injected by EmailTemplateRenderer
+                // (PurposeCategory.OTP → footer.reason.otp). PR-32 §7.1.
+                "legalEntityName" to legal.entityName,
+                "legalEntityInn" to legal.entityInn,
+                "legalEntityOgrn" to legal.entityOgrn,
+                "legalEntityAddress" to legal.entityAddress,
+                "supportEmail" to legal.supportEmail,
+                "privacyUrl" to "https://qleex.com/legal/privacy",
+                "termsUrl" to "https://qleex.com/legal/terms",
+            ),
+        ),
+    )
 }

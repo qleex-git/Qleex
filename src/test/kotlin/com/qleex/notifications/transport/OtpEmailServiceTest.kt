@@ -127,6 +127,59 @@ class OtpEmailServiceTest {
     }
 
     @Test
+    fun `staff sendCode falls back to base otp-login when the branded template fails to render`() {
+        // Regression guard for the 2026-06-08 master-OTP incident class: a
+        // brand-variant template whose i18n keys / registration shipped in a
+        // LATER image throws at render → without the fallback the whole OTP
+        // request 500s and the operator can never sign in. The fallback must
+        // degrade to base `otp-login` (always present) so sign-in still works.
+        whenever(renderer.render(any())).thenAnswer { inv ->
+            val input = inv.getArgument<EmailTemplateRenderer.RenderInput>(0)
+            if (input.template == "otp-login-admin") {
+                throw org.springframework.context.NoSuchMessageException("otp-login-admin.subject")
+            }
+            EmailContent(
+                subject = "Код для входа · Qleex",
+                htmlBody = "<html>654321</html>",
+                plainBody = "Code: 654321",
+                previewText = "Your sign-in code",
+                headers = mapOf("X-Qleex-Template" to "otp-login"),
+            )
+        }
+
+        // staff=true, audience defaults to ADMIN → otp-login-admin (throws) → fallback.
+        val result = service.sendCode("admin@example.com", "654321", staff = true)
+
+        assertTrue(result is DeliveryResult.Sent, "fallback must still deliver, got: $result")
+        val inputs = argumentCaptor<EmailTemplateRenderer.RenderInput>()
+        verify(renderer, org.mockito.kotlin.times(2)).render(inputs.capture())
+        assertEquals("otp-login-admin", inputs.firstValue.template)
+        assertEquals("otp-login", inputs.secondValue.template, "second render must be the base fallback")
+        // The OTP itself is unchanged across the fallback.
+        assertEquals("654321", inputs.secondValue.model["code"])
+        // Still a staff send end-to-end (subject suffix + eventType preserved).
+        val sent = argumentCaptor<OutgoingEmail>()
+        val eventTypeCap = argumentCaptor<String>()
+        verify(emailDeliveryService).send(sent.capture(), eventTypeCap.capture())
+        assertEquals("OTP_STAFF", eventTypeCap.firstValue)
+        assertTrue(sent.firstValue.subject.endsWith("(staff)"))
+    }
+
+    @Test
+    fun `sendCode does NOT swallow a base otp-login render failure`() {
+        // The fallback only applies to brand variants. If the base template
+        // itself fails there's nothing safe to degrade to, so the error must
+        // propagate (caller surfaces it / alerting fires) rather than silently
+        // pretend an OTP was sent.
+        whenever(renderer.render(any()))
+            .thenThrow(org.springframework.context.NoSuchMessageException("otp-login.subject"))
+
+        org.junit.jupiter.api.assertThrows<org.springframework.context.NoSuchMessageException> {
+            service.sendCode("user@example.com", "123456")
+        }
+    }
+
+    @Test
     fun `sendCode emits X-Qleex-Template tag and unsubscribe URL placeholder`() {
         service.sendCode("user@example.com", "123456")
 
