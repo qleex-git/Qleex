@@ -379,16 +379,25 @@ class AuthController(
         return ResponseEntity.ok(ApiResponse.success(body))
     }
 
-    /** Staff login STEP 2 — verify the email-OTP against the step-1 pre-auth token. */
+    /** Staff login STEP 2 — verify the email-OTP against the step-1 pre-auth token.
+     *
+     * NO captcha gate here, by design. Captcha is an anti-automation control for the
+     * UNAUTHENTICATED entry point — that's step 1 (`/staff/login`), which keeps it. Step 2 is
+     * reachable only with a valid step-1 pre-auth token (HMAC-signed proof that captcha + password
+     * already passed) and is further bounded by the OTP's own per-code attempt cap + expiry + send
+     * rate-limit. A second captcha adds no security but DOES break the flow: captcha tokens
+     * (Yandex SmartCaptcha / Turnstile) are single-use, so the step-1 token is already spent and the
+     * OTP screen has no widget to mint a fresh one — every verify failed `CAPTCHA не пройдена`
+     * BEFORE the OTP was ever checked, which users saw as "код неверный". The WebAuthn + recovery
+     * step-2 endpoints already (correctly) trust the pre-auth token with no captcha; this aligns
+     * email-OTP with them. The `X-Turnstile-Token` header stays accepted-but-ignored for back-compat.
+     */
     @PostMapping("/staff/login/verify")
     fun staffLoginVerify(
         @Valid @RequestBody dto: StaffLoginVerifyDto,
         @RequestHeader("X-Turnstile-Token", required = false) turnstileToken: String?,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<StaffLoginVerifyResponseDto>> {
-        if (!captchaService.verify(turnstileToken, clientIpResolver.resolve(request), TurnstileActions.STAFF_EMAIL_OTP_VERIFY)) {
-            throw com.qleex.common.exception.BusinessRuleException("Проверка CAPTCHA не пройдена")
-        }
         val r = authService.staffLoginVerify(dto.preAuthToken, dto.code, dto.deviceId)
         loginRiskService.evaluate(r.userId, request) // Phase 4a — fail-open detection, never blocks
         return ResponseEntity.ok(ApiResponse.success(r.toResponseDto()))

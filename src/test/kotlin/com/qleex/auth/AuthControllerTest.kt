@@ -10,6 +10,7 @@ import com.qleex.auth.dto.PhoneOtpResponseDto
 import com.qleex.auth.dto.PhoneOtpVerifyDto
 import com.qleex.auth.dto.RefreshRequestDto
 import com.qleex.auth.dto.StaffLoginDto
+import com.qleex.auth.dto.StaffLoginVerifyDto
 import com.qleex.auth.dto.TelegramAuthDto
 import com.qleex.auth.dto.TelegramLoginIntentResponseDto
 import com.qleex.auth.dto.TelegramLoginVerifyDto
@@ -577,5 +578,31 @@ class AuthControllerTest {
         ).andExpect(status().isOk)
 
         verify(captchaService).verify(anyOrNull(), anyOrNull(), eq(TurnstileActions.STAFF_LOGIN))
+    }
+
+    @Test
+    fun `POST staff login verify does NOT gate on captcha (preAuth token authenticates step 2)`() {
+        // Regression: step 2 must NOT require a captcha token. Captcha tokens are single-use and the
+        // step-1 token is already spent, so the OTP screen sends none — gating here made every verify
+        // fail "CAPTCHA не пройдена" before the OTP was checked (users saw "код неверный"). The
+        // pre-auth token + OTP authenticate step 2; WebAuthn/recovery step 2 already skip captcha.
+        whenever(authService.staffLoginVerify(any(), any(), anyOrNull())).thenReturn(
+            com.qleex.auth.StaffLoginVerifyResult(
+                tokens = com.qleex.auth.dto.TokenResponseDto(accessToken = "at", refreshToken = "rt"),
+                mustChangePassword = false,
+                userId = java.util.UUID.randomUUID(),
+            ),
+        )
+        val dto = StaffLoginVerifyDto(preAuthToken = "pre-auth", code = "123456")
+
+        // No X-Turnstile-Token header on purpose — must still succeed.
+        mockMvc.perform(
+            post("/api/v1/auth/staff/login/verify")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(dto)),
+        ).andExpect(status().isOk)
+
+        // The captcha service must never be consulted for the email-OTP verify action.
+        verify(captchaService, never()).verify(anyOrNull(), anyOrNull(), eq(TurnstileActions.STAFF_EMAIL_OTP_VERIFY))
     }
 }
