@@ -175,9 +175,19 @@ class BookingEmailSmsNotificationHandler(
                 return
             }
             val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
+            // The CTA must deep-link to the BOOKING id, not aggregateId. Since
+            // 97999e0f the 3-arg handler receives event.id (outbox event UUID) as
+            // aggregateId; using it built /bookings?open=<eventId> which 404s in
+            // every booking email. bookingId is guaranteed for BOOKING_* events;
+            // skip (don't send a broken-link email) if it is somehow absent.
+            val bookingId = data.bookingId
+            if (bookingId == null) {
+                log.warn("Booking notification {} has no bookingId; skipping (would 404 the CTA)", type)
+                return
+            }
             val recipients = resolveRecipients(type, data)
             for ((userId, role) in recipients) {
-                val cta = deepLinkBuilder.bookingEmailCta(type, role, aggregateId)
+                val cta = deepLinkBuilder.bookingEmailCta(type, role, bookingId)
                 processDelivery(aggregateId, userId, role, type.name) { channel, deliveryId, locale, unsubscribeUrl, recipientEmail ->
                     when (channel) {
                         NotificationChannel.EMAIL ->
