@@ -358,3 +358,26 @@ MEDIUM (~19 left): FE ModerationStatus lacks PENDING (portfolio badge/label poli
 LOW (45): V8 backfill predicate drift, slug-cache evict on SNAP, cosmetic empty-states, etc.
 
 Full list: docs/plans/audit-confirmed-2026-06-11.md.
+
+---
+
+# PROGRESS SNAPSHOT 5 — 2026-06-11 ~17:40 (MEDIUM sweep — all no-product-decision ones done)
+
+## MEDIUM fixed this pass (pushed)
+Qleex:
+- 523a7a68 reorderServices full-set guard; review_count APPROVED-only; legacy category converter
+- 7729b93e (earlier) address-queue ORDER BY; IMPORT-source flagged for review
+qleex-web:
+- 135be52 stale specialization param on category change; "Все рядом" coords; useOtpInput dedup; review-reply query key; refresh circuit-breaker transient
+- c5c1888 email-setup captcha token; onboarding duplicate-service guard
+- e699c7b admin users-page block/unblock step-up
+
+Total MEDIUM fixed: 11 (+ 3 folded earlier: cancel-window NaN, MasterAuthPage recovery, addressVerification LK badge/admin UI via #6).
+
+## MEDIUM deliberately DEFERRED (need a product / design decision — NOT bugs to fix blind)
+- L95 Tax-visibility gate omits booking/any-master surfaces — payments product scope.
+- L107 bufferMinutes not race-safe (DB GIST has no buffer) — needs decision: hard-guarantee (widen the persisted interval / EXCLUDE constraint, a migration) vs document as best-effort read-time. Either way a product/ops call.
+- L131 Profile specialization picker offers all categories' tags — UX decision: scope chips to the master's own categories vs BE-reject cross-category tags.
+- L203 SUPPORT /payouts + L209 /admin/payments|payouts short rewrites — entangled with the Offline-Settlement gate (payment routes are canonical-only BY DESIGN so the pre-decide gate catches them). Adding short rewrites risks bypassing that gate; needs the gate-aware design, not a blind rewrite.
+
+## LOW (45) — untouched (hygiene/cosmetic; e.g. V8 backfill predicate drift, SNAP slug-cache evict, V7 remap audit-log).
