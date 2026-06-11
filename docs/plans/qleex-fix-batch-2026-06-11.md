@@ -270,3 +270,44 @@ Full snapshot: `docs/plans/audit-findings-snapshot-2026-06-11.md` (95 findings: 
 - #6 admin address-verification queue UI + LK badge
 - #7 avatar crop dialog
 - #8 triage full audit findings → fix CRIT/HIGH (verification-confirmed only)
+
+---
+
+# PROGRESS SNAPSHOT 2 — 2026-06-11 ~16:20 (post-audit fixes)
+
+## Shipped since snapshot 1 (all pushed to master)
+qleex-web:
+- f563cef feat(master): FE display-name contains registration name + cancellationWindowHours NaN fix
+- ffc9327 fix(master): schedule buffer uses targeted endpoint (no profile wipe)
+Qleex:
+- 3b5569bb fix(media): @ValidPublicUrl accepts Object Storage URLs (CRIT — photo attach 400)
+- efb4937a feat(masters): BE display-name contains registration name
+- cbc4e644 docs(audit): confirmed findings + env bucket fix
+- 53b38805 fix(masters): targeted /me/buffer endpoint (CRIT — full-replace profile wipe)
+- d391d13f fix(masters): durable admin address-approval + preserve opted-in precision (2 HIGH)
+- 18688e28 fix(notifications): V9 allow REVIEW_REQUESTS opt-out (HIGH — was 500)
+
+## DONE (both CRITICALs + these HIGHs)
+- CRIT photo attach (BE validator) + CRIT buffer-clobber (targeted endpoint)
+- HIGH admin APPROVE durability + precisionLevel preservation
+- HIGH REVIEW_REQUESTS opt-out 500
+- HIGH env.prod.example wrong bucket
+- (plan items 1-4 done)
+
+## REMAINING §8 HIGH (confirmed, not yet fixed)
+- Qleex BookingEmailSmsNotificationHandler: booking email/SMS CTA deep-link points at outbox-event id, not booking id (broken link in every booking email)
+- Qleex SlotEngine: public slot list ignores master.minAdvanceMinutes (shown slots rejected at booking)
+- Qleex BookingLifecycleFinalizer: finalizer blind-overwrites concurrently-changed status (no @Version/status recheck)
+- Qleex StaffMfaController: staff passkey enrollment requires no step-up (factor takeover)
+- Qleex MasterProfileService:499 (MEDIUM): deriveAddressVerification trusts BROWSER/IMPORT coords
+- qleex-web useAuthFlow.ts: registration-pending recovery dead code (reads data.error.code vs data.errorCode) — also MasterAuthPage.tsx
+- qleex-web MasterProfilePage.tsx: rebook button opens empty booking sheet (service step never renders)
+- qleex-web PortfolioStrip.tsx: lightbox always opens first photo regardless of tapped thumbnail
+- qleex-web admin/staff/page.tsx: "Открыть" → bare /users/{id} 404s on admin host (routing — needs prefix rewrite or absolute link)
+
+## REMAINING plan items
+- #5 digitsOnly numeric inputs
+- #6 admin address-verification queue UI + LK badge
+- #7 avatar crop dialog (react-easy-crop)
+
+Full confirmed list: docs/plans/audit-confirmed-2026-06-11.md (22 MED, 45 LOW also pending triage).
