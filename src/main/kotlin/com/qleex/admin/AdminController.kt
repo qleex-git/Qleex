@@ -494,12 +494,13 @@ class AdminController(
         @RequestParam(required = false) action: String?,
         @RequestParam(required = false) actorId: UUID?,
         @RequestParam(required = false) entityType: String?,
+        @RequestParam(required = false) entityId: String?,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<AuditPageDto>> {
-        val dto = adminAuditQueryService.listAudit(action, actorId, entityType, from, to, page, size, actor, request)
+        val dto = adminAuditQueryService.listAudit(action, actorId, entityType, entityId, from, to, page, size, actor, request)
         return ResponseEntity.ok(ApiResponse.success(dto))
     }
 
@@ -509,12 +510,13 @@ class AdminController(
         @RequestParam(required = false) action: String?,
         @RequestParam(required = false) actorId: UUID?,
         @RequestParam(required = false) entityType: String?,
+        @RequestParam(required = false) entityId: String?,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ByteArray> {
-        val events = adminAuditQueryService.exportAuditRows(action, actorId, entityType, from, to, actor, request)
+        val events = adminAuditQueryService.exportAuditRows(action, actorId, entityType, entityId, from, to, actor, request)
         val csv = buildString {
             appendLine("id,created_at,action,actor_id,entity_type,entity_id,ip_address,reason,request_id")
             events.forEach { e ->

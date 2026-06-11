@@ -23,6 +23,7 @@ class AdminAuditQueryService(
         action: String?,
         actorId: UUID?,
         entityType: String?,
+        entityId: String?,
         from: LocalDate?,
         to: LocalDate?,
         page: Int,
@@ -34,7 +35,7 @@ class AdminAuditQueryService(
             action = "VIEW_AUDIT_LOG", actor = actor, request = request,
             entityType = "AUDIT_LOG", entityId = "list",
         )
-        val result = auditQueries.findFiltered(action, actorId, entityType, from, to, page, size)
+        val result = auditQueries.findFiltered(action, actorId, entityType, entityId, from, to, page, size)
         return AuditPageDto(
             items = result.events.map { AuditEventDto.from(it) },
             totalElements = result.totalElements,
@@ -48,6 +49,7 @@ class AdminAuditQueryService(
         action: String?,
         actorId: UUID?,
         entityType: String?,
+        entityId: String?,
         from: LocalDate?,
         to: LocalDate?,
         actor: User,
@@ -57,6 +59,6 @@ class AdminAuditQueryService(
             action = "EXPORT_AUDIT_LOG", actor = actor, request = request,
             entityType = "AUDIT_LOG", entityId = "export",
         )
-        return auditQueries.findForExport(action, actorId, entityType, from, to)
+        return auditQueries.findForExport(action, actorId, entityType, entityId, from, to)
     }
 }

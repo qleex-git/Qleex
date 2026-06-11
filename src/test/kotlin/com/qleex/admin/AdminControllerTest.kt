@@ -427,7 +427,7 @@ class AdminControllerTest {
 
     @Test
     fun `GET audit returns paginated list`() {
-        whenever(adminAuditQueryService.listAudit(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
+        whenever(adminAuditQueryService.listAudit(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(AuditPageDto(
                 items = listOf(AuditEventDto.from(sampleAuditEvent())),
                 totalElements = 1,

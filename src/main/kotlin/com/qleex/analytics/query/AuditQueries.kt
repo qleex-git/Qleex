@@ -25,6 +25,7 @@ class AuditQueries(private val em: EntityManager) {
         action: String?,
         actorId: UUID?,
         entityType: String?,
+        entityId: String?,
         from: LocalDate?,
         to: LocalDate?,
         page: Int,
@@ -44,6 +45,10 @@ class AuditQueries(private val em: EntityManager) {
         if (entityType != null) {
             conditions.add("e.entityType = :entityType")
             params["entityType"] = entityType
+        }
+        if (entityId != null) {
+            conditions.add("e.entityId = :entityId")
+            params["entityId"] = entityId
         }
         if (from != null) {
             conditions.add("e.createdAt >= :fromInstant")
@@ -81,6 +86,7 @@ class AuditQueries(private val em: EntityManager) {
         action: String?,
         actorId: UUID?,
         entityType: String?,
+        entityId: String?,
         from: LocalDate?,
         to: LocalDate?,
     ): List<AuditEvent> {
@@ -98,6 +104,10 @@ class AuditQueries(private val em: EntityManager) {
         if (entityType != null) {
             conditions.add("e.entityType = :entityType")
             params["entityType"] = entityType
+        }
+        if (entityId != null) {
+            conditions.add("e.entityId = :entityId")
+            params["entityId"] = entityId
         }
         if (from != null) {
             conditions.add("e.createdAt >= :fromInstant")

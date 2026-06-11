@@ -19527,6 +19527,14 @@
           },
           {
             "in": "query",
+            "name": "entityId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "from",
             "required": false,
             "schema": {
@@ -19585,6 +19593,14 @@
           {
             "in": "query",
             "name": "entityType",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entityId",
             "required": false,
             "schema": {
               "type": "string"
