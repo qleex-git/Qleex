@@ -13,6 +13,7 @@ import com.qleex.analytics.dto.NotificationAnalyticsDto
 import com.qleex.analytics.dto.OnboardingFunnelDto
 import com.qleex.analytics.dto.OperationalHealthDto
 import com.qleex.analytics.dto.OverviewDto
+import com.qleex.analytics.dto.PerClientAnalyticsDto
 import com.qleex.analytics.dto.PerMasterAnalyticsDto
 import com.qleex.analytics.dto.RealtimeDto
 import com.qleex.analytics.dto.RevenueDashboardDto
@@ -25,15 +26,19 @@ import com.qleex.analytics.query.GeographicQueries
 import com.qleex.analytics.query.HealthQueries
 import com.qleex.analytics.query.NotificationAnalyticsQueries
 import com.qleex.analytics.query.OnboardingQueries
+import com.qleex.analytics.query.PerClientQueries
 import com.qleex.analytics.query.PerMasterQueries
 import com.qleex.analytics.query.RevenueQueries
 import com.qleex.analytics.query.SearchAnalyticsQueries
 import com.qleex.analytics.query.SupportAnalyticsQueries
+import com.qleex.audit.AdminAuditService
 import com.qleex.common.response.ApiResponse
 import com.qleex.users.entity.User
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
+import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -48,7 +53,9 @@ import java.util.UUID
 class AnalyticsAdminController(
     private val analyticsService: AnalyticsService,
     private val perMasterQueries: PerMasterQueries,
+    private val perClientQueries: PerClientQueries,
     private val revenueQueries: RevenueQueries,
+    private val adminAuditService: AdminAuditService,
     private val onboardingQueries: OnboardingQueries,
     private val clientInsightsQueries: ClientInsightsQueries,
     private val notificationAnalyticsQueries: NotificationAnalyticsQueries,
@@ -146,9 +153,34 @@ class AnalyticsAdminController(
         @PathVariable masterId: UUID,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<PerMasterAnalyticsDto>> {
         val p = period(from, to)
+        // 152-ФЗ: record who profiled which master.
+        adminAuditService.logSensitiveRead(
+            action = "VIEW_MASTER_ANALYTICS", actor = actor, request = request,
+            entityType = "MASTER", entityId = masterId.toString(),
+        )
         return ResponseEntity.ok(ApiResponse.success(perMasterQueries.getPerMasterAnalytics(masterId, p)))
+    }
+
+    @GetMapping("/clients/{userId}")
+    @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
+    fun perClient(
+        @PathVariable userId: UUID,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<PerClientAnalyticsDto>> {
+        val p = period(from, to)
+        // 152-ФЗ: record who profiled which individual user.
+        adminAuditService.logSensitiveRead(
+            action = "VIEW_CLIENT_ANALYTICS", actor = actor, request = request,
+            entityType = "USER", entityId = userId.toString(),
+        )
+        return ResponseEntity.ok(ApiResponse.success(perClientQueries.getPerClientAnalytics(userId, p)))
     }
 
     // --- Batch 3: Revenue dashboard ---

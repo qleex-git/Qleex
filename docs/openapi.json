@@ -4748,6 +4748,35 @@
         ],
         "type": "object"
       },
+      "ApiResponsePerClientAnalyticsDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PerClientAnalyticsDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponsePerMasterAnalyticsDto": {
         "properties": {
           "data": {
@@ -8475,6 +8504,27 @@
           "totalBookings",
           "totalSpentKopecks",
           "uniqueMasters"
+        ],
+        "type": "object"
+      },
+      "ClientTopMasterDto": {
+        "properties": {
+          "completedBookings": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "masterId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "completedBookings",
+          "displayName",
+          "masterId"
         ],
         "type": "object"
       },
@@ -12748,6 +12798,120 @@
         "required": [
           "expiresInSeconds",
           "pendingToken"
+        ],
+        "type": "object"
+      },
+      "PerClientAnalyticsDto": {
+        "properties": {
+          "bookingTimeline": {
+            "items": {
+              "$ref": "#/components/schemas/TimelinePoint"
+            },
+            "type": "array"
+          },
+          "cancelledByClient": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cancelledByMaster": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "completedBookings": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "deltaBookings": {
+            "format": "double",
+            "type": "number"
+          },
+          "emailMasked": {
+            "type": "string"
+          },
+          "lastBookingAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastLoginAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lifetimeBookings": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lifetimeCompleted": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lifetimeSpentKopecks": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "memberSince": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/AnalyticsResponseMeta"
+          },
+          "name": {
+            "type": "string"
+          },
+          "noShowBookings": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "phoneMasked": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "spentInPeriodKopecks": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "topMasters": {
+            "items": {
+              "$ref": "#/components/schemas/ClientTopMasterDto"
+            },
+            "type": "array"
+          },
+          "totalBookings": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "uniqueMasters": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bookingTimeline",
+          "cancelledByClient",
+          "cancelledByMaster",
+          "completedBookings",
+          "lifetimeBookings",
+          "lifetimeCompleted",
+          "lifetimeSpentKopecks",
+          "memberSince",
+          "meta",
+          "noShowBookings",
+          "role",
+          "spentInPeriodKopecks",
+          "status",
+          "topMasters",
+          "totalBookings",
+          "uniqueMasters",
+          "userId"
         ],
         "type": "object"
       },
@@ -18698,6 +18862,55 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseClientInsightsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analytics-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/analytics/clients/{userId}": {
+      "get": {
+        "operationId": "perClient",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePerClientAnalyticsDto"
                 }
               }
             },

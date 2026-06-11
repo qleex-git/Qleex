@@ -44,6 +44,10 @@ class AnalyticsAdminControllerTest {
 
     @MockitoBean lateinit var perMasterQueries: com.qleex.analytics.query.PerMasterQueries
 
+    @MockitoBean lateinit var perClientQueries: com.qleex.analytics.query.PerClientQueries
+
+    @MockitoBean lateinit var adminAuditService: com.qleex.audit.AdminAuditService
+
     @MockitoBean lateinit var revenueQueries: com.qleex.analytics.query.RevenueQueries
 
     @MockitoBean lateinit var onboardingQueries: com.qleex.analytics.query.OnboardingQueries
