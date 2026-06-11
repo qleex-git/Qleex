@@ -473,6 +473,13 @@ class MasterProfileService(
     }
 
     private fun applyGeoFields(profile: MasterProfile, dto: UpsertMasterProfileDto) {
+        // Snapshot the pre-apply geo state so we can tell whether the master
+        // actually changed their location vs. merely saved an unrelated field.
+        val prevAddress = profile.address
+        val prevLatitude = profile.latitude
+        val prevLongitude = profile.longitude
+        val prevVerification = profile.addressVerification
+
         profile.address = dto.address
         profile.shortAddress = dto.shortAddress
 
@@ -486,17 +493,21 @@ class MasterProfileService(
             // default to MANUAL and wrongly flip a geocoded address to NEEDS_VERIFICATION.
             profile.geoSource = dto.geoSource ?: profile.geoSource ?: GeoSource.MANUAL
             profile.geoUpdatedAt = Instant.now(clock)
-            // Precision: trust DTO if provided, otherwise derive from profile type.
-            // Salon members + studios default to EXACT; private INDIVIDUAL defaults
-            // to GENERALIZED until master explicitly opts into EXACT in profile edit.
-            profile.precisionLevel = dto.precisionLevel ?: run {
-                if (profile.profileType == com.qleex.masters.enums.MasterProfileType.SALON_OWNER ||
-                    profile.salon != null) {
-                    com.qleex.masters.enums.PrecisionLevel.EXACT
-                } else {
-                    com.qleex.masters.enums.PrecisionLevel.GENERALIZED
+            // Precision: trust DTO if provided; otherwise PRESERVE the master's
+            // existing precision (the edit form never re-sends precisionLevel, so
+            // re-deriving here would silently downgrade an opted-in EXACT master to
+            // GENERALIZED on any save). Only derive a fresh default when there is
+            // no real precision yet (NONE = coords being added for the first time).
+            profile.precisionLevel = dto.precisionLevel
+                ?: profile.precisionLevel.takeIf { it != com.qleex.masters.enums.PrecisionLevel.NONE }
+                ?: run {
+                    if (profile.profileType == com.qleex.masters.enums.MasterProfileType.SALON_OWNER ||
+                        profile.salon != null) {
+                        com.qleex.masters.enums.PrecisionLevel.EXACT
+                    } else {
+                        com.qleex.masters.enums.PrecisionLevel.GENERALIZED
+                    }
                 }
-            }
         } else if (dto.address == null) {
             // Explicit clear: both address and coordinates null → clear all geo
             profile.latitude = null
@@ -519,10 +530,21 @@ class MasterProfileService(
         dto.landmark?.let { profile.landmark = it }
         dto.confidence?.let { profile.confidence = it }
 
-        // Re-derive the verification grade from the freshly-applied geo state.
-        profile.addressVerification = deriveAddressVerification(
-            profile.address, profile.geoSource, profile.latitude != null, profile.precisionLevel,
-        )
+        // Re-derive the verification grade ONLY when the location actually changed.
+        // Otherwise preserve the current grade — critically, an admin APPROVE
+        // (addressVerification=VERIFIED on a still-MANUAL address) must survive the
+        // master's next unrelated save; re-deriving would re-flag it NEEDS_VERIFICATION
+        // and bounce the master back into the moderation queue forever.
+        val geoChanged = profile.address != prevAddress ||
+            profile.latitude != prevLatitude ||
+            profile.longitude != prevLongitude
+        profile.addressVerification = if (geoChanged) {
+            deriveAddressVerification(
+                profile.address, profile.geoSource, profile.latitude != null, profile.precisionLevel,
+            )
+        } else {
+            prevVerification
+        }
     }
 
     /**

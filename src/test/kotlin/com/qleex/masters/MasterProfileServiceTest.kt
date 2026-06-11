@@ -588,6 +588,87 @@ class MasterProfileServiceTest {
     }
 
     @Test
+    fun `updateProfile preserves an admin-approved VERIFIED status when geo is unchanged`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user).apply {
+            address = "Где-то у трёх берёз, дом без номера" // hand-typed, MANUAL
+            latitude = null; longitude = null
+            geoSource = com.qleex.masters.enums.GeoSource.MANUAL
+            precisionLevel = com.qleex.masters.enums.PrecisionLevel.NONE
+            addressVerification = com.qleex.masters.enums.AddressVerificationStatus.VERIFIED // admin APPROVED
+        }
+        // Master edits an unrelated field (bio) — re-sends the SAME address, no coords.
+        val dto = UpsertMasterProfileDto(
+            displayName = "Test Master", city = "Москва", bio = "новое био",
+            address = "Где-то у трёх берёз, дом без номера",
+        )
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+
+        val result = service.updateProfile(user, dto)
+
+        // Must NOT bounce back to NEEDS_VERIFICATION — the admin decision is durable.
+        assertEquals("VERIFIED", result.addressVerification)
+    }
+
+    @Test
+    fun `updateProfile re-flags NEEDS_VERIFICATION when the address actually changes`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user).apply {
+            address = "Старый адрес"
+            geoSource = com.qleex.masters.enums.GeoSource.MANUAL
+            precisionLevel = com.qleex.masters.enums.PrecisionLevel.NONE
+            addressVerification = com.qleex.masters.enums.AddressVerificationStatus.VERIFIED
+        }
+        val dto = UpsertMasterProfileDto(displayName = "Test Master", city = "Москва", address = "Совсем другой адрес")
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+
+        val result = service.updateProfile(user, dto)
+
+        assertEquals("NEEDS_VERIFICATION", result.addressVerification)
+    }
+
+    @Test
+    fun `updateProfile preserves an opted-in EXACT precision when precisionLevel is not re-sent`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user).apply {
+            profileType = com.qleex.masters.enums.MasterProfileType.INDIVIDUAL
+            address = "Москва, ул. Тверская, д. 7"
+            latitude = 55.7601; longitude = 37.6089
+            geoSource = com.qleex.masters.enums.GeoSource.GEOCODER
+            precisionLevel = com.qleex.masters.enums.PrecisionLevel.EXACT // master opted into exact
+        }
+        // Edit form re-sends address + coords but NOT precisionLevel.
+        val dto = UpsertMasterProfileDto(
+            displayName = "Test Master", city = "Москва",
+            address = "Москва, ул. Тверская, д. 7", latitude = 55.7601, longitude = 37.6089,
+        )
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+
+        service.updateProfile(user, dto)
+
+        // Must NOT silently downgrade EXACT → GENERALIZED.
+        assertEquals(com.qleex.masters.enums.PrecisionLevel.EXACT, profile.precisionLevel)
+    }
+
+    @Test
     fun `updateProfile throws NotFoundException when no profile`() {
         val user = testUser(id = userId, role = Role.MASTER)
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
