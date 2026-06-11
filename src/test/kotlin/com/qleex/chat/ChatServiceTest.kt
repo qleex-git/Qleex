@@ -156,7 +156,7 @@ class ChatServiceTest {
         val thread = testThread(booking)
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(threadRepository.findByBookingId(bookingId)).thenReturn(thread)
-        whenever(messageRepository.findByThreadIdOrderByCreatedAtAscIdAsc(any(), any()))
+        whenever(messageRepository.findByThreadIdWithSender(any(), any()))
             .thenReturn(
                 listOf(
                     testMessage(thread, clientUser, "from client").also { setId(it, UUID.fromString("00000000-0000-0000-0000-0000000000a1")) },

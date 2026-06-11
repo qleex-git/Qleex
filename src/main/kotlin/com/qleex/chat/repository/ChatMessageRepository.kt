@@ -19,6 +19,13 @@ interface ChatMessageRepository : JpaRepository<ChatMessage, UUID> {
 
     fun findByThreadIdOrderByCreatedAtAscIdAsc(threadId: UUID, pageable: Pageable): List<ChatMessage>
 
+    /** Admin moderation read — fetch-joins sender to avoid N+1 across up to 500 messages. */
+    @Query(
+        """SELECT m FROM ChatMessage m JOIN FETCH m.sender
+           WHERE m.thread.id = :threadId ORDER BY m.createdAt ASC, m.id ASC"""
+    )
+    fun findByThreadIdWithSender(threadId: UUID, pageable: Pageable): List<ChatMessage>
+
     fun findByThreadIdAndClientMessageId(threadId: UUID, clientMessageId: UUID): ChatMessage?
 
     @Query(

@@ -17,6 +17,9 @@ import java.util.UUID
 /**
  * Read-only admin access to booking chats for dispute review / moderation.
  * Every access is recorded via logSensitiveRead (152-ФЗ).
+ *
+ * Gated on PERM_VIEW_BOOKINGS_ADMIN, which SUPPORT also holds — intentional: first-line
+ * support reads the chat while triaging a ticket about the booking. The read is audited.
  */
 @RestController
 @RequestMapping("/api/v1/admin/bookings")
@@ -32,10 +35,13 @@ class AdminChatController(
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<List<AdminBookingChatMessageDto>>> {
+        // Read first so a non-existent booking 404s WITHOUT writing an audit row (no
+        // existence-probe via the audit log, no noise for fat-fingered UUIDs).
+        val messages = chatService.getMessagesForAdmin(bookingId)
         adminAuditService.logSensitiveRead(
             action = "VIEW_BOOKING_CHAT", actor = actor, request = request,
             entityType = "BOOKING", entityId = bookingId.toString(),
         )
-        return ResponseEntity.ok(ApiResponse.success(chatService.getMessagesForAdmin(bookingId)))
+        return ResponseEntity.ok(ApiResponse.success(messages))
     }
 }

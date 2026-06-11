@@ -198,7 +198,8 @@ class ChatService(
         val thread = threadRepository.findByBookingId(bookingId) ?: return emptyList()
         val pageable = PageRequest.of(0, limit.coerceIn(1, 500))
         val clientId = booking.client.id
-        return messageRepository.findByThreadIdOrderByCreatedAtAscIdAsc(thread.id!!, pageable).map { m ->
+        val masterUserId = booking.master.user.id
+        return messageRepository.findByThreadIdWithSender(thread.id!!, pageable).map { m ->
             AdminBookingChatMessageDto(
                 id = m.id!!,
                 senderId = m.sender.id!!,
@@ -206,7 +207,9 @@ class ChatService(
                 senderRole = when {
                     m.messageType == ChatMessageType.SYSTEM -> "SYSTEM"
                     m.sender.id == clientId -> "CLIENT"
-                    else -> "MASTER"
+                    m.sender.id == masterUserId -> "MASTER"
+                    // Surface anomalies (salon staff, reassignment) rather than mislabel as MASTER.
+                    else -> "UNKNOWN"
                 },
                 message = m.message,
                 messageType = m.messageType.name,
