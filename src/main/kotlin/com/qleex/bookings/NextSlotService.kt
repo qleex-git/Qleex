@@ -80,6 +80,7 @@ class NextSlotService(
             exceptionsByDate = exceptions.associateBy { it.exceptionDate },
             bookings = bookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
             timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) },
+            minLeadTimeMinutes = master.minAdvanceMinutes.toLong(),
         )
 
         return slotEngine.findFirstSlot(ctx, today, MAX_LOOKAHEAD_DAYS)

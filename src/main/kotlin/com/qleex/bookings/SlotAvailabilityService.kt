@@ -173,6 +173,9 @@ class SlotAvailabilityService(
             exceptionsByDate = if (exception != null) mapOf(date to exception) else emptyMap(),
             bookings = existingBookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
             timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) },
+            // Honour the master's min-advance so listed slots match what
+            // createBooking accepts (else a 30-min-out slot is shown then rejected).
+            minLeadTimeMinutes = master.minAdvanceMinutes.toLong(),
         )
     }
 

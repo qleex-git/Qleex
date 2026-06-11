@@ -33,6 +33,12 @@ class SlotEngine(private val clock: Clock) {
         val exceptionsByDate: Map<LocalDate, ScheduleExceptionData>,
         val bookings: List<BookingSlice>,
         val timeBlocks: List<TimeBlockSlice> = emptyList(),
+        // Minimum lead time before a slot may be booked. Defaults to the engine
+        // floor; public slot listings pass the master's minAdvanceMinutes so the
+        // listed slots match what createBooking will actually accept (otherwise a
+        // 30-min-out slot is shown but rejected at booking time for the default
+        // 120-min master). The effective cutoff is max(floor, this).
+        val minLeadTimeMinutes: Long = MIN_LEAD_TIME_MINUTES,
     )
 
     data class BookingSlice(val startsAt: Instant, val endsAt: Instant)
@@ -49,7 +55,8 @@ class SlotEngine(private val clock: Clock) {
         val dayBlocks = ctx.timeBlocks.filter { it.startsAt < dayEnd && it.endsAt > dayStart }
 
         val stepSeconds = SLOT_STEP_MINUTES * 60
-        val leadTimeCutoff = ctx.now.plus(MIN_LEAD_TIME_MINUTES, ChronoUnit.MINUTES)
+        val effectiveLeadMinutes = maxOf(MIN_LEAD_TIME_MINUTES, ctx.minLeadTimeMinutes)
+        val leadTimeCutoff = ctx.now.plus(effectiveLeadMinutes, ChronoUnit.MINUTES)
         val slots = mutableListOf<SlotDto>()
 
         for (window in availability.windows) {

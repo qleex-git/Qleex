@@ -65,6 +65,7 @@ class NextSlotServiceTest {
         bufferMinutes: Int = 0,
         vacationStart: LocalDate? = null,
         vacationEnd: LocalDate? = null,
+        minAdvanceMinutes: Int = 30, // engine floor; these tests assert next-slot logic, not lead-time
     ): MasterProfile {
         val p = MasterProfile(
             user = masterUser,
@@ -73,6 +74,7 @@ class NextSlotServiceTest {
             timezone = timezone,
             bufferMinutes = bufferMinutes,
         )
+        p.minAdvanceMinutes = minAdvanceMinutes
         p.vacationStart = vacationStart
         p.vacationEnd = vacationEnd
         setId(p, masterId)
@@ -134,6 +136,18 @@ class NextSlotServiceTest {
         val result = nextSlotService.findNextSlot(masterId, null)
         assertNotNull(result)
         assertEquals(Instant.parse("2026-03-16T09:00:00Z"), result!!.startsAt)
+    }
+
+    @Test
+    fun `findNextSlot honours master minAdvanceMinutes (no slot inside the lead window)`() {
+        // Clock is Mon 08:00; with min-advance 120 the 09:00 slot (60 min out) is
+        // not bookable — the first offered slot must be >= 10:00. Guards the
+        // invariant that a listed slot is accepted by createBooking.
+        val profile = testProfile(minAdvanceMinutes = 120)
+        setupStandalone(profile = profile)
+        val result = nextSlotService.findNextSlot(masterId, null)
+        assertNotNull(result)
+        assertEquals(Instant.parse("2026-03-16T10:00:00Z"), result!!.startsAt)
     }
 
     @Test
