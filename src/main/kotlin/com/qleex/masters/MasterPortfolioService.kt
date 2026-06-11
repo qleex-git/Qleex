@@ -10,6 +10,7 @@ import com.qleex.masters.dto.PortfolioPhotoDto
 import com.qleex.masters.dto.UpdatePortfolioPhotoDto
 import com.qleex.masters.entity.MasterPortfolioPhoto
 import com.qleex.masters.enums.ModerationStatus
+import com.qleex.masters.enums.TaxStatus
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
@@ -17,6 +18,7 @@ import com.qleex.storage.CdnPurgeClient
 import com.qleex.storage.S3ImageMagicBytesValidator
 import com.qleex.storage.StorageService
 import com.qleex.users.entity.User
+import com.qleex.users.enums.UserStatus
 import org.springframework.cache.annotation.CacheEvict
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -42,6 +44,9 @@ class MasterPortfolioService(
     // this, a polyglot file is publicly visible for the duration of one
     // outbox tick.
     private val s3ImageMagicBytesValidator: S3ImageMagicBytesValidator,
+    // Defaulted so existing test wiring keeps compiling; Spring injects the
+    // configured bean. Mirrors the visibility predicate in MasterCatalogService.
+    private val catalogProperties: MasterCatalogProperties = MasterCatalogProperties(),
 ) {
 
     @Transactional
@@ -150,6 +155,15 @@ class MasterPortfolioService(
     fun getPortfolioForMaster(masterId: UUID, serviceId: UUID?): List<PortfolioPhotoDto> {
         val profile = masterProfileRepository.findById(masterId)
             .orElseThrow { NotFoundException("Мастер не найден") }
+        // Gate on the same visibility predicate the profile/slug/slots endpoints use —
+        // a deactivated, deletion-pending, or tax-hidden master's photos must not stay
+        // browsable by id (was an isolation gap vs MasterCatalogService.isMasterPubliclyVisible).
+        if (!profile.isActive ||
+            profile.user.status != UserStatus.ACTIVE ||
+            (catalogProperties.requireTaxDeclaration && profile.taxStatus == TaxStatus.NOT_SET)
+        ) {
+            throw NotFoundException("Мастер не найден")
+        }
         val photos = if (serviceId != null) {
             masterPortfolioPhotoRepository.findAllByMasterIdAndServiceIdOrderBySortOrderAsc(profile.id!!, serviceId)
         } else {

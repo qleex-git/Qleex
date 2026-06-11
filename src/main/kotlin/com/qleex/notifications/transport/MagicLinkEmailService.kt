@@ -49,11 +49,11 @@ class MagicLinkEmailService(
         val unsubscribeUrl = "https://qleex.com/legal/email-types#magic-link"
         val ttlMinutes = magicLinkProperties.ttlSeconds / 60
         // master.qleex.com magic-links get the brand-distinct master variant.
-        val template = if (master) "$TEMPLATE-master" else TEMPLATE
+        val requestedTemplate = if (master) "$TEMPLATE-master" else TEMPLATE
 
-        val email = renderer.render(
+        fun renderWith(tpl: String) = renderer.render(
             EmailTemplateRenderer.RenderInput(
-                template = template,
+                template = tpl,
                 locale = locale,
                 deliveryId = deliveryId,
                 unsubscribeUrl = unsubscribeUrl,
@@ -85,6 +85,19 @@ class MagicLinkEmailService(
                 ),
             ),
         )
+
+        // Degrade to the base template on any render failure of the brand variant
+        // (missing i18n key / deploy-ordering gap where variant HTML lands in a later
+        // image than this routing code) — a render gap must never 500 master sign-in.
+        // Mirrors OtpEmailService's degrade-to-base. The base template is always present.
+        var template = requestedTemplate
+        val email = try {
+            renderWith(requestedTemplate)
+        } catch (e: Exception) {
+            if (requestedTemplate == TEMPLATE) throw e
+            template = TEMPLATE
+            renderWith(TEMPLATE)
+        }
 
         return emailDeliveryService.send(
             OutgoingEmail(

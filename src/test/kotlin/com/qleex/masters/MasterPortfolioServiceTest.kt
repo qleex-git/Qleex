@@ -7,6 +7,9 @@ import com.qleex.masters.entity.MasterPortfolioPhoto
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.enums.ModerationStatus
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
+import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.users.enums.UserStatus
+import java.util.Optional
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -27,11 +30,12 @@ class MasterPortfolioServiceTest {
 
     private val photoRepo: MasterPortfolioPhotoRepository = mock()
     private val masterProfileService: MasterProfileService = mock()
+    private val profileRepo: MasterProfileRepository = mock()
 
     private val service = MasterPortfolioService(
         masterPortfolioPhotoRepository = photoRepo,
         masterServiceRepository = mock(),
-        masterProfileRepository = mock(),
+        masterProfileRepository = profileRepo,
         outboxService = mock(),
         storageService = mock(),
         cdnPurgeClient = mock(),
@@ -107,6 +111,39 @@ class MasterPortfolioServiceTest {
 
         assertThrows(NotFoundException::class.java) {
             service.reorderPortfolio(masterUser, ReorderPortfolioDto(listOf(p2)))
+        }
+    }
+
+    @Test
+    fun `getPortfolioForMaster returns non-rejected photos for a publicly-visible master`() {
+        whenever(profileRepo.findById(profileId)).thenReturn(Optional.of(profile()))
+        whenever(photoRepo.findAllByMasterIdOrderBySortOrderAsc(profileId))
+            .thenReturn(listOf(photo(p1, 0), photo(p2, 1, ModerationStatus.REJECTED)))
+
+        val result = service.getPortfolioForMaster(profileId, null)
+
+        assertEquals(listOf(p1), result.map { it.id })
+    }
+
+    @Test
+    fun `getPortfolioForMaster 404s for an inactive master`() {
+        val inactive = profile().apply { isActive = false }
+        whenever(profileRepo.findById(profileId)).thenReturn(Optional.of(inactive))
+
+        assertThrows(NotFoundException::class.java) {
+            service.getPortfolioForMaster(profileId, null)
+        }
+    }
+
+    @Test
+    fun `getPortfolioForMaster 404s when the master's user is not ACTIVE`() {
+        val suspendedUser = testUser(role = Role.MASTER, status = UserStatus.SUSPENDED)
+        val pr = MasterProfile(user = suspendedUser, displayName = "M", city = "Moscow", timezone = "UTC")
+        setId(pr, profileId)
+        whenever(profileRepo.findById(profileId)).thenReturn(Optional.of(pr))
+
+        assertThrows(NotFoundException::class.java) {
+            service.getPortfolioForMaster(profileId, null)
         }
     }
 }

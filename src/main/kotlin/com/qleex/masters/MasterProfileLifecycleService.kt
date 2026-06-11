@@ -119,12 +119,23 @@ class MasterProfileLifecycleService(
         val profiles = masterProfileRepository.findAllByDeletionRequestedAtBeforeAndDeletionFinalizedAtIsNull(cutoff)
 
         for (profile in profiles) {
-            // PII wipe
+            // PII wipe — incl. the most sensitive home-studio location data
+            // (exact coords, address, intercom/floor/entrance access notes,
+            // landmark) the privacy layer is built to protect. Leaving these
+            // behind contradicted the "PII wipe" intent (GDPR/152-ФЗ retention).
             profile.displayName = "Удалённый мастер"
             profile.bio = null
             profile.avatarUrl = null
             profile.city = ""
             profile.slug = null
+            profile.address = null
+            profile.shortAddress = null
+            profile.landmark = null
+            profile.accessNotes = null
+            profile.latitude = null
+            profile.longitude = null
+            profile.geoSource = null
+            profile.precisionLevel = com.qleex.masters.enums.PrecisionLevel.NONE
             profile.isActive = false
             profile.deletionFinalizedAt = Instant.now(clock)
             profile.updatedAt = Instant.now(clock)

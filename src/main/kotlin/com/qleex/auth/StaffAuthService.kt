@@ -70,6 +70,14 @@ class StaffAuthService(
         private val BLOCKED_STATUSES = setOf(UserStatus.SUSPENDED, UserStatus.BANNED, UserStatus.DELETED)
     }
 
+    // Throwaway hash produced by the real encoder (guaranteed valid + same cost) —
+    // compared against on the unknown-email branch so that path does the same BCrypt
+    // work as a real wrong-password attempt (timing-oracle mitigation). Matches no
+    // real password (random secret). Computed once, lazily.
+    private val dummyPasswordHash: String by lazy {
+        requireNotNull(passwordEncoder.encode(java.util.UUID.randomUUID().toString()))
+    }
+
     /**
      * NEW staff login — STEP 1: email + password. On success, send the EMAIL_STAFF OTP and
      * return a pre-auth token that step 2 requires (so OTP-alone can never mint tokens).
@@ -89,7 +97,14 @@ class StaffAuthService(
             throw BadCredentialsException("Invalid email or password")
         }
 
-        if (user == null || user.passwordHash == null) fail("not_found")
+        if (user == null || user.passwordHash == null) {
+            // Equalise response time with the real-account wrong-password path
+            // (BCrypt cost 12 ~ 200-300ms) so an unauthenticated probe can't
+            // enumerate staff emails via a timing oracle. Rate-limit + captcha
+            // already gate this; this closes the measurable delta.
+            passwordEncoder.matches(password, dummyPasswordHash)
+            fail("not_found")
+        }
         if (user.status in BLOCKED_STATUSES) fail("status")
         if (user.lockedUntil != null && user.lockedUntil!!.isAfter(Instant.now(clock))) fail("locked")
 
