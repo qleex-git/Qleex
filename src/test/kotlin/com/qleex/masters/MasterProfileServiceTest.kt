@@ -597,6 +597,49 @@ class MasterProfileServiceTest {
         }
     }
 
+    // --- updateBufferMinutes (targeted, no clobber) ---
+
+    @Test
+    fun `updateBufferMinutes sets buffer and preserves address and socials`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user).apply {
+            address = "Москва, ул. Тверская, д. 7"
+            latitude = 55.76; longitude = 37.60
+            geoSource = com.qleex.masters.enums.GeoSource.GEOCODER
+            socialInstagram = "myhandle"
+            bufferMinutes = 0
+        }
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+
+        service.updateBufferMinutes(user, 30)
+
+        assertEquals(30, profile.bufferMinutes)
+        assertEquals("Москва, ул. Тверская, д. 7", profile.address)
+        assertEquals(55.76, profile.latitude)
+        assertEquals(com.qleex.masters.enums.GeoSource.GEOCODER, profile.geoSource)
+        assertEquals("myhandle", profile.socialInstagram)
+    }
+
+    @Test
+    fun `updateBufferMinutes rejects out-of-range value`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        assertThrows(BusinessRuleException::class.java) { service.updateBufferMinutes(user, 121) }
+        assertThrows(BusinessRuleException::class.java) { service.updateBufferMinutes(user, -1) }
+    }
+
+    @Test
+    fun `updateBufferMinutes throws NotFoundException when no profile`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
+        assertThrows(NotFoundException::class.java) { service.updateBufferMinutes(user, 15) }
+    }
+
     // --- displayName must contain registration name ---
 
     @Test

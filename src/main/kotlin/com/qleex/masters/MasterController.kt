@@ -14,6 +14,7 @@ import com.qleex.favorites.ViewerContextDto
 import com.qleex.masters.dto.AddPortfolioPhotoDto
 import com.qleex.masters.dto.CityAvailability
 import com.qleex.masters.dto.CityDto
+import com.qleex.masters.dto.SetBufferDto
 import com.qleex.masters.dto.CreateMasterServiceDto
 import com.qleex.masters.dto.CreateScheduleExceptionDto
 import com.qleex.masters.dto.CreateServiceVariantDto
@@ -335,6 +336,20 @@ class MasterController(
         @Valid @RequestBody dto: UpsertMasterProfileDto,
     ): ResponseEntity<ApiResponse<MasterProfileDto>> =
         ResponseEntity.ok(ApiResponse.success(masterProfileService.updateProfile(user, dto)))
+
+    /**
+     * Targeted buffer-only update. The schedule page used to send a partial
+     * UpsertMasterProfileDto through the full-replace PUT above, which wiped
+     * address/geo/socials/specialization. This endpoint mutates ONLY
+     * bufferMinutes. Mirrors the salon-master /buffer endpoint.
+     */
+    @PutMapping("/api/v1/app/masters/me/buffer")
+    @PreAuthorize("hasRole('MASTER')")
+    fun updateBuffer(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: SetBufferDto,
+    ): ResponseEntity<ApiResponse<MasterProfileDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.updateBufferMinutes(user, dto.bufferMinutes)))
 
     /**
      * Sprint 4 — master signup wizard step «выбор формы регистрации».

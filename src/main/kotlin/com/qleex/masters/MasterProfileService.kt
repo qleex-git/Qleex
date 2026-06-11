@@ -253,6 +253,23 @@ class MasterProfileService(
     }
 
     /**
+     * Targeted update of the inter-appointment buffer ONLY. Unlike updateProfile
+     * (full-replace), this never touches address/geo/socials/specialization — the
+     * schedule page's buffer control must not clobber the rest of the profile.
+     */
+    fun updateBufferMinutes(user: User, bufferMinutes: Int): MasterProfileDto {
+        if (bufferMinutes < 0 || bufferMinutes > 120) {
+            throw BusinessRuleException("Перерыв должен быть от 0 до 120 минут")
+        }
+        val profile = masterProfileRepository.findByUserId(user.id!!)
+            ?: throw NotFoundException("Профиль мастера не найден")
+        profile.bufferMinutes = bufferMinutes
+        profile.updatedAt = Instant.now(clock)
+        masterProfileRepository.save(profile)
+        return buildProfileDto(profile)
+    }
+
+    /**
      * Idempotent: create salon if missing, reactivate if deactivated.
      */
     private fun ensureSalonForOwner(user: User, displayName: String) {
