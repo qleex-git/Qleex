@@ -64,6 +64,10 @@ class BookingService(
     private val emailVerificationGuard: EmailVerificationGuard,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
+    // Last + defaulted: Spring injects the configured bean (a Kotlin default is
+    // only used when no matching bean exists), and existing positional test
+    // constructions that end at `clock` stay valid.
+    private val catalogProperties: com.qleex.masters.MasterCatalogProperties = com.qleex.masters.MasterCatalogProperties(),
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -122,6 +126,16 @@ class BookingService(
         if (!master.isActive) throw BusinessRuleException("Мастер неактивен")
         if (master.user.status != com.qleex.users.enums.UserStatus.ACTIVE) {
             throw BusinessRuleException("Мастер недоступен для записи")
+        }
+        // Tax-visibility gate (ЗоЗПП ст.10): when enforcement is on, a master who
+        // hasn't declared their tax form is hidden from the catalog/detail/slots —
+        // mirror that here so they can't be booked directly by id either (the
+        // pre-booking disclosure the catalog gate exists for). NotFound, not a
+        // business rule, to match the master's catalog invisibility.
+        if (catalogProperties.requireTaxDeclaration &&
+            master.taxStatus == com.qleex.masters.enums.TaxStatus.NOT_SET
+        ) {
+            throw NotFoundException("Мастер не найден")
         }
 
         validateBookingLeadTime(dto.startsAt, master)

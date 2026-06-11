@@ -70,6 +70,7 @@ class AnyMasterSlotServiceTest {
         bufferMinutes: Int = 0,
         vacationStart: LocalDate? = null,
         vacationEnd: LocalDate? = null,
+        taxStatus: com.qleex.masters.enums.TaxStatus = com.qleex.masters.enums.TaxStatus.NOT_SET,
     ): MasterProfile {
         val p = MasterProfile(
             user = user,
@@ -80,6 +81,7 @@ class AnyMasterSlotServiceTest {
         )
         p.vacationStart = vacationStart
         p.vacationEnd = vacationEnd
+        p.taxStatus = taxStatus
         setId(p, id)
         return p
     }
@@ -178,6 +180,33 @@ class AnyMasterSlotServiceTest {
         assertTrue(result.isNotEmpty())
         val masterIdsInResult = result.map { it.masterId }.toSet()
         assertEquals(setOf(masterId1, masterId2), masterIdsInResult)
+    }
+
+    @Test
+    fun `tax-visibility gate — when enforced, NOT_SET masters are excluded from any-master slots`() {
+        val declared = testProfile(masterId1, masterUser1, taxStatus = com.qleex.masters.enums.TaxStatus.NPD)
+        val undeclared = testProfile(masterId2, masterUser2, taxStatus = com.qleex.masters.enums.TaxStatus.NOT_SET)
+        setupDefaults(
+            masters = listOf(declared, undeclared),
+            services = listOf(
+                testMasterService(serviceId1, declared, ServiceCategory.HAIRCUTS),
+                testMasterService(serviceId2, undeclared, ServiceCategory.HAIRCUTS),
+            ),
+            schedules = listOf(schedule(declared, DayOfWeek.MONDAY), schedule(undeclared, DayOfWeek.MONDAY)),
+        )
+        val gated = AnyMasterSlotService(
+            masterProfileRepository, masterServiceRepository, serviceVariantRepository, reviewRepository,
+            slotEngine,
+            BatchSlotAvailabilityService(
+                masterScheduleRepository, masterScheduleExceptionRepository,
+                timeBlockRepository, bookingRepository, slotEngine, fixedClock,
+            ),
+            com.qleex.masters.MasterCatalogProperties(requireTaxDeclaration = true),
+        )
+
+        val result = gated.findSlots(ServiceCategory.HAIRCUTS, testDate, null)
+
+        assertEquals(setOf(masterId1), result.map { it.masterId }.toSet())
     }
 
     @Test

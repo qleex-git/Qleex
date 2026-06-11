@@ -21,6 +21,9 @@ class AnyMasterSlotService(
     private val reviewRepository: ReviewRepository,
     private val slotEngine: SlotEngine,
     private val batchSlotAvailabilityService: BatchSlotAvailabilityService,
+    // Defaulted so existing positional test construction stays valid; Spring
+    // injects the configured bean in prod.
+    private val catalogProperties: com.qleex.masters.MasterCatalogProperties = com.qleex.masters.MasterCatalogProperties(),
 ) {
     companion object {
         const val MAX_CANDIDATES = 50
@@ -31,10 +34,18 @@ class AnyMasterSlotService(
     @Cacheable(value = ["any-master-slots"], key = "#category.name() + ':' + #date + ':' + (#city ?: 'ALL')")
     fun findSlots(category: ServiceCategory, date: LocalDate, city: String?): List<AnyMasterSlotDto> {
         // 1. Find candidate masters — active, optionally filtered by city
-        val masters = if (city != null) {
+        val activeMasters = if (city != null) {
             masterProfileRepository.findAllByIsActiveTrueAndCityIgnoreCase(city)
         } else {
             masterProfileRepository.findAllByIsActiveTrue(PageRequest.of(0, MAX_MASTER_LOAD)).content
+        }
+        // Tax-visibility gate (ЗоЗПП ст.10): same predicate as the catalog — an
+        // undeclared-tax master is hidden, so don't surface their slots via the
+        // 'any master' path either.
+        val masters = if (catalogProperties.requireTaxDeclaration) {
+            activeMasters.filter { it.taxStatus != com.qleex.masters.enums.TaxStatus.NOT_SET }
+        } else {
+            activeMasters
         }
 
         if (masters.isEmpty()) return emptyList()
