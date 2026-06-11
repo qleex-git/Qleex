@@ -563,8 +563,14 @@ class MasterProfileService(
         if (address.isNullOrBlank() && !hasCoords) {
             return com.qleex.masters.enums.AddressVerificationStatus.VERIFIED
         }
+        // Whitelist trusted provenance instead of blacklisting only MANUAL:
+        // a real geocode (GEOCODER — the FE maps DaData → GEOCODER) or an
+        // explicit device-geolocation pick (BROWSER) is trusted; MANUAL
+        // (hand-typed) and IMPORT (bulk, unknown provenance) need an admin to
+        // eyeball them. Previously IMPORT slipped through as auto-VERIFIED.
+        val trustedSource = geoSource == GeoSource.GEOCODER || geoSource == GeoSource.BROWSER
         val lowTrust = !hasCoords ||
-            geoSource == GeoSource.MANUAL ||
+            !trustedSource ||
             precision == com.qleex.masters.enums.PrecisionLevel.AREA ||
             precision == com.qleex.masters.enums.PrecisionLevel.NONE
         return if (lowTrust) {

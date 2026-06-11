@@ -441,6 +441,34 @@ class MasterProfileServiceTest {
     }
 
     @Test
+    fun `createProfile flags an IMPORT-sourced address for review (unknown provenance)`() {
+        mockCreateRepos()
+        val dto = UpsertMasterProfileDto(
+            displayName = "Imported Master", city = "Москва",
+            address = "Москва, ул. Тверская, д. 7",
+            latitude = 55.7601, longitude = 37.6089,
+            geoSource = com.qleex.masters.enums.GeoSource.IMPORT,
+            precisionLevel = com.qleex.masters.enums.PrecisionLevel.EXACT,
+        )
+        val result = service.createProfile(testUser(id = userId, role = Role.MASTER), dto)
+        assertEquals("NEEDS_VERIFICATION", result.addressVerification)
+    }
+
+    @Test
+    fun `createProfile trusts a BROWSER-geolocated EXACT address (VERIFIED)`() {
+        mockCreateRepos()
+        val dto = UpsertMasterProfileDto(
+            displayName = "Geo Master", city = "Москва",
+            address = "Москва, ул. Тверская, д. 7",
+            latitude = 55.7601, longitude = 37.6089,
+            geoSource = com.qleex.masters.enums.GeoSource.BROWSER,
+            precisionLevel = com.qleex.masters.enums.PrecisionLevel.EXACT,
+        )
+        val result = service.createProfile(testUser(id = userId, role = Role.MASTER), dto)
+        assertEquals("VERIFIED", result.addressVerification)
+    }
+
+    @Test
     fun `createProfile with no address leaves nothing to verify (VERIFIED)`() {
         mockCreateRepos()
         val dto = UpsertMasterProfileDto(displayName = "No Address", city = "Москва")

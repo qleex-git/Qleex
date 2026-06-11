@@ -7,6 +7,7 @@ import com.qleex.masters.enums.ModerationStatus
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
 import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -30,7 +31,13 @@ class AdminMasterQueryService(
     /** Address-verification queue — defaults to NEEDS_VERIFICATION at the controller. */
     @Transactional(readOnly = true)
     fun listAddressesForVerification(status: AddressVerificationStatus, page: Int, size: Int): List<AdminMasterAddressDto> {
-        val pageable = PageRequest.of(page, size)
+        // Deterministic, recency-first order (most-recently-flagged on top) so
+        // pages don't shift between requests; rides the V8 partial index on
+        // updated_at. Secondary by id for a total order on equal timestamps.
+        val pageable = PageRequest.of(
+            page, size,
+            Sort.by(Sort.Direction.DESC, "updatedAt").and(Sort.by(Sort.Direction.ASC, "id")),
+        )
         return masterProfileRepository.findAllByAddressVerification(status, pageable)
             .content.map { AdminMasterAddressDto.from(it) }
     }
