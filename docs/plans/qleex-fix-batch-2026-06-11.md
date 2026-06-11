@@ -311,3 +311,25 @@ Qleex:
 - #7 avatar crop dialog (react-easy-crop)
 
 Full confirmed list: docs/plans/audit-confirmed-2026-06-11.md (22 MED, 45 LOW also pending triage).
+
+---
+
+# PROGRESS SNAPSHOT 3 — 2026-06-11 ~16:55 (ALL §8 HIGHs done)
+
+## §8 HIGHs — ALL FIXED (pushed)
+qleex-web:
+- 15db86c admin/staff "Открыть" 404 → /admin/users/{id}; useAuthFlow+MasterAuthPage dead recovery (extractErrorCode)
+- 84df840 rebook opens correct service + portfolio lightbox opens tapped photo
+Qleex:
+- 767b8ab2 booking email/SMS CTA deep-links to booking id (not outbox event id)
+- 978a9107 slot listings honour master.minAdvanceMinutes
+- 7bed6563 lifecycle finalizer re-reads under lock + status guard (race/clobber)
+- 65e2281c staff passkey enrollment requires step-up when already enrolled
+
+## Cumulative this session — 2 CRITICAL + 8 HIGH + 1 MEDIUM (cancel-window) + plan items 1–4
+All committed + pushed to master, both repos. Each with tests; suites green.
+
+## STILL REMAINING
+- Plan items: #5 digitsOnly numeric inputs · #6 admin address-verification queue UI + LK badge · #7 avatar crop dialog
+- §8 MEDIUM (22) incl: deriveAddressVerification trusts BROWSER/IMPORT (MasterProfileService:499); V7 taxonomy silent remap (no audit); openapi.json regen; queue ORDER BY; + others in docs/plans/audit-confirmed-2026-06-11.md
+- §8 LOW (45)
