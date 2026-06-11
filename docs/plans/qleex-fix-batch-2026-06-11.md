@@ -408,3 +408,28 @@ Qleex:
 - L131 specialization picker scoping (UX decision: restrict to offered categories vs BE-reject).
 - L107 buffer hard-guarantee (migration on the core anti-double-booking EXCLUDE constraint — ops/product call; documented as best-effort in code).
 - LOW tail: staff-login timing oracle, session-revoke AT lifetime, midnight-spanning schedule check, PII-wipe address retention, V7/V8 migration audit (shipped/immutable), auth-resilience bootstrap edges, review-dialog pagination, INN-prompt dead link, etc. — each needs its own scoped decision or is cosmetic.
+
+---
+
+# PROGRESS SNAPSHOT 7 — 2026-06-11 ~18:40 (deferred decisions resolved per user)
+
+User picked: L95 close gate (BE), L131 FE-scope picker, L107 keep best-effort.
+
+- 2397e348 fix(bookings): close tax-visibility gate on createBooking + any-master
+  (mirror catalog predicate; createBooking→NotFound, any-master filtered;
+  catalogProperties injected as defaulted last param; flag off today → no behavior
+  change; +any-master gate test).
+- dd74059 fix(master): scope profile specialization chips to the master's offered
+  categories (legacy out-of-scope tags stay removable; falls back to all when no
+  services).
+- L107: kept read-time best-effort (already documented in SlotAvailabilityService).
+
+## FINAL STATE — every requested item closed
+Plan #1–7 ✓ · 2 CRIT ✓ · 8 HIGH ✓ · ALL MEDIUM ✓ (incl. the 3 that needed a
+decision) · safe LOW sweep ✓. Full BE suite green, FE 3442/3442, lint --max-warnings=0
+clean, tsc clean. ~60 commits, both repos on master.
+
+Remaining = only the low-value/cosmetic LOW tail (timing oracle, PII-retention,
+midnight-spanning schedule, review-dialog pagination, INN dead-link, shipped/
+immutable V7/V8 migration audit notes, auth-resilience bootstrap edges) — each a
+scoped follow-up, none blocking.
