@@ -21,10 +21,21 @@ annotation class ValidPublicUrl(
 @Component
 class PublicUrlValidator(
     @Value("\${app.media.allowed-image-hosts}") rawHosts: String,
+    // The Object Storage bucket our own media lives in. Used to scope the
+    // storage.yandexcloud.net path guard to the real bucket instead of a
+    // hardcoded literal — bucket names follow `qleex-${env}-${purpose}`
+    // (qleex-prod-media / qleex-staging-media / qleex for local MinIO).
+    @Value("\${app.storage.bucket:}") rawBucket: String,
 ) : ConstraintValidator<ValidPublicUrl, String?> {
 
     private val allowedHosts: Set<String> = rawHosts
         .split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+
+    // Required path prefix for storage.yandexcloud.net URLs, e.g. "/qleex-prod-media/".
+    // Blank when no bucket is configured → storage.yandexcloud.net URLs are then
+    // rejected outright (can't prove they point at our bucket).
+    private val storageBucketPrefix: String = rawBucket.trim()
+        .let { if (it.isEmpty()) "" else "/$it/" }
 
     init {
         check(allowedHosts.isNotEmpty()) {
@@ -40,7 +51,8 @@ class PublicUrlValidator(
     // 5. Host must not be an IP literal (all IPv4 and IPv6 literals rejected)
     // 6. IDN normalised via toASCII (blocks unicode homoglyph attacks)
     // 7. Host must match allowlist exactly or be a subdomain thereof
-    // 8. storage.yandexcloud.net (if added): only /qleex-media/ bucket (defence-in-depth)
+    // 8. storage.yandexcloud.net (if allowlisted): only the configured bucket
+    //    prefix (app.storage.bucket) — defence-in-depth against open-bucket abuse
     override fun isValid(value: String?, ctx: ConstraintValidatorContext): Boolean {
         if (value == null) return true
         val trimmed = value.trim()
@@ -55,8 +67,14 @@ class PublicUrlValidator(
             val port = uri.port
             if (port != -1 && port != 443) return false                    // только default HTTPS
             if (isIpLiteral(host)) return false                            // все IP literals запрещены
-            // Yandex bucket guard (defence-in-depth если домен попадёт в allowlist)
-            if (host == "storage.yandexcloud.net" && !uri.path.startsWith("/qleex-media/")) return false
+            // Yandex bucket guard (defence-in-depth если домен в allowlist): the
+            // path must point at OUR configured bucket. No bucket configured →
+            // reject any storage.yandexcloud.net URL outright.
+            if (host == "storage.yandexcloud.net" &&
+                (storageBucketPrefix.isEmpty() || !uri.path.startsWith(storageBucketPrefix))
+            ) {
+                return false
+            }
             allowedHosts.any { allowed -> host == allowed || host.endsWith(".$allowed") }
         } catch (_: Exception) { false }
     }

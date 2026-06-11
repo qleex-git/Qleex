@@ -8,7 +8,10 @@ import org.mockito.kotlin.mock
 
 class ValidPublicUrlTest {
 
-    private val validator = PublicUrlValidator("cdn.qleex.com,t.me,cdn.telegram.org")
+    private val validator = PublicUrlValidator(
+        "cdn.qleex.com,storage.yandexcloud.net,t.me,cdn.telegram.org",
+        "qleex-prod-media",
+    )
     private val ctx: ConstraintValidatorContext = mock()
 
     private fun valid(url: String?) = validator.isValid(url, ctx)
@@ -38,6 +41,31 @@ class ValidPublicUrlTest {
     @Test
     fun `cdn telegram org is valid`() {
         assertTrue(valid("https://cdn.telegram.org/file/abc.jpg"))
+    }
+
+    // --- Yandex Object Storage: bucket-scoped path guard ---
+
+    @Test
+    fun `yandex storage URL in the configured bucket is valid`() {
+        assertTrue(valid("https://storage.yandexcloud.net/qleex-prod-media/portfolio/original/u/abc.jpg"))
+    }
+
+    @Test
+    fun `yandex storage URL in a different bucket is invalid`() {
+        // The old hardcoded /qleex-media/ guard — must NOT pass now (real bucket is qleex-prod-media).
+        assertFalse(valid("https://storage.yandexcloud.net/qleex-media/portfolio/abc.jpg"))
+        assertFalse(valid("https://storage.yandexcloud.net/some-other-bucket/abc.jpg"))
+    }
+
+    @Test
+    fun `yandex storage URL at bucket root without trailing slash is invalid`() {
+        assertFalse(valid("https://storage.yandexcloud.net/qleex-prod-media"))
+    }
+
+    @Test
+    fun `yandex storage host rejected when no bucket configured`() {
+        val noBucket = PublicUrlValidator("storage.yandexcloud.net", "")
+        assertFalse(noBucket.isValid("https://storage.yandexcloud.net/qleex-prod-media/a.jpg", ctx))
     }
 
     @Test
