@@ -23,6 +23,7 @@ open class AnalyticsQuerySupport(
         private val ALLOWED_COLUMNS = setOf(
             "created_at", "updated_at", "completed_at", "starts_at", "ends_at",
             "captured_at", "amount_kopecks", "captured_amount_kopecks", "status",
+            "service_price_snapshot_kopecks", "discount_amount_kopecks", "gift_card_amount_kopecks",
         )
         private val ALLOWED_ORDER_COLUMNS = setOf(
             "total_revenue", "booking_count", "avg_rating", "client_count",
@@ -37,7 +38,7 @@ open class AnalyticsQuerySupport(
         require(table in ALLOWED_TABLES) { "Disallowed table: $table" }
     }
 
-    private fun requireColumn(column: String) {
+    protected fun requireColumn(column: String) {
         require(column in ALLOWED_COLUMNS) { "Disallowed column: $column" }
     }
 

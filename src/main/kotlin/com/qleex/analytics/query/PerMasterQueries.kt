@@ -11,6 +11,7 @@ import com.qleex.analytics.nativeQueryRows
 import com.qleex.notifications.contact.PiiMasker
 import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
 import java.util.UUID
 
@@ -23,6 +24,7 @@ class PerMasterQueries(
     private val outcomeAggregator: BookingOutcomeAggregator,
 ) : AnalyticsQuerySupport(em) {
 
+    @Transactional(readOnly = true)
     fun getPerMasterAnalytics(masterId: UUID, period: AnalyticsPeriod): PerMasterAnalyticsDto {
         val profile = em.nativeQueryNullableRows(
             """

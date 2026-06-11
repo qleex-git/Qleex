@@ -10,6 +10,7 @@ import com.qleex.analytics.dto.RevenueTimelinePoint
 import com.qleex.analytics.nativeQueryRows
 import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
 
 @Component
 class RevenueQueries(
@@ -19,6 +20,9 @@ class RevenueQueries(
     private val payoutAnalytics: PayoutAnalyticsQueries,
 ) : AnalyticsQuerySupport(em) {
 
+    // Single read snapshot so the headline numbers and the timeline (12+ queries) are
+    // consistent — otherwise a booking completing mid-request makes the chart not add up.
+    @Transactional(readOnly = true)
     fun getRevenueDashboard(period: AnalyticsPeriod): RevenueDashboardDto {
         val comparisonPeriod = AnalyticsPeriod(period.comparisonFrom, period.from.minusDays(1))
 
@@ -48,11 +52,12 @@ class RevenueQueries(
         val pendingPayout = payoutAnalytics.pendingPayoutKopecks()
 
         // Merge payment + booking timelines on the same UTC day bucket so the lines align.
+        // zeroFilledTimeline emits a row for every day in [from, to], so booking-only days
+        // (gross but no GMV) are covered via the grossByDay lookup below — no date is dropped.
         val gmvByDay = moneyAggregation.revenueByDay(period).associate { it.date to it.gmvKopecks }
         val grossByDay = bookingRevenue.grossByDay(period).toMap()
-        val timelineDates = (gmvByDay.keys + grossByDay.keys)
         val timeline = zeroFilledTimeline(
-            timelineDates.map { it to (gmvByDay[it] ?: 0L) },
+            gmvByDay.entries.map { it.key to it.value },
             period,
         ).map {
             RevenueTimelinePoint(

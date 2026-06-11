@@ -41,11 +41,16 @@ class BookingRevenueQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
 
     fun giftCardsKopecks(period: AnalyticsPeriod): Long = completedSum("gift_card_amount_kopecks", period)
 
-    private fun completedSum(column: String, period: AnalyticsPeriod): Long = queryLong(
-        """SELECT COALESCE(SUM($column), 0) FROM bookings
-           WHERE status = 'COMPLETED' AND completed_at >= ?1 AND completed_at < ?2""".trimIndent(),
-        period.fromInstant, period.toInstant,
-    )
+    private fun completedSum(column: String, period: AnalyticsPeriod): Long {
+        // Defensive: keep the same allow-list discipline as the payments helpers, even though
+        // every caller passes a hard-coded literal column.
+        requireColumn(column)
+        return queryLong(
+            """SELECT COALESCE(SUM($column), 0) FROM bookings
+               WHERE status = 'COMPLETED' AND completed_at >= ?1 AND completed_at < ?2""".trimIndent(),
+            period.fromInstant, period.toInstant,
+        )
+    }
 
     /** Per-master realized gross (by completed_at). Backs PerMasterAnalyticsDto. */
     fun grossKopecksForMaster(masterId: UUID, period: AnalyticsPeriod): Long = queryLong(
