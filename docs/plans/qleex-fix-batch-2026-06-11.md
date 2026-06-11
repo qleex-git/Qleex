@@ -1,0 +1,272 @@
+# Qleex fix batch: routing 404s, photos, address-queue UI, name rule, numeric inputs + full-code audit fixes
+
+## Context
+
+User-reported issues across qleex.com (client) / master.qleex.com (LK) / admin.qleex.com, plus a request to review the last 20 commits in both repos and run a full-code bug audit (FE+BE) to top-company quality. Deliverable: fix everything below.
+
+Repos: BE `/Users/kirill/Documents/projects/Qleex` (Kotlin, Spring Boot 4, `com.qleex`), FE `/Users/kirill/Documents/projects/qleex-web` (Next.js 16). Both push direct to `master` (pre-authorized). Execution order: **1 → 2 → 3 → 4 → 5 → 6 → audit fixes (§8)**.
+
+**User decisions:** strict 404 for ALL cross-host paths (no convenience redirects); display-name rule = hard validation FE+BE; photo symptom = upload fails in master LK.
+
+---
+
+## 1. Routing: cross-context paths → 404 + repair broken admin nav (FE, critical)
+
+**Root causes (confirmed at HEAD):**
+- `src/lib/routes.ts` `denyRules` do cross-host 302s: `CLIENT:338` + `ADMIN:438` send `/portfolio` to master; `ADMIN:433` sends `/bookings` to client.
+- **`ADMIN_POLICY.rewrites` (405-428) is missing `/bookings`, `/portfolio`, `/staff`, `/access-review`** although `src/app/admin/{bookings,portfolio,staff,access-review}` pages exist and AdminSidebar/AdminBottomNav link to them → admin nav is broken today (deny→client or fallback→/dashboard).
+
+**Changes — `src/lib/routes.ts`:**
+- `DenyRule` (line 57) → discriminated union: `{match, action?: 'redirect', target, stripPrefix?} | {match, action: 'reject'}`. Add `'deny-reject'` to `RULE_IDS` (35-49; the test coverage assertion re-derives from it).
+- `decideDebug` deny branch (~861): reject arm returns `{kind:'reject', status:404, reason:'cross-context'}`, `ruleId:'deny-reject'`.
+- **ADMIN rewrites**: add `'/bookings':'/admin/bookings'`, `'/portfolio':'/admin/portfolio'`, `'/staff':'/admin/staff'`, `'/access-review':'/admin/access-review'` (`/payments`,`/payouts` stay omitted — Offline Settlement gate). Delete the now-shadowed deny rules for `/bookings` + `/portfolio` (admin serves its OWN pages — this satisfies "no cross-host dump"; the host owns these paths).
+- **All remaining cross-host denyRules in CLIENT (332-341), MASTER (379-388), ADMIN (429-440) → `action:'reject'`** — including prefix `/master`/`/admin` on client, `/masters`/`/salons`/`/help-center` on master, everything left on admin. No PWA manifest pins `qleex.com/dashboard` (verified) — no exceptions. (Grep for any manifest/start_url before landing as a final guard.)
+- Same-host rewrites, canonical redirects, rootRedirect, www-redirect untouched.
+- **Load-bearing link fix in same commit:** `/master/about` cross-links `/help-center` relying on the deny redirect → change to absolute `https://qleex.com/help-center`; grep master LK for other links relying on deny redirects (`/masters`, `/salons`).
+
+**`src/middleware.ts`:** no functional change — `applyDecision` reject case (303-305) already serves the branded inline 404 (copy fits: "ошиблись в названии поддомена"); keep strict 'unknown' headers for rejects (static no-script page; one code path). Verify `emitUnknownHostEvent` doesn't fire for `deny-reject` (it keys on unknown-host ruleIds — already correct).
+
+**Tests (`src/lib/__tests__/routes.test.ts`, update matrix FIRST per TDD):**
+- Client `/services|/schedule|/portfolio|/salon|/clients|/dashboard` + prefix `/master/*|/admin/*` rows → `{ruleId:'deny-reject', kind:'reject', status:404}` (e.g. lines ~331, 334-338, 405-407).
+- Admin `/bookings`→rewrite `/admin/bookings`, `/portfolio`→rewrite, add `/staff`+`/access-review` rewrite rows + canonical rows (`/admin/bookings`→301 `/bookings`); rest of admin denies → 404. Master `/masters|/salons|/help-center|/admin` rows → 404.
+- Add `'deny-reject'` to the `hitRules` coverage set (~524).
+
+**Verify:** vitest routes suite; `curl -sI https://qleex.com/portfolio` → 404 no Location; `curl -sI https://admin.qleex.com/bookings` → admin page (auth chain); click through admin sidebar on `admin.localhost:3000`.
+
+## 2. Photos: two confirmed FE-config root causes + avatar cropping
+
+**(a) Upload fails in master LK — ROOT CAUSE: CSP.** Prod `connect-src` (`src/middleware.ts` `buildCsp` ~158) lacks `https://storage.yandexcloud.net`; the presigned browser PUT (`src/lib/upload-api.ts:60`) is governed by connect-src → blocked. Bucket CORS is fine (tfstate: `qleex-prod-media`, public-read, PUT + all 5 origins). **Fix:** add `https://storage.yandexcloud.net` to connect-src (comment: presigned media PUT). **Verify:** devtools shows CSP violation pre-fix; upload succeeds post-fix.
+
+**(b) Display — ROOT CAUSE: bucket-name mismatch.** Real buckets are `qleex-prod-media` / `qleex-staging-media` (terraform `qleex-${env}-${purpose}`), but `next.config.ts:38-47` remotePatterns allow `qleex-media` / `qleex-media-staging` → next/image 400s every storage photo. **Fix:** correct both patterns (keep `cdn.qleex.com`; keep path-scoped, no host wildcard). **Pre-check:** confirm `S3_PUBLIC_URL` in prod `.env.prod`/Lockbox = `https://storage.yandexcloud.net/qleex-prod-media` (path-style); if it's some other shape, align env instead. **Verify:** `/_next/image?url=<encoded photo url>&w=384&q=75` → 200; master LK portfolio + client profile render.
+
+**(c) Moderation gating follow-up:** public DTO filters only REJECTED, default APPROVED, but `ImageProcessingHandler` can flip to PENDING — after display works, grep FE for any `=== 'APPROVED'` filter and check PENDING handling (small dedicated commit only if real).
+
+**(d) Avatar cropping:** new dep `react-easy-crop` (~8KB gzip). Create `src/components/ui/ImageCropDialog.tsx` (existing Dialog; aspect 1, round for `shape='circle'`, zoom 1–3) + `src/lib/image-crop.ts` (`getCroppedBlob` via canvas.toBlob, q0.92). Modify `src/components/ui/AvatarUpload.tsx` `handleFile`: validate → object URL → crop dialog → cropped File → existing `useUpload`/`uploadImageToS3` presigned flow → `onUploaded(publicUrl)`. Portfolio `ImageUpload` intentionally NOT changed (don't force square). Tests: crop helper (canvas mock), dialog (stub react-easy-crop), AvatarUpload flow (select opens dialog; cancel uploads nothing). Risk: PNG re-encode can exceed 5MB → `useUpload` re-validates with friendly error (optional: transcode large PNG→JPEG).
+
+## 3. Admin UI for address-verification queue + LK status (FE; BE shipped)
+
+BE live: `GET /api/v1/admin/masters/addresses?status=NEEDS_VERIFICATION&page=&size=` + `PATCH /api/v1/admin/masters/{masterId}/address/verify` (`APPROVE`/`REJECT`/`SNAP`, reason 5–500, SNAP needs lat/lng) behind `PERM_MODERATE_PORTFOLIO`. The existing `admin/location-quality` page targets the older scoring endpoint — keep separate.
+
+**New page `src/app/admin/master-addresses/page.tsx`** (mirror `admin/portfolio/page.tsx`: `useFilterParams`, `useQuery ['admin','master-addresses',page,status]`, `QueryErrorCard`, `canModeratePortfolio` gate):
+- Row: displayName, city, address, shortAddress/landmark, geoSource/precisionLevel badges, updatedAt, has-coords indicator.
+- Actions: APPROVE → existing `ReasonDialog` (already enforces ≥5 chars); REJECT → ReasonDialog destructive (note in UI: row stays in queue, reason goes to audit); SNAP → Dialog hosting `LocationPicker` (`context='admin_address_verify'` — extend `LocationContext` union in `src/lib/location/analytics.ts`; initial = row address/coords) + reason textarea; submit disabled until reason ≥5 and coords present.
+- Mutations: invalidate query, toast; `handleStaffError` on error. Portfolio-style pagination.
+
+**Wiring:** `src/lib/admin-api.ts` — `listMasterAddresses`, `verifyMasterAddress`; types — prefer `npm run gen:schema && npm run gen:api` regen (needs running BE), else hand-written `AdminMasterAddress`/`VerifyAddressBody` in `src/types/admin.ts` (established fallback); `ADMIN_POLICY.rewrites` `'/master-addresses':'/admin/master-addresses'` + matrix rows; `AdminSidebar` + `AdminBottomNav` entries (MapPin, «Адреса», permission MODERATE_PORTFOLIO).
+
+**Master LK:** extend `MasterProfile` type (`src/types/api.ts` ~114) with `addressVerification?`; in profile-page Адрес field (244-276) show server-truth notice when `NEEDS_VERIFICATION`: «Адрес на проверке — мы сверим его вручную…» (keep existing unsaved-form hint).
+
+**Tests:** page test mirroring portfolio queue tests (rows render, APPROVE/REJECT call API with right body, SNAP disabled-until-valid, permission-denied, error state); routes matrix rows. Manual: free-text address → appears in queue → APPROVE → badge clears; audit row visible.
+
+## 4. Display name must contain registration name (BE first, TDD)
+
+**BE (`MasterProfileService.kt` + `MasterProfileServiceTest.kt`):** private `validateDisplayNameContainsRegistrationName(user, displayName)` — `user.name` trimmed/blank→skip; case-insensitive `contains`; else `BusinessRuleException("Имя профиля должно содержать ваше имя из регистрации: «$name»")`. Call in `createProfile` (after `validatePolishFields`, ~136) and in `updateProfile` (~201) **only when displayName actually changes** — protects legacy-violating rows whose full-snapshot saves (e.g. FE switchType mutation) would otherwise brick. Tests: reject on create; case-insensitive accept; null/blank name skip; trimmed match; reject changed name on update; **allow unchanged legacy violating name on update** (regression guard).
+
+**FE:** extract zod schema into `src/app/master/profile/schema.ts` `buildProfileSchema(registrationName?)` with `superRefine` containment on `displayName` (same message); `useMemo` schema on `user?.name` in page; `Field` hint «Должно содержать ваше имя: «N»». Onboarding `saveProfileStep`: same pre-submit check + toast (prefill from `user.name` already exists). Tests: `schema.test.ts` (pass/fail/case/null/trim/message).
+
+Known semantics (accepted): nameless registrations skip the rule; renaming the account leaves old profiles valid until displayName is edited.
+
+## 5. Digits-only numeric inputs (FE)
+
+`digitsOnly` prop on `FormInput` (`src/components/master/MasterForm.tsx:54-71`) — not a new component (all call sites already use FormInput; keeps `valueAsNumber` + NaN-transform unions intact): `onKeyDown` blocks single printable non-digits (kills e/E/+/-/./,; allows ctrl/meta combos), `onPaste` strips non-digits via native value setter + dispatched `input` event (RHF-compatible), forces `inputMode='numeric' pattern='[0-9]*'`.
+
+Apply at 7 call sites: profile `cancellationWindowHours`/`minAdvanceMinutes`/`maxAdvanceDays`/`workingSince` (~457-503), services price/duration + variant price/duration (`services/page.tsx` ~171/177/423/427 — all whole-₽/min integers, so blocking decimals is correct).
+
+Tests (`MasterForm.test.tsx`): typing e/+/-/. blocked, digits pass; paste `12a3`→`123`; paste `abc`→empty; ctrl/cmd combos pass; RHF integration smoke — empty submit still resolves `undefined` through the NaN-union schema.
+
+## 6. Categories — verification checklist (no code expected)
+
+Confirmed at HEAD: 15 consumer files all import from `src/lib/categories.tsx`; **BE `ServiceCategory` enum == FE `SERVICE_CATEGORY_VALUES` — exact 12-value parity verified (names + order: HAIRCUTS…TATTOO, OTHER)**. Remaining quick checks at implementation time: (1) grep stray hardcoded labels outside categories.tsx/master-specializations.ts/generated types; (2) `LEGACY_CATEGORY_ALIASES` + `parseCategoryParam` wired into catalog URL parsing; (3) run `CategoriesSection.test.tsx`. Drift → separate `fix(categories)` commit; else zero code, record check in nearest commit message.
+
+## 7. FE↔BE address contract notes (verified during exploration)
+
+`GeoSource` parity OK (FE maps DADATA/GEOCODER_REVERSE→GEOCODER; BE enum MANUAL/BROWSER/GEOCODER/IMPORT). `a3394eaa` preserves geoSource on partial updates. Audit workflow re-checks remaining send paths (salon, profile/addresses, onboarding).
+
+## 7b. Minor confirmed issues from design recon (fold into nearest commits)
+
+- **AdminSidebar has no entry for `/location-quality`** — page exists + rewrite exists but is unreachable from nav. Add sidebar entry (fold into §3 commit).
+- **FE `ModerationStatus` type (`src/types/admin.ts:19-20`) lacks `PENDING`** — BE has PENDING (ImageProcessingHandler re-review flow); admin portfolio UI can't represent/filter it. Extend type + portfolio page badge/filter (small task in §2c follow-up).
+- **`cancellationWindowHours` zod (profile schema line 54) has no NaN-union** unlike its two siblings — clearing the field yields a confusing error. Align with the NaN-transform union (fold into §5 commit).
+- Implementation cautions from recon: `workingSince` uses `setValueAs` (not `valueAsNumber`) — digitsOnly must not break it; services `VariantsSection` inputs are controlled string-state (digitsOnly path differs); rewrite rule fires BEFORE deny in `decideDebug`, so new admin rewrites shadow the deleted deny rules by order; before 404ing client `/services|/schedule|/salon|/clients`, grep both repos (sitemap, BE email templates, `CrossDomainLink` usages) for links to those client-host paths.
+
+## 8. Audit findings — address-verification feature (PARTIAL: workflow stalled at 1/20 finders)
+
+The 20-finder workflow died at the earlier session limit after only its address-contract finder returned. Those 8 findings (all on the new Phase-1 address-verification BE, commits `5455daa4`/`a3394eaa`) are recorded below. **The other 19 finders (auth, bookings, masters, platform, FE sweeps, commit reviews) never ran — full audit must be re-launched.**
+
+**HIGH — fix with §3/address work:**
+- **`AdminMasterModerationService.kt:102` — SNAP forces `precisionLevel=EXACT`, publicly unmasking private (INDIVIDUAL/GENERALIZED) masters' home addresses.** Fix: derive precision like `applyGeoFields` (EXACT only for salon owner/members; else GENERALIZED) or preserve existing precision. Never let admin SNAP downgrade privacy.
+- **`MasterProfileService.kt:478` — Admin APPROVE is not sticky: any later profile save re-derives and re-flags the approved address back to `NEEDS_VERIFICATION`.** Fix: re-derive only when geo inputs actually changed this save (compare address/lat/lng/geoSource/precision before applying DTO), or persist an admin override (`verifiedByAdminAt`).
+
+**MEDIUM:**
+- **`MasterProfileService.kt:442` — preserved geoSource lets an address-text change keep VERIFIED (moderation bypass via direct API).** Fix: preserve `profile.geoSource` only when `dto.address == stored address`; if address text changed without explicit `dto.geoSource`, fall back to MANUAL → re-queue.
+- **`docs/openapi.json` not regenerated** for new admin endpoints + `addressVerification` field → BE CI drift gate fails, FE types stale. Fix: regen `docs/openapi.json` from running BE, then `npm run gen:schema && gen:api` in qleex-web. (Ties into §3 typing.)
+- **`AdminMasterQueryService.kt:33` — verification queue paginates with no ORDER BY** → unstable page boundaries after V8 backfill floods it. Fix: `Sort.by(DESC,"updatedAt").and(Sort.by("id"))` (rides the V8 partial index).
+
+**LOW:**
+- `V8__master_address_verification.sql:37` — backfill predicate diverges from runtime derivation (whitespace addresses; NULL address + MANUAL coords). Use `btrim(address)<>''`, drop `address IS NOT NULL` guard.
+- `AdminMasterModerationService.kt:72` — SNAP rewrites public address but doesn't evict `master-profile-slug` cache (unlike other public-content mutators). Add to `@CacheEvict` (and `moderatePortfolioPhoto` shares the gap).
+- `AdminMasterQueryService.kt:31` — queue lists inactive/deactivated profiles. Use `findAllByAddressVerificationAndIsActiveTrue`.
+
+*(§8 to be completed after re-running the full audit workflow — task #8.)*
+
+---
+
+## Verification (end-to-end)
+
+- FE per commit: `npm run test`, `npm run lint`, `npx tsc --noEmit`; routes suite gates §1.
+- BE: `./gradlew test` (min `MasterProfileServiceTest`); email-content tests before any image build (deploy discipline).
+- Prod probes after deploy: curl 404s (§1), CSP-clean upload + photo render (§2), admin queue flow (§3).
+
+## Commit breakdown (conventional commits, direct to master)
+
+**Qleex:** 1) `feat(masters): require display name to contain registration name`; 2+) audit-finding fixes per module.
+**qleex-web (ordered):** 1) `fix(routing): reject cross-context paths with 404 + add missing admin rewrites` 2) `fix(media): allow presigned PUT in CSP + correct storage remotePatterns` 3) `feat(master): validate display name contains registration name` (after/with BE) 4) `feat(ui): digits-only mode for numeric form inputs` 5) `feat(admin): master address verification queue` (+ LK status notice, may split) 6) `feat(ui): avatar crop dialog (react-easy-crop)` 7+) audit fixes / conditional `fix(categories)`.
+
+## Decisions log
+
+1. Routing: strict 404 everywhere cross-context (user); admin `/bookings`+`/portfolio` serve admin's OWN pages via new rewrites (they exist; nav links to them) — consistent with "no cross-host dump".
+2. Name rule: hard FE+BE validation, containment, case-insensitive, skip when registration name unset (user).
+3. Photos: CSP connect-src + remotePatterns fixes (root causes found); symptom was upload failure (user).
+4. Cropping: react-easy-crop, avatars only (portfolio not forced square).
+
+---
+
+# Приложение A — детальный дизайн (из design-агента)
+
+## A1. Routing (§1) — точные изменения
+
+`DenyRule` → discriminated union (reject-правило не несёт бессмысленный target):
+```ts
+export type DenyRule =
+  | { match: {type: MatchType; value: string}; action?: 'redirect'; target: ...; stripPrefix?: string }
+  | { match: {type: MatchType; value: string}; action: 'reject' }
+```
+- `RULE_IDS` += `'deny-reject'` (тест пересобирает покрытие из этого списка — матрица обязана получить кейсы).
+- `decideDebug` deny-ветка (~861): reject-арм → `{kind:'reject', status:404, reason:'cross-context'}`, ruleId `'deny-reject'`.
+- ВАЖНО: rewrite (Rule 6) срабатывает РАНЬШЕ deny (Rule 8) — новые admin-rewrites затеняют удаляемые deny на те же пути.
+- `buildCanonicalPath` 301-ит только пути, присутствующие в rewrites — поэтому /admin/bookings сейчас падает в fallback (вторая половина бага).
+- `emitUnknownHostEvent` ключуется на unknown-host ruleIds — deny-reject туда не попадает (и не должен).
+- AdminSidebar линкует short-paths через toCtxPath (src/lib/urls.ts:288-296); AdminBottomNav — канонические /admin/*. После фикса прокликать ОБА меню.
+- PWA: манифеста со start_url=qleex.com/dashboard нет (проверено) → /dashboard на клиенте тоже 404 (строгий вариант по решению пользователя). Матрица: строка 405 (?source=pwa) перепиcывается на deny-reject.
+
+## A2. Имя профиля (§4) — точные изменения
+
+BE `MasterProfileService.kt`:
+```kotlin
+private fun validateDisplayNameContainsRegistrationName(user: User, displayName: String) {
+    val registrationName = user.name?.trim()?.takeIf { it.isNotEmpty() } ?: return
+    if (!displayName.contains(registrationName, ignoreCase = true)) {
+        throw BusinessRuleException("Имя профиля должно содержать ваше имя из регистрации: «$registrationName»")
+    }
+}
+```
+- createProfile: после validatePolishFields (~136). updateProfile (~201): ТОЛЬКО если dto.displayName != profile.displayName — иначе switchType-мутация (full-replace со старым displayName, profile page 140-179) бракует legacy-профили.
+- Тест-конвенции: JUnit5 + MockitoExtension(LENIENT) + mockito-kotlin, фикстуры MasterTestFixtures, helper testUser(), имена в бэктиках.
+- 6 тестов: reject-на-create; case-insensitive accept; null/blank skip; trim; reject изменённого на update; allow НЕизменённого legacy (регрессия switchType).
+
+FE: вынести схему в `src/app/master/profile/schema.ts` → `buildProfileSchema(registrationName?)` c superRefine; `useMemo` по user?.name; hint в Field («Должно содержать ваше имя: «N»» — Field прячет hint при ошибке, MasterForm.tsx:46-47). Onboarding saveProfileStep: та же проверка + toast перед сабмитом.
+
+## A3. Кроп аватара (§2d)
+
+- Новые файлы: `src/components/ui/ImageCropDialog.tsx` (props: src|null, aspect=1, round, onConfirm(areaPixels), onCancel), `src/lib/image-crop.ts` (`getCroppedBlob(src, areaPixels, mime)` через canvas.toBlob q0.92).
+- AvatarUpload.handleFile (37-65): validate → URL.createObjectURL → диалог → getCroppedBlob → new File → существующий useUpload (re-validate + presigned PUT) → onUploaded(publicUrl). Отмена → revokeObjectURL + сброс input.
+- Грепнуть всех потребителей `<AvatarUpload` — кроп достанется им автоматически (убедиться что ок).
+- Риск: PNG после canvas-реэнкода может превысить 5 МБ → useUpload повторно валидирует (дружелюбная ошибка); опционально транскод больших PNG→JPEG.
+
+## A4. digitsOnly (§5)
+
+```tsx
+// FormInput: digitsOnly prop
+onKeyDown: e.key.length===1 && !/[0-9]/.test(e.key) && !e.ctrl/metaKey → preventDefault
+onPaste: чистая цифровая вставка → native path; иначе preventDefault + digits через нативный value-setter + dispatchEvent('input') (RHF-совместимо)
++ inputMode='numeric' pattern='[0-9]*'
+```
+- 7 call-sites: profile cancellationWindowHours/minAdvanceMinutes/maxAdvanceDays (valueAsNumber)/workingSince (setValueAs — НЕ ломать!), services price/duration (data-testid master-services-price-input/-duration-input), VariantsSection 423/427 (controlled string-state — другой путь обновления, проверить отдельно).
+- Заодно: cancellationWindowHours zod → NaN-union как у соседей (сейчас plain z.number()).
+- Тесты: блокировка e/+/-/., paste 12a3→123, paste abc→пусто, ctrl/cmd проходят, RHF-smoke пустого сабмита через NaN-union.
+
+## A5. Admin-очередь адресов (§3)
+
+- BE (отгружено): GET /admin/masters/addresses (status default NEEDS_VERIFICATION, page/size cap 100, БЕЗ total) + PATCH .../address/verify; AdminMasterModerationService.verifyAddress:71-114: APPROVE→VERIFIED; REJECT→ОСТАЁТСЯ NEEDS_VERIFICATION (в UI пометить «останется в очереди, причина в аудит»); SNAP: lat/lng обяз. (-90..90/-180..180), ставит GEOCODER+EXACT+VERIFIED, опц. перезапись address/shortAddress; reason trim ≥5; аудит VERIFY_MASTER_ADDRESS; CacheEvict masters-list+master-profile.
+- ⚠️ Аудит-находка (HIGH, на верификации): SNAP принудительно ставит precisionLevel=EXACT — для приватных мастеров (GENERALIZED) это раскрывает точный адрес. При имплементации FE: SNAP-диалог должен предупреждать; BE-фикс — сохранить прежний precisionLevel для INDIVIDUAL без салона (войдёт в §8).
+- Эталоны: страница admin/portfolio/page.tsx (useFilterParams + enumCodec/numberCodec, ReasonDialog (сам энфорсит ≥5), QueryErrorCard, PageHeader, canModeratePortfolio), тест admin/portfolio/__tests__/page.test.tsx.
+- LocationPicker: props 30-44; LocationContext union (src/lib/location/analytics.ts:10-23) += 'admin_address_verify'; проверить наличие shortAddress в Location-типе (нужен для SNAP).
+- Типы: api-generated.ts НЕ содержит AdminMasterAddressDto → предпочесть npm run gen:schema && gen:api (нужен живой BE), иначе ручные типы в src/types/admin.ts (конвенция «regen will subsume»).
+- RETURN_TO_POLICY.admin=['/dashboard'] — returnTo на новую страницу не сохранится (как у всех admin-страниц, ок).
+
+# Приложение B — слепые зоны (докопать при имплементации)
+
+- AdminMasterQueryService.listAddressesForVerification — сортировка/isActive/N+1.
+- testUser() — выставляет ли name; маппинг BusinessRuleException→HTTP (404/409/400?) в GlobalExceptionHandler.
+- Онбординг-визард идёт ли через createProfile (контроллер /app/masters).
+- handle-mutation-error.ts — как FE показывает 400/409 с русским message.
+- Другие писатели displayName на BE (греп `displayName =`).
+- Внешние ссылки на client /services|/schedule|/salon|/clients (sitemap, BE email-шаблоны, CrossDomainLink) — греп ПЕРЕД 404.
+- Тесты middleware-уровня — существуют ли.
+- ImageProcessingHandler — когда флипает фото в PENDING; кто передаёт filterRejected=true.
+- Реальный S3_PUBLIC_URL на проде (env/Lockbox) — сверить до фикса remotePatterns.
+- fetch-openapi.mjs — нужен ли живой бэкенд для регена типов.
+
+# Приложение C — риски
+
+1. 404 клиентских /services|/schedule|/salon|/clients ломает старые внешние ссылки (принято пользователем: строгий вариант).
+2. Admin /bookings и /portfolio — НЕ 404, а собственные admin-страницы (rewrites): буквальное «404» сломало бы сайдбар. Согласовано.
+3. /staff + /access-review rewrites — расширение скоупа коммита §1 (улучшение, было fallback→/dashboard).
+4. Безымянные регистрации (user.name=null) пропускают правило имени; переименование аккаунта оставляет старые профили валидными до правки displayName.
+5. digitsOnly блокирует десятичные — все 7 полей целочисленные (₽/мин/часы/дни/год), ок.
+6. PNG-кроп >5МБ — дружелюбная ошибка, опц. транскод.
+7. OpenAPI-реген требует живого BE — fallback ручные типы.
+8. REJECT не выводит строку из очереди — продуктовый бэклог (отдельный статус REJECTED на BE).
+
+# Статус аудита (§8)
+
+Воркфлоу wf_217c7139-a27 (20 файндеров: 8 коммит-ревьюеров × 40 коммитов, 4 целевых охотника, 8 модульных свипов; верификация 3-голосами для CRITICAL/HIGH) — РАБОТАЕТ. Подтверждённые находки будут дописаны в §8 этого файла по завершении. Уже видна 1 сырая находка (HIGH, ждёт верификации): admin-SNAP → precisionLevel=EXACT раскрывает адрес приватных мастеров.
+
+# Трекинг задач (снапшот 2026-06-11 ~01:4x)
+
+1. [ ] Routing: cross-context 404 + admin rewrites (/bookings /portfolio /staff /access-review) + help-center absolute link + матрица тестов — qleex-web, commit `fix(routing)`
+2. [ ] Media: CSP connect-src += storage.yandexcloud.net; remotePatterns → qleex-prod-media / qleex-staging-media — qleex-web, commit `fix(media)`
+3. [ ] BE: displayName содержит имя регистрации (create + update-on-change, BusinessRuleException, 6 тестов TDD) — Qleex, commit `feat(masters)`
+4. [ ] FE: buildProfileSchema(registrationName) + hint + onboarding check + тесты — qleex-web, commit `feat(master)`
+5. [ ] digitsOnly: FormInput prop + 7 call-sites + cancellationWindowHours NaN-union + тесты — qleex-web, commit `feat(ui)`
+6. [ ] Admin-очередь адресов: /admin/master-addresses (APPROVE/REJECT/SNAP+LocationPicker) + admin-api + типы + rewrite + sidebar/bottomnav (+location-quality пункт) + LK-бейдж «адрес на проверке» — qleex-web, commits `feat(admin)`+`feat(master)`
+7. [ ] Кроп аватара: react-easy-crop + ImageCropDialog + image-crop helper + AvatarUpload — qleex-web, commit `feat(ui)`
+8. [ ] §8: дождаться wf_217c7139-a27, дописать подтверждённые находки сюда, реализовать фиксы (вкл. SNAP precisionLevel=EXACT privacy, если подтвердится)
+
+Порядок: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8. Каждый FE-коммит: npm run test + lint + tsc --noEmit. BE: ./gradlew test.
+
+---
+
+# PROGRESS SNAPSHOT — 2026-06-11 ~11:15
+
+## Shipped (qleex-web @ origin/master)
+- `ad1eeb3` fix(routing): reject cross-context paths 404 + admin rewrites (item 1)
+- `bed096d` fix(media): LK photo upload CSP + storage remotePatterns (item 2a/b — FE side)
+- `b8649e4` fix(routing): master sidebar rewrites (team-chat, fns-partner) + 404 test coverage
+
+## Verified
+- Cross-context isolation: 0 leaks (exhaustive page×host sweep).
+- Master+admin nav: 0 broken entries except by-design Offline-gated payments/payouts + dead /signup.
+- qleex.com/portfolio → 404; admin/bookings + admin/portfolio → admin's own pages (leak fixed).
+
+## Audit findings (background workflow wf_a19d1cfc-9cf)
+Full snapshot: `docs/plans/audit-findings-snapshot-2026-06-11.md` (95 findings: 5 CRIT / 13 HIGH / 28 MED / 49 LOW — RAW Find-phase, verification was still running).
+
+### Must-action highlights (cross-checked, real):
+- **CRIT (BE) — companion to my item-2 photo fix:** `@ValidPublicUrl` hardcodes `/qleex-media/` and `S3_PUBLIC_URL` doc points at non-existent bucket; real bucket is `qleex-prod-media`. The FE fix (bed096d) is necessary but NOT sufficient — BE attach endpoint 400s the real storage URL. FIX BE validator + confirm prod S3_PUBLIC_URL.
+- **CRIT (FE) — full-replace clobber:** saving schedule-page buffer wipes address/pin/socials/geo via FULL-REPLACE updateProfile. (Relates to item 3/4 + clobber-guard family.)
+- **HIGH (routing, mine):** admin console "Открыть" → bare `/users/{id}` 404s on admin host (ADMIN rewrite `/users` is exact-match; `/users/123` falls through). Needs prefix-aware rewrite or absolute link.
+- **HIGH (BE):** booking email/SMS CTA deep-link points at outbox-event id, not booking id (broken link in every booking email).
+- **HIGH (BE):** REVIEW_REQUESTS opt-out → DB CHECK violation 500.
+- **HIGH (BE):** public slot list ignores minAdvanceMinutes (shown slots rejected at booking).
+- **HIGH (BE):** precisionLevel not preserved on partial updates (sister of a3394eaa) + admin APPROVE reverted on next save (matches §8 earlier).
+- **HIGH (FE):** cancellationWindowHours NaN blocks save (already in item 5 plan); rebook empty sheet; portfolio lightbox wrong photo; registration-pending recovery dead code (reads data.error.code vs data.errorCode) ×2.
+- **HIGH (BE security):** staff passkey enrollment needs no step-up (session-hijack → persistent attacker passkey).
+
+## Remaining plan items
+- #3 displayName contains registration name (BE+FE, TDD) — NOT STARTED
+- #4 (was merged into #3 numbering) — see canonical items
+- #5 digitsOnly numeric inputs (+ cancellationWindowHours NaN fix from audit)
+- #6 admin address-verification queue UI + LK badge
+- #7 avatar crop dialog
+- #8 triage full audit findings → fix CRIT/HIGH (verification-confirmed only)
