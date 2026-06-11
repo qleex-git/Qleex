@@ -576,3 +576,44 @@ Full BE suite BUILD SUCCESSFUL. Full FE suite 3446/3446 (384 files). tsc + lint 
   openapi regen (needs running BE — ops).
 - Doc-only/won't-fix: L383 deviceId edge (documented), L293 AT window (documented).
 Everything code-actionable without a product call is now CLOSED.
+
+---
+
+# PROGRESS SNAPSHOT 11 — 2026-06-11 ~22:55 (product items + openapi regen + V10 — ALL closed)
+
+## Shipped (both pushed)
+qleex-web:
+- 7246b2d fix(web): INN CTA hidden (no verification UI), honest reviews-dialog label,
+  CLIENT_POLICY rejects foreign short-paths (strict isolation), staff fallback documented.
+- e421479 chore(api): regen openapi (src/openapi.json + api-generated.ts) — new admin
+  address-verification endpoints + /me/buffer + non-null addressVerification field;
+  +3 test fixtures gained the now-required field.
+Qleex:
+- 452d1f45 docs(masters): portfolio auto-approve documented as deliberate.
+- 6d0bb850 fix(masters,docs): V10 reconcile address_verification + regen docs/openapi.json.
+
+## How the two "hard" items were actually done (top-level, not deferred)
+- **L443 openapi regen** — booted the BE locally (`local` profile, pg:5433), regenerated
+  BOTH snapshots with each repo's own canonical tool (FE fetch-openapi.mjs; BE
+  scripts/dump-openapi.sh — the one backend-ci's openapi-drift-check diffs against).
+  Live-vs-committed diff was EXACTLY the intended additions (admin address endpoints +
+  /me/buffer + addressVerification), zero phone/identity noise. Regen surfaced real
+  fallout (generated MasterProfile now requires addressVerification) → fixed 3 fixtures.
+  Cross-repo `1.0` vs `1` (Python json.dumps vs JS JSON.stringify) is a pre-existing
+  emitter quirk; each file matches its OWN CI.
+- **L227 V8 drift** — NOT an edit to the immutable V8; a forward V10 migration that
+  recomputes address_verification == runtime deriveAddressVerification. Runs after
+  V8/V9 pre-traffic, so durable admin-APPROVEs (geoChanged-guarded) survive. Idempotent.
+  Validated by the full BE suite (Flyway applies it clean).
+- **L233 V7 audit-log** — genuinely NOT retroactively fixable: V7 already remapped the
+  rows and recorded nothing, so the old→new mapping is unrecoverable. Closed one-shot;
+  operators audit current categories directly. No code change possible.
+
+## Verification
+Full BE suite BUILD SUCCESSFUL (V10 applies clean). Full FE suite 3453/3453. tsc + lint
+clean. BE openapi-drift-check will pass (docs/openapi.json regenerated from live).
+
+## AUDIT FULLY CLOSED
+Every finding from audit-confirmed-2026-06-11.md (2 CRIT, 13 HIGH, 28 MED, 49 LOW) is now
+either FIXED or has an explicit, justified resolution (documented tradeoff / closed
+one-shot). Nothing code-actionable remains.
