@@ -433,3 +433,48 @@ Remaining = only the low-value/cosmetic LOW tail (timing oracle, PII-retention,
 midnight-spanning schedule, review-dialog pagination, INN dead-link, shipped/
 immutable V7/V8 migration audit notes, auth-resilience bootstrap edges) — each a
 scoped follow-up, none blocking.
+
+---
+
+# PROGRESS SNAPSHOT 8 — 2026-06-11 ~19:10 (self-review fold + clean LOW tail + plan re-verified)
+
+## Shipped this pass
+qleex-web:
+- c615b524 (Qleex, earlier) fix(masters): code-review fixes — updateBufferMinutes
+  @Transactional + @CacheEvict (real HIGH the self-review caught), createProfile/
+  updateProfile slug-cache evict, buildProfileDto APPROVED-only review count.
+- 7aacd49 (qleex-web) fix(web): harden save/whoami guards, avatar URL leak, SnapDialog remount
+  - L461 profile/addresses: reject a coordinate-less save (toast + return) instead
+    of defaulting to (0,0) — was poisoning the catalog DISTANCE origin.
+  - L449 useAuthFlow (name + telegram) + MasterAuthPage: guard whoami/updateMe
+    non-null casts — an empty 2xx envelope no longer commits an authenticated-but-
+    userless shell (throw into catch / logout, mirrors AdminAuthPage.checkRole).
+  - AvatarUpload: revoke blob: preview URL on unmount (object-URL leak).
+  - MasterForm: digitsOnly paste falls back to direct assignment when the native
+    value-setter descriptor is unavailable.
+  - master-addresses SnapDialog: key-based remount seeded from props (no render-
+    phase setState).
+  - NearbySection: guard origin against non-finite / (0,0) coords.
+  - L269 location/types: corrected the GeoSource/derived-state mirror comment —
+    DegradedMode is FE-only, no backend counterpart.
+
+## Plan re-verified against LIVE code (not just snapshots)
+Confirmed present in the actual source on both repos:
+- #1 deny-reject + all 5 admin rewrites (bookings/portfolio/staff/access-review/master-addresses)
+- #2 CSP storage.yandexcloud.net + qleex-prod/staging-media remotePatterns + BE ValidPublicUrl bucket-config
+- #3/#6 admin/master-addresses page + queue ORDER BY (updatedAt DESC, id ASC)
+- #4 BE validateDisplayNameContainsRegistrationName + FE buildProfileSchema
+- #5 digitsOnly on profile (4) + services (4) inputs
+- #7 ImageCropDialog + react-easy-crop dep
+- §8 HIGH: booking-email CTA→bookingId · slot minAdvance · finalizer lock+guard ·
+  passkey step-up · admin «Открыть»→/admin/users/ · V9 migration · tax-gate createBooking
+
+## FINAL VERIFICATION
+- Full BE suite: BUILD SUCCESSFUL (./gradlew test).
+- Full FE suite: 3442/3442 passed (384 files). lint --max-warnings=0 clean. tsc clean.
+- Both repos pushed to master, working trees clean (only skip-bucket files left).
+
+## REMAINING — cosmetic/low-risk LOW tail only (nothing blocking)
+Login timing-oracle, address PII-retention, midnight-spanning slot check, review-
+dialog pagination, INN dead-link, audit notes on already-deployed/immutable V7/V8
+migrations, auth-bootstrap edge cases. Each is its own small scoped follow-up.
