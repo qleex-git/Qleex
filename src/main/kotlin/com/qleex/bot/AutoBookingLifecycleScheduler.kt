@@ -89,12 +89,16 @@ class AutoBookingLifecycleScheduler(
 
         log.debug("Auto-marking {} bookings as NO_SHOW", bookings.size)
         bookings.forEach { booking ->
-            try {
+            val applied = try {
                 finalizer.markBookingNoShow(booking, now)
             } catch (e: Exception) {
                 log.warn("Failed to mark booking {} as NO_SHOW: {}", booking.id, e.message)
                 return@forEach
             }
+            // Status changed concurrently (master completed / client cancelled) —
+            // skip the no-show payment capture + strike to avoid charging an
+            // attended booking.
+            if (!applied) return@forEach
 
             // Resolve payment action (capture deposit for hold, retain for immediate).
             // Runs outside any outer TX — paymentService uses REQUIRES_NEW internally.
@@ -179,12 +183,16 @@ class AutoBookingLifecycleScheduler(
                 log.warn("Capture retry failed for booking {}, will complete anyway: {}", booking.id, e.message)
             }
 
-            try {
+            val applied = try {
                 finalizer.markBookingCompleted(booking, now)
             } catch (e: Exception) {
                 log.warn("Failed to mark booking {} as COMPLETED: {}", booking.id, e.message)
                 return@forEach
             }
+            // No longer CLIENT_ARRIVED (e.g. cancelled concurrently) — skip the
+            // completion event/audit so we don't announce a completion that the
+            // guard refused to apply.
+            if (!applied) return@forEach
             outboxService.publish(DomainEvent.AutoCompleted(booking.id!!, booking.toNotificationData()))
             auditService.log("AUTO_COMPLETED", null, "BOOKING", booking.id.toString())
             meterRegistry.counter("bookings.auto_completed", "from", "CLIENT_ARRIVED").increment()
@@ -209,12 +217,15 @@ class AutoBookingLifecycleScheduler(
 
         log.debug("Transitioning {} CONFIRMED bookings to CLIENT_ARRIVED", bookings.size)
         bookings.forEach { booking ->
-            try {
+            val applied = try {
                 finalizer.transitionToArrived(booking, now)
             } catch (e: Exception) {
                 log.warn("Failed to transition booking {} to CLIENT_ARRIVED: {}", booking.id, e.message)
                 return@forEach
             }
+            // No longer CONFIRMED (cancelled/completed concurrently) — skip the
+            // arrival payment capture so we don't charge a booking that moved on.
+            if (!applied) return@forEach
 
             try {
                 val action = paymentService.resolveArrivalAction(booking)

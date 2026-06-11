@@ -31,39 +31,61 @@ class BookingLifecycleFinalizer(
     private val bookingRepository: BookingRepository,
 ) {
 
+    // Each mutation RE-READS the booking under a pessimistic lock
+    // (findByIdForUpdate) instead of merging the scheduler's detached, possibly
+    // stale entity. The scheduler reads rows outside any transaction, so between
+    // its read and this write a master/client can have completed / cancelled /
+    // marked-arrived the booking via the lock-serialised manual path. Blindly
+    // save()-ing the stale entity would clobber that terminal state (e.g.
+    // overwrite an attended COMPLETED booking with NO_SHOW → wrong no-show
+    // capture + client strike). The status guard makes a concurrent change a
+    // no-op; the boolean return lets the scheduler skip its follow-up
+    // payment/outbox/audit side-effects when the transition didn't apply.
+
     @Transactional
-    fun markBookingNoShow(booking: Booking, now: Instant) {
-        booking.status = BookingStatus.NO_SHOW
-        booking.updatedAt = now
-        booking.noShowAt = now
-        bookingRepository.save(booking)
+    fun markBookingNoShow(booking: Booking, now: Instant): Boolean {
+        val fresh = bookingRepository.findByIdForUpdate(booking.id!!).orElse(null) ?: return false
+        if (fresh.status != BookingStatus.CONFIRMED) return false
+        fresh.status = BookingStatus.NO_SHOW
+        fresh.updatedAt = now
+        fresh.noShowAt = now
+        bookingRepository.save(fresh)
+        return true
     }
 
     @Transactional
     fun markArrivalReminderSent(booking: Booking, now: Instant) {
-        booking.arrivedReminderSentAt = now
-        bookingRepository.save(booking)
+        val fresh = bookingRepository.findByIdForUpdate(booking.id!!).orElse(null) ?: return
+        fresh.arrivedReminderSentAt = now
+        bookingRepository.save(fresh)
     }
 
     @Transactional
     fun markCompleteReminderSent(booking: Booking, now: Instant) {
-        booking.completeReminderSentAt = now
-        bookingRepository.save(booking)
+        val fresh = bookingRepository.findByIdForUpdate(booking.id!!).orElse(null) ?: return
+        fresh.completeReminderSentAt = now
+        bookingRepository.save(fresh)
     }
 
     @Transactional
-    fun markBookingCompleted(booking: Booking, now: Instant) {
-        booking.status = BookingStatus.COMPLETED
-        booking.completedAt = now
-        booking.autoCompletedAt = now
-        booking.updatedAt = now
-        bookingRepository.save(booking)
+    fun markBookingCompleted(booking: Booking, now: Instant): Boolean {
+        val fresh = bookingRepository.findByIdForUpdate(booking.id!!).orElse(null) ?: return false
+        if (fresh.status != BookingStatus.CLIENT_ARRIVED) return false
+        fresh.status = BookingStatus.COMPLETED
+        fresh.completedAt = now
+        fresh.autoCompletedAt = now
+        fresh.updatedAt = now
+        bookingRepository.save(fresh)
+        return true
     }
 
     @Transactional
-    fun transitionToArrived(booking: Booking, now: Instant) {
-        booking.status = BookingStatus.CLIENT_ARRIVED
-        booking.updatedAt = now
-        bookingRepository.save(booking)
+    fun transitionToArrived(booking: Booking, now: Instant): Boolean {
+        val fresh = bookingRepository.findByIdForUpdate(booking.id!!).orElse(null) ?: return false
+        if (fresh.status != BookingStatus.CONFIRMED) return false
+        fresh.status = BookingStatus.CLIENT_ARRIVED
+        fresh.updatedAt = now
+        bookingRepository.save(fresh)
+        return true
     }
 }

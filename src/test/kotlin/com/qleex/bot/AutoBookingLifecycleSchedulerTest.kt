@@ -113,12 +113,32 @@ class AutoBookingLifecycleSchedulerTest {
         val booking = testBooking()
         whenever(bookingRepository.findByStatusAndEndsAtBefore(eq(BookingStatus.CONFIRMED), any(), any()))
             .thenReturn(listOf(booking))
+        whenever(bookingRepository.findByIdForUpdate(booking.id!!)).thenReturn(java.util.Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         scheduler.markAutoNoShows()
 
         assertEquals(BookingStatus.NO_SHOW, booking.status)
         verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.AutoNoShow })
+    }
+
+    @Test
+    fun `markAutoNoShows skips a booking that was concurrently completed (no clobber, no capture)`() {
+        // Scheduler read it as CONFIRMED, but by the locked re-read the master had
+        // already marked it COMPLETED. Must NOT overwrite to NO_SHOW nor capture.
+        val staleConfirmed = testBooking(status = BookingStatus.CONFIRMED)
+        val freshCompleted = testBooking(id = staleConfirmed.id!!, status = BookingStatus.COMPLETED)
+        whenever(bookingRepository.findByStatusAndEndsAtBefore(eq(BookingStatus.CONFIRMED), any(), any()))
+            .thenReturn(listOf(staleConfirmed))
+        whenever(bookingRepository.findByIdForUpdate(staleConfirmed.id!!))
+            .thenReturn(java.util.Optional.of(freshCompleted))
+
+        scheduler.markAutoNoShows()
+
+        assertEquals(BookingStatus.COMPLETED, freshCompleted.status) // unchanged
+        verify(bookingRepository, never()).save(any<Booking>())
+        verify(paymentService, never()).resolveNoShowAction(any())
+        verify(outboxService, never()).publish(any())
     }
 
     @Test
@@ -137,6 +157,8 @@ class AutoBookingLifecycleSchedulerTest {
         val b2 = testBooking(UUID.fromString("00000000-0000-0000-0000-000000000042"))
         whenever(bookingRepository.findByStatusAndEndsAtBefore(eq(BookingStatus.CONFIRMED), any(), any()))
             .thenReturn(listOf(b1, b2))
+        whenever(bookingRepository.findByIdForUpdate(b1.id!!)).thenReturn(java.util.Optional.of(b1))
+        whenever(bookingRepository.findByIdForUpdate(b2.id!!)).thenReturn(java.util.Optional.of(b2))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         scheduler.markAutoNoShows()
@@ -154,6 +176,7 @@ class AutoBookingLifecycleSchedulerTest {
         val booking = testBooking()
         whenever(bookingRepository.findConfirmedNeedingArrivalReminder(any(), any()))
             .thenReturn(listOf(booking))
+        whenever(bookingRepository.findByIdForUpdate(booking.id!!)).thenReturn(java.util.Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         scheduler.sendArrivalReminders()
@@ -181,6 +204,7 @@ class AutoBookingLifecycleSchedulerTest {
         val booking = testBooking(status = BookingStatus.CLIENT_ARRIVED)
         whenever(bookingRepository.findArrivedNeedingCompleteReminder(any(), any()))
             .thenReturn(listOf(booking))
+        whenever(bookingRepository.findByIdForUpdate(booking.id!!)).thenReturn(java.util.Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         scheduler.sendCompleteReminders()
@@ -198,6 +222,7 @@ class AutoBookingLifecycleSchedulerTest {
         val booking = testBooking(status = BookingStatus.CLIENT_ARRIVED)
         whenever(bookingRepository.findArrivedForAutoComplete(any(), any()))
             .thenReturn(listOf(booking))
+        whenever(bookingRepository.findByIdForUpdate(booking.id!!)).thenReturn(java.util.Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
 
         scheduler.autoCompleteFromArrived()
@@ -226,6 +251,7 @@ class AutoBookingLifecycleSchedulerTest {
         val booking = testBooking(status = BookingStatus.CONFIRMED)
         whenever(bookingRepository.findConfirmedForAutoComplete(any(), any()))
             .thenReturn(listOf(booking))
+        whenever(bookingRepository.findByIdForUpdate(booking.id!!)).thenReturn(java.util.Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolveArrivalAction(any())).thenReturn(PaymentAction.NoAction)
 
@@ -245,6 +271,7 @@ class AutoBookingLifecycleSchedulerTest {
         val booking = testBooking(status = BookingStatus.CONFIRMED)
         whenever(bookingRepository.findConfirmedForAutoComplete(any(), any()))
             .thenReturn(listOf(booking))
+        whenever(bookingRepository.findByIdForUpdate(booking.id!!)).thenReturn(java.util.Optional.of(booking))
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(paymentService.resolveArrivalAction(any())).thenThrow(RuntimeException("capture timeout"))
 
