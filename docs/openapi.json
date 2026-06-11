@@ -138,6 +138,58 @@
         ],
         "type": "object"
       },
+      "AdminMasterAddressDto": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "addressVerification": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "geoSource": {
+            "type": "string"
+          },
+          "landmark": {
+            "type": "string"
+          },
+          "latitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "longitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "masterDisplayName": {
+            "type": "string"
+          },
+          "masterId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "precisionLevel": {
+            "type": "string"
+          },
+          "shortAddress": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "addressVerification",
+          "masterDisplayName",
+          "masterId",
+          "precisionLevel",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
       "AdminPortfolioPhotoDto": {
         "properties": {
           "createdAt": {
@@ -1967,6 +2019,38 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/IntakeResponseDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseListAdminMasterAddressDto": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/AdminMasterAddressDto"
+            },
+            "type": "array"
           },
           "details": {
             "additionalProperties": {
@@ -11188,6 +11272,9 @@
           "address": {
             "type": "string"
           },
+          "addressVerification": {
+            "type": "string"
+          },
           "avatarUrl": {
             "type": "string"
           },
@@ -11364,6 +11451,7 @@
         },
         "required": [
           "active",
+          "addressVerification",
           "badges",
           "bufferMinutes",
           "cancellationWindowHours",
@@ -18179,6 +18267,46 @@
         ],
         "type": "object"
       },
+      "VerifyAddressDto": {
+        "properties": {
+          "action": {
+            "enum": [
+              "APPROVE",
+              "REJECT",
+              "SNAP"
+            ],
+            "type": "string"
+          },
+          "address": {
+            "maxLength": 500,
+            "minLength": 0,
+            "type": "string"
+          },
+          "latitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "longitude": {
+            "format": "double",
+            "type": "number"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "type": "string"
+          },
+          "shortAddress": {
+            "maxLength": 200,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "reason"
+        ],
+        "type": "object"
+      },
       "ViewerContextDto": {
         "properties": {
           "canBookAgain": {
@@ -20379,6 +20507,102 @@
         },
         "tags": [
           "admin-location-quality-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/masters/addresses": {
+      "get": {
+        "operationId": "listMasterAddresses",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "NEEDS_VERIFICATION",
+              "enum": [
+                "VERIFIED",
+                "NEEDS_VERIFICATION"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListAdminMasterAddressDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/masters/{masterId}/address/verify": {
+      "patch": {
+        "operationId": "verifyMasterAddress",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "masterId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyAddressDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUnit"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "admin-controller"
         ]
       }
     },
@@ -24325,6 +24549,36 @@
         },
         "tags": [
           "intake-form-controller"
+        ]
+      }
+    },
+    "/api/v1/app/masters/me/buffer": {
+      "put": {
+        "operationId": "updateBuffer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetBufferDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMasterProfileDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "master-controller"
         ]
       }
     },
