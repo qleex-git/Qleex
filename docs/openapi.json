@@ -100,6 +100,43 @@
         ],
         "type": "object"
       },
+      "AdminBookingChatMessageDto": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "messageType": {
+            "type": "string"
+          },
+          "senderId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "senderName": {
+            "type": "string"
+          },
+          "senderRole": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "id",
+          "message",
+          "messageType",
+          "senderId",
+          "senderRole"
+        ],
+        "type": "object"
+      },
       "AdminBookingDetailDto": {
         "properties": {
           "booking": {
@@ -2019,6 +2056,38 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/IntakeResponseDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
+      "ApiResponseListAdminBookingChatMessageDto": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/AdminBookingChatMessageDto"
+            },
+            "type": "array"
           },
           "details": {
             "additionalProperties": {
@@ -19836,6 +19905,37 @@
         },
         "tags": [
           "admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/bookings/{bookingId}/chat": {
+      "get": {
+        "operationId": "getBookingChat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bookingId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListAdminBookingChatMessageDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "admin-chat-controller"
         ]
       }
     },

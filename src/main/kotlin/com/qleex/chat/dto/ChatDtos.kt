@@ -23,6 +23,17 @@ data class ChatMessageDto(
     val createdAt: Instant,
 )
 
+/** Read-only projection of a booking chat message for admin moderation / dispute review. */
+data class AdminBookingChatMessageDto(
+    val id: UUID,
+    val senderId: UUID,
+    val senderName: String?,
+    val senderRole: String,
+    val message: String,
+    val messageType: String,
+    val createdAt: Instant,
+)
+
 data class ChatThreadInfoDto(
     val threadId: UUID,
     val bookingId: UUID,

@@ -1,6 +1,7 @@
 package com.qleex.chat
 
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.chat.dto.AdminBookingChatMessageDto
 import com.qleex.chat.dto.ChatMessageDto
 import com.qleex.chat.dto.ChatMessagesResponseDto
 import com.qleex.chat.dto.ChatThreadInfoDto
@@ -184,6 +185,34 @@ class ChatService(
                 unreadCount = unreadCount,
             ),
         )
+    }
+
+    /**
+     * Read-only admin view of a booking's chat — bypasses the participant check (caller must hold
+     * PERM_VIEW_BOOKINGS_ADMIN and the access is audited). For dispute review / moderation only.
+     */
+    @Transactional(readOnly = true)
+    fun getMessagesForAdmin(bookingId: UUID, limit: Int = 200): List<AdminBookingChatMessageDto> {
+        val booking = bookingRepository.findById(bookingId)
+            .orElseThrow { NotFoundException("Запись не найдена") }
+        val thread = threadRepository.findByBookingId(bookingId) ?: return emptyList()
+        val pageable = PageRequest.of(0, limit.coerceIn(1, 500))
+        val clientId = booking.client.id
+        return messageRepository.findByThreadIdOrderByCreatedAtAscIdAsc(thread.id!!, pageable).map { m ->
+            AdminBookingChatMessageDto(
+                id = m.id!!,
+                senderId = m.sender.id!!,
+                senderName = m.sender.name,
+                senderRole = when {
+                    m.messageType == ChatMessageType.SYSTEM -> "SYSTEM"
+                    m.sender.id == clientId -> "CLIENT"
+                    else -> "MASTER"
+                },
+                message = m.message,
+                messageType = m.messageType.name,
+                createdAt = m.createdAt,
+            )
+        }
     }
 
     fun getThreadInfo(user: User, bookingId: UUID): ChatThreadInfoDto {

@@ -139,6 +139,39 @@ class ChatServiceTest {
         )
     }
 
+    // --- admin read ---
+
+    @Test
+    fun `getMessagesForAdmin returns empty when no thread`() {
+        val booking = testBooking()
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(threadRepository.findByBookingId(bookingId)).thenReturn(null)
+
+        assertTrue(chatService.getMessagesForAdmin(bookingId).isEmpty())
+    }
+
+    @Test
+    fun `getMessagesForAdmin maps sender role without participant check`() {
+        val booking = testBooking()
+        val thread = testThread(booking)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(threadRepository.findByBookingId(bookingId)).thenReturn(thread)
+        whenever(messageRepository.findByThreadIdOrderByCreatedAtAscIdAsc(any(), any()))
+            .thenReturn(
+                listOf(
+                    testMessage(thread, clientUser, "from client").also { setId(it, UUID.fromString("00000000-0000-0000-0000-0000000000a1")) },
+                    testMessage(thread, masterUser, "from master").also { setId(it, UUID.fromString("00000000-0000-0000-0000-0000000000a2")) },
+                ),
+            )
+
+        val result = chatService.getMessagesForAdmin(bookingId)
+
+        assertEquals(2, result.size)
+        assertEquals("CLIENT", result[0].senderRole)
+        assertEquals("from client", result[0].message)
+        assertEquals("MASTER", result[1].senderRole)
+    }
+
     // --- sendMessage tests ---
 
     @Test
