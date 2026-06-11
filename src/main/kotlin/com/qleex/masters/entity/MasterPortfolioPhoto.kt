@@ -41,6 +41,12 @@ class MasterPortfolioPhoto(
     @JoinColumn(name = "service_id")
     var service: MasterService? = null,
 
+    // Auto-approve on upload is DELIBERATE (no pre-publication human queue):
+    // content safety is enforced at attach time by S3ImageMagicBytesValidator
+    // (rejects polyglots/non-images) plus the async ImageProcessingHandler, which
+    // flips a photo to REJECTED on failure. PENDING exists for that re-review flow;
+    // the read paths hide only REJECTED. If pre-publication moderation is ever
+    // required, default this to PENDING and have public reads show APPROVED only.
     @Enumerated(EnumType.STRING)
     @Column(name = "moderation_status", nullable = false)
     var moderationStatus: ModerationStatus = ModerationStatus.APPROVED,
