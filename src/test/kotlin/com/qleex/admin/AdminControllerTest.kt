@@ -441,6 +441,21 @@ class AdminControllerTest {
             .andExpect(jsonPath("$.data.items[0].action").value("LOGIN"))
     }
 
+    @Test
+    fun `GET audit forwards entityType and entityId filters`() {
+        whenever(adminAuditQueryService.listAudit(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
+            .thenReturn(AuditPageDto(items = emptyList(), totalElements = 0, page = 0, size = 50))
+
+        val masterId = "00000000-0000-0000-0000-000000000010"
+        mockMvc.perform(get("/api/v1/admin/audit").param("entityType", "MASTER_PROFILE").param("entityId", masterId)
+            .with(mockUser(role = Role.ADMIN, userId = actorId)))
+            .andExpect(status().isOk)
+
+        verify(adminAuditQueryService).listAudit(
+            isNull(), isNull(), eq("MASTER_PROFILE"), eq(masterId), isNull(), isNull(), any(), any(), any(), any(),
+        )
+    }
+
     // --- Portfolio ---
 
     private fun samplePhoto(): MasterPortfolioPhoto {

@@ -129,8 +129,8 @@ class AuditQueries(private val em: EntityManager) {
         val rows = query.resultList
         if (rows.size >= EXPORT_MAX_ROWS) {
             log.warn(
-                "Audit CSV export hit row cap {} (filters: action={} actorId={} entityType={} from={} to={}); user should narrow the date range",
-                EXPORT_MAX_ROWS, action, actorId, entityType, from, to,
+                "Audit CSV export hit row cap {} (filters: action={} actorId={} entityType={} entityId={} from={} to={}); user should narrow the date range",
+                EXPORT_MAX_ROWS, action, actorId, entityType, entityId, from, to,
             )
         }
         return rows

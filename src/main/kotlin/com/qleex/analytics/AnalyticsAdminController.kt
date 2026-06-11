@@ -157,10 +157,11 @@ class AnalyticsAdminController(
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<PerMasterAnalyticsDto>> {
         val p = period(from, to)
-        // 152-ФЗ: record who profiled which master.
+        // 152-ФЗ: record who profiled which master. entityType="MASTER_PROFILE" matches the rest
+        // of the master audit domain (lifecycle, moderation) so the per-master feed is complete.
         adminAuditService.logSensitiveRead(
             action = "VIEW_MASTER_ANALYTICS", actor = actor, request = request,
-            entityType = "MASTER", entityId = masterId.toString(),
+            entityType = "MASTER_PROFILE", entityId = masterId.toString(),
         )
         return ResponseEntity.ok(ApiResponse.success(perMasterQueries.getPerMasterAnalytics(masterId, p)))
     }
