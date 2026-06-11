@@ -478,3 +478,55 @@ Confirmed present in the actual source on both repos:
 Login timing-oracle, address PII-retention, midnight-spanning slot check, review-
 dialog pagination, INN dead-link, audit notes on already-deployed/immutable V7/V8
 migrations, auth-bootstrap edge cases. Each is its own small scoped follow-up.
+
+---
+
+# PROGRESS SNAPSHOT 9 — 2026-06-11 ~21:45 (LOW-tail sweep — clean/no-decision ones done + reviewed)
+
+## Shipped (both pushed)
+Qleex e0cb4736 fix(masters,auth): close LOW audit tail
+- L317 getPortfolioForMaster gates on the public-visibility predicate (isActive +
+  user ACTIVE + tax-declaration) — deactivated/suspended/tax-hidden master's photos
+  no longer browsable by id. +3 tests.
+- L323 deletion finalizer wipes address/shortAddress/landmark/accessNotes/lat/lng/
+  geoSource (precision→NONE) — closes the GDPR/152-ФЗ retention gap.
+- L281 staff-login dummy BCrypt compare on unknown-email branch — removes the
+  user-enumeration timing oracle.
+- L257 master magic-link degrades to base template on variant render failure
+  (mirrors OtpEmailService) — a render gap can't 500 sign-in.
+
+qleex-web 33f2921 fix(web): close LOW audit tail
+- L425 SUPPORT_POLICY rejects (404) foreign-context paths like ADMIN (was silent
+  302→dashboard). +4 matrix rows + snapshot.
+- L413 Rule 9 allow-list uses boundary-safe matchesPrefix (not raw startsWith).
+- L269 corrected GeoSource superset/mirror comment.
+- L341 normalizeGeoSource maps ADMIN_OVERRIDE→GEOCODER (was lossy→MANUAL) in
+  profile + onboarding.
+- L395 __resetRefreshDedup resets circuit-breaker globals (test isolation).
+
+## Code review (java-reviewer + typescript-reviewer over the diffs)
+0 CRITICAL / 0 HIGH. FE fully approved. BE: 1 MEDIUM (missing visibility-gate
+tests → FIXED, +3 tests) + LOW FQN-imports (FIXED). The "requireNotNull no-op"
+LOW was incorrect — Kotlin's `by lazy` inferred the platform return as nullable
+and compilation FAILS without it → kept.
+
+## Verification
+Full BE suite BUILD SUCCESSFUL. Full FE suite 3446/3446 (384 files). tsc clean,
+lint --max-warnings=0 clean.
+
+## STILL REMAINING — genuine product/design decisions OR low-value/risky (intentionally not auto-changed)
+- Immutable/shipped migrations: L227 V8 backfill predicate drift, L233 V7 remap
+  audit-log (both already applied; baseline immutable → doc-only).
+- Product/design: L263 portfolio auto-approve default (moderation policy), L353 INN
+  dead-link (needs INN-verification UI that doesn't exist), L455 reviews-dialog
+  pagination, L131 already done, L419 CLIENT_POLICY allowlist flip (risky; real
+  client routes /reviews,/notifications,/help would need careful allowlisting),
+  L431 staff fallback-redirect masks 404 (observability tradeoff), L443 openapi
+  regen (needs running BE — ops).
+- Narrow/low-value: L245 review-request at-least-once (design tradeoff), L287
+  status-recheck centralize (no bug, refactor), L293 session-revoke AT lifetime
+  (per-user vs per-session blocklist tradeoff), L305 abandoned-booking overlap
+  probe, L311 midnight-spanning schedule check, L347 reorder-during-delete,
+  L371/L377/L389 onboarding draft (sortOrder/coords/TTL), L383 deviceId
+  first-subdomain (documented), L401 request-gate bootstrap race, L407 dark-consent
+  tokens (cosmetic), L329/L335 email analytics tag hygiene.
