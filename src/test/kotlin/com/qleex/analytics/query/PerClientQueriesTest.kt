@@ -2,6 +2,7 @@ package com.qleex.analytics.query
 
 import com.qleex.analytics.AnalyticsPeriod
 import com.qleex.common.exception.NotFoundException
+import com.qleex.notifications.contact.PiiMasker
 import jakarta.persistence.EntityManager
 import jakarta.persistence.Query
 import org.junit.jupiter.api.Assertions.*
@@ -48,18 +49,19 @@ class PerClientQueriesTest {
     @Test
     fun `assembles zero-stats dto with masked contacts`() {
         val memberSince = Instant.parse("2025-01-01T00:00:00Z")
-        val profile = rows(listOf(arrayOf<Any?>("Анна", "+79991234567", "anna@example.com", "CLIENT", "ACTIVE", memberSince, null)))
+        // profile columns: name, role, status, created_at, last_login_at, phone, email
+        val profile = rows(listOf(arrayOf<Any?>("Анна", "CLIENT", "ACTIVE", memberSince, null, "+79991234567", "anna@example.com")))
         val zero = scalar(0L)
         val lastBooking = rows(listOf(arrayOf<Any?>(null)))
         val emptyList0 = rows(emptyList())
 
-        // Ordered: profile, 4 lifetime scalars, lastBookingAt (rows), 7 period scalars,
+        // Ordered: profile, 4 lifetime scalars, lastBookingAt (rows), 8 period scalars,
         // timeline (rows), topMasters (rows).
         whenever(em.createNativeQuery(any<String>())).thenReturn(
             profile,       // profile
             zero, zero, zero, zero, // lifetimeBookings, lifetimeCompleted, lifetimeSpent, uniqueMasters
             lastBooking,   // lastBookingAt
-            zero, zero, zero, zero, zero, zero, zero, // total, prevTotal, completed, cancelledClient, cancelledMaster, noShow, spentInPeriod
+            zero, zero, zero, zero, zero, zero, zero, zero, // total, prev, completed, cxClient, cxMaster, cxSystem, noShow, spent
             emptyList0,    // timeline
             emptyList0,    // topMasters
         )
@@ -76,8 +78,26 @@ class PerClientQueriesTest {
         assertEquals(0L, dto.spentInPeriodKopecks)
         assertTrue(dto.topMasters.isEmpty())
         assertTrue(dto.bookingTimeline.isNotEmpty(), "zero-filled timeline covers the period")
-        // Contacts masked, not raw.
-        assertNotEquals("+79991234567", dto.phoneMasked)
-        assertNotEquals("anna@example.com", dto.emailMasked)
+        // Contacts masked to the canonical PiiMasker form (not raw, not null).
+        assertEquals(PiiMasker.maskPhone("+79991234567"), dto.phoneMasked)
+        assertEquals(PiiMasker.maskEmail("anna@example.com"), dto.emailMasked)
+    }
+
+    @Test
+    fun `coerces java sql Timestamp created_at to Instant`() {
+        val ts = java.sql.Timestamp.from(Instant.parse("2024-03-04T05:06:07Z"))
+        val profile = rows(listOf(arrayOf<Any?>(null, "CLIENT", "ACTIVE", ts, null, null, null)))
+        val zero = scalar(0L)
+        val lastBooking = rows(listOf(arrayOf<Any?>(null)))
+        val emptyList0 = rows(emptyList())
+        whenever(em.createNativeQuery(any<String>())).thenReturn(
+            profile, zero, zero, zero, zero, lastBooking,
+            zero, zero, zero, zero, zero, zero, zero, zero, emptyList0, emptyList0,
+        )
+
+        val dto = queries.getPerClientAnalytics(userId, period)
+
+        assertEquals(Instant.parse("2024-03-04T05:06:07Z"), dto.memberSince)
+        assertNull(dto.phoneMasked)
     }
 }

@@ -13,7 +13,6 @@ import com.qleex.notifications.contact.PiiMasker
 import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
-import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
@@ -27,21 +26,26 @@ class PerClientQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
 
     @Transactional(readOnly = true)
     fun getPerClientAnalytics(userId: UUID, period: AnalyticsPeriod): PerClientAnalyticsDto {
+        // phone/email live in user_auth_identities (provider_user_id), NOT on users.
         val profile = em.nativeQueryNullableRows(
             """
-            SELECT u.name, u.phone, u.email, u.role, u.status, u.created_at, u.last_login_at
+            SELECT u.name, u.role, u.status, u.created_at, u.last_login_at,
+                   (SELECT provider_user_id FROM user_auth_identities
+                    WHERE user_id = u.id AND provider = 'PHONE' ORDER BY account_context LIMIT 1) AS phone,
+                   (SELECT provider_user_id FROM user_auth_identities
+                    WHERE user_id = u.id AND provider = 'EMAIL' ORDER BY account_context LIMIT 1) AS email
             FROM users u WHERE u.id = ?1
             """.trimIndent(),
             userId,
         ).firstOrNull() ?: throw NotFoundException("User $userId not found")
 
         val name = profile[0] as? String
-        val phone = (profile[1] as? String)?.let { PiiMasker.maskPhone(it) }
-        val email = (profile[2] as? String)?.let { PiiMasker.maskEmail(it) }
-        val role = profile[3] as String
-        val status = profile[4] as String
-        val memberSince = profile[5] as Instant
-        val lastLoginAt = profile[6] as? Instant
+        val role = profile[1] as String
+        val status = profile[2] as String
+        val memberSince = requireNotNull(toInstantOrNull(profile[3])) { "users.created_at is NOT NULL" }
+        val lastLoginAt = toInstantOrNull(profile[4])
+        val phone = (profile[5] as? String)?.let { PiiMasker.maskPhone(it) }
+        val email = (profile[6] as? String)?.let { PiiMasker.maskEmail(it) }
 
         // --- Lifetime (unbounded) ---
         val lifetimeBookings = queryLong("SELECT COUNT(*) FROM bookings WHERE client_id = ?1", userId)
@@ -54,17 +58,22 @@ class PerClientQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
             userId,
         )
         val uniqueMasters = queryLong("SELECT COUNT(DISTINCT master_id) FROM bookings WHERE client_id = ?1", userId)
-        val lastBookingAt = em.nativeQueryNullableRows(
-            "SELECT MAX(created_at) FROM bookings WHERE client_id = ?1", userId,
-        ).firstOrNull()?.get(0) as? Instant
+        val lastBookingAt = toInstantOrNull(
+            em.nativeQueryNullableRows(
+                "SELECT MAX(created_at) FROM bookings WHERE client_id = ?1", userId,
+            ).firstOrNull()?.get(0),
+        )
 
         // --- Period-scoped (counts/timeline by created_at) ---
         val total = clientCount(userId, period, "")
         val prevTotal = clientCountComparison(userId, period)
-        val completed = clientCount(userId, period, "AND status = 'COMPLETED'")
-        val cancelledByClient = clientCount(userId, period, "AND status = 'CANCELLED' AND cancelled_by = 'CLIENT'")
-        val cancelledByMaster = clientCount(userId, period, "AND status = 'CANCELLED' AND cancelled_by = 'MASTER'")
-        val noShow = clientCount(userId, period, "AND status = 'NO_SHOW'")
+        val completed = clientCount(userId, period, "status = 'COMPLETED'")
+        val cancelledByClient = clientCount(userId, period, "status = 'CANCELLED' AND cancelled_by = 'CLIENT'")
+        val cancelledByMaster = clientCount(userId, period, "status = 'CANCELLED' AND cancelled_by = 'MASTER'")
+        // cancelled_by also allows 'SYSTEM' (auto-cancellations) — counted separately so the
+        // three cancellation buckets reconcile to total cancelled.
+        val cancelledBySystem = clientCount(userId, period, "status = 'CANCELLED' AND cancelled_by = 'SYSTEM'")
+        val noShow = clientCount(userId, period, "status = 'NO_SHOW'")
 
         // Spend realized in the period (booking-derived, by completed_at).
         val spentInPeriodKopecks = queryLong(
@@ -124,6 +133,7 @@ class PerClientQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
             completedBookings = completed,
             cancelledByClient = cancelledByClient,
             cancelledByMaster = cancelledByMaster,
+            cancelledBySystem = cancelledBySystem,
             noShowBookings = noShow,
             spentInPeriodKopecks = spentInPeriodKopecks,
             deltaBookings = deltaPercent(total, prevTotal),
@@ -132,10 +142,14 @@ class PerClientQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
         )
     }
 
-    private fun clientCount(userId: UUID, period: AnalyticsPeriod, extra: String): Long = queryLong(
-        "SELECT COUNT(*) FROM bookings WHERE client_id = ?1 AND created_at >= ?2 AND created_at < ?3 $extra",
-        userId, period.fromInstant, period.toInstant,
-    )
+    private fun clientCount(userId: UUID, period: AnalyticsPeriod, extra: String): Long {
+        requireSafeExtraWhere(extra)
+        val tail = if (extra.isBlank()) "" else " AND $extra"
+        return queryLong(
+            "SELECT COUNT(*) FROM bookings WHERE client_id = ?1 AND created_at >= ?2 AND created_at < ?3$tail",
+            userId, period.fromInstant, period.toInstant,
+        )
+    }
 
     private fun clientCountComparison(userId: UUID, period: AnalyticsPeriod): Long = queryLong(
         "SELECT COUNT(*) FROM bookings WHERE client_id = ?1 AND created_at >= ?2 AND created_at < ?3",

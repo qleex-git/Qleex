@@ -4,7 +4,9 @@ import com.qleex.analytics.AnalyticsPeriod
 import com.qleex.analytics.MetricDefinitions
 import com.qleex.analytics.nativeQueryRows
 import jakarta.persistence.EntityManager
+import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 
 /**
  * Shared query primitives for all analytics domain query classes.
@@ -22,7 +24,7 @@ open class AnalyticsQuerySupport(
         )
         private val ALLOWED_COLUMNS = setOf(
             "created_at", "updated_at", "completed_at", "starts_at", "ends_at",
-            "captured_at", "amount_kopecks", "captured_amount_kopecks", "status",
+            "captured_at", "amount_kopecks", "captured_amount_kopecks", "status", "cancelled_by",
             "service_price_snapshot_kopecks", "discount_amount_kopecks", "gift_card_amount_kopecks",
         )
         private val ALLOWED_ORDER_COLUMNS = setOf(
@@ -198,4 +200,18 @@ open class AnalyticsQuerySupport(
     /** Safe average: null if count = 0. */
     protected fun safeAvg(sum: Long, count: Long): Double? =
         if (count == 0L) null else sum.toDouble() / count
+
+    /**
+     * Coerce a native-query timestamptz scalar to [Instant]. Hibernate/JDBC returns
+     * `java.sql.Timestamp` or `java.time.OffsetDateTime` (driver-dependent), never a bare
+     * `Instant` — a direct `as Instant` cast throws. Mirrors the coercion in
+     * RegistrationPendingTokenCleanupService.
+     */
+    protected fun toInstantOrNull(value: Any?): Instant? = when (value) {
+        null -> null
+        is Instant -> value
+        is java.sql.Timestamp -> value.toInstant()
+        is OffsetDateTime -> value.toInstant()
+        else -> throw IllegalStateException("Unexpected timestamp type: ${value::class.java}")
+    }
 }

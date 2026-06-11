@@ -25,6 +25,7 @@ data class PerClientAnalyticsDto(
     val completedBookings: Long,
     val cancelledByClient: Long,
     val cancelledByMaster: Long,
+    val cancelledBySystem: Long,
     val noShowBookings: Long,
     val spentInPeriodKopecks: Long,
     val deltaBookings: Double?,

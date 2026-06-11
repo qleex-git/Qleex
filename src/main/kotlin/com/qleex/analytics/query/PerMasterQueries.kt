@@ -26,9 +26,14 @@ class PerMasterQueries(
 
     @Transactional(readOnly = true)
     fun getPerMasterAnalytics(masterId: UUID, period: AnalyticsPeriod): PerMasterAnalyticsDto {
+        // phone/email live in user_auth_identities (provider_user_id), NOT on users.
         val profile = em.nativeQueryNullableRows(
             """
-            SELECT mp.display_name, mp.city, mp.is_active, u.phone, u.email, mp.created_at
+            SELECT mp.display_name, mp.city, mp.is_active,
+                   (SELECT provider_user_id FROM user_auth_identities
+                    WHERE user_id = u.id AND provider = 'PHONE' ORDER BY account_context LIMIT 1) AS phone,
+                   (SELECT provider_user_id FROM user_auth_identities
+                    WHERE user_id = u.id AND provider = 'EMAIL' ORDER BY account_context LIMIT 1) AS email
             FROM master_profiles mp JOIN users u ON mp.user_id = u.id
             WHERE mp.id = ?1
             """.trimIndent(),

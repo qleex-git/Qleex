@@ -12817,6 +12817,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "cancelledBySystem": {
+            "format": "int64",
+            "type": "integer"
+          },
           "completedBookings": {
             "format": "int64",
             "type": "integer"
@@ -12898,6 +12902,7 @@
           "bookingTimeline",
           "cancelledByClient",
           "cancelledByMaster",
+          "cancelledBySystem",
           "completedBookings",
           "lifetimeBookings",
           "lifetimeCompleted",
