@@ -52,6 +52,11 @@ class MasterScheduleCommandService(
     private val masterProfileService: MasterProfileService,
     private val clock: Clock,
 ) {
+    private val log = org.slf4j.LoggerFactory.getLogger(javaClass)
+
+    private companion object {
+        const val AUTO_CANCEL_PAGE_SIZE = 1000
+    }
 
     @Transactional
     @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
@@ -112,8 +117,14 @@ class MasterScheduleCommandService(
         // 1000 generous headroom.
         val activeBookings = bookingRepository.findFutureInRange(
             profile.id!!, listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED), now, rangeEnd,
-            org.springframework.data.domain.PageRequest.of(0, 1000),
+            org.springframework.data.domain.PageRequest.of(0, AUTO_CANCEL_PAGE_SIZE),
         )
+        if (activeBookings.size >= AUTO_CANCEL_PAGE_SIZE) {
+            log.warn(
+                "Schedule-change auto-cancel hit the {}-booking cap for master {} — bookings beyond the cap stay active; manual follow-up needed",
+                AUTO_CANCEL_PAGE_SIZE, profile.id,
+            )
+        }
         if (activeBookings.isEmpty()) return
 
         val newScheduleByDow = dto.slots.groupBy { it.dayOfWeek }
@@ -238,8 +249,14 @@ class MasterScheduleCommandService(
         // M14 — cap at 1000 (see schedule-edit path above for sizing).
         val affected = bookingRepository.findFutureInRange(
             profile.id!!, listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED), rangeStart, rangeEnd,
-            org.springframework.data.domain.PageRequest.of(0, 1000),
+            org.springframework.data.domain.PageRequest.of(0, AUTO_CANCEL_PAGE_SIZE),
         )
+        if (affected.size >= AUTO_CANCEL_PAGE_SIZE) {
+            log.warn(
+                "Vacation auto-cancel hit the {}-booking cap for master {} — bookings beyond the cap stay active during vacation; manual follow-up needed",
+                AUTO_CANCEL_PAGE_SIZE, profile.id,
+            )
+        }
         val cancelledIds = systemCancellationService.cancelBookings(affected, SystemCancelReasons.VACATION)
 
         return SetVacationResultDto(

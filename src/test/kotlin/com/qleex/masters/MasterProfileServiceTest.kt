@@ -328,7 +328,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         val result = catalogService.getMasterProfile(masterId)
 
@@ -354,7 +354,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         val result = service.getMyProfile(user)
 
@@ -385,7 +385,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
         whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(false)
         whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
         whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
@@ -409,7 +409,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
         whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(false)
         whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
         whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
@@ -491,7 +491,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
         whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(false)
         whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
         whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
@@ -577,7 +577,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         val result = service.updateProfile(user, dto)
 
@@ -607,7 +607,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         val result = service.updateProfile(user, dto)
 
@@ -636,7 +636,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         val result = service.updateProfile(user, dto)
 
@@ -660,7 +660,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         val result = service.updateProfile(user, dto)
 
@@ -688,7 +688,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         service.updateProfile(user, dto)
 
@@ -724,7 +724,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         service.updateBufferMinutes(user, 30)
 
@@ -814,7 +814,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
         val dto = UpsertMasterProfileDto(displayName = "Салон Красоты", city = "Москва", bio = "новое био")
 
         val result = service.updateProfile(user, dto)
@@ -991,7 +991,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         val result = service.createProfile(user, dto)
 
@@ -1016,7 +1016,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         val result = service.updateSlug(user, "new-slug")
 
@@ -1038,7 +1038,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         service.updateSlug(user, "same-slug")
 
@@ -1072,7 +1072,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         service.updateSlug(user, "new-slug")
 
@@ -1106,7 +1106,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         val result = service.updateSlug(user, "old-slug")
 
@@ -1124,7 +1124,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         val result = catalogService.getBySlug("anna-nails")
 
@@ -1169,7 +1169,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         val result = service.createProfile(user, dto)
 
@@ -1244,7 +1244,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
         whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(false)
         whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
         whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
@@ -1315,7 +1315,7 @@ class MasterProfileServiceTest {
         val outcome = mockOutcome(completed = 18, cancelledByClient = 3, cancelledByMaster = 2, noShow = 2)
         whenever(bookingOutcomeAggregator.aggregate(any(), eq(masterId))).thenReturn(outcome)
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(4.5)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(10L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(10L)
 
         val result = service.getMasterStats(user)
 
@@ -1338,7 +1338,7 @@ class MasterProfileServiceTest {
         val outcome = mockOutcome(completed = 3, cancelledByClient = 1)
         whenever(bookingOutcomeAggregator.aggregate(any(), eq(masterId))).thenReturn(outcome)
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         val result = service.getMasterStats(user)
 
@@ -1354,7 +1354,7 @@ class MasterProfileServiceTest {
         val outcome = mockOutcome(completed = 15, cancelledByClient = 3, cancelledByMaster = 1, noShow = 1)
         whenever(bookingOutcomeAggregator.aggregate(any(), eq(masterId))).thenReturn(outcome)
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         val result = service.getMasterStats(user)
 
@@ -1370,7 +1370,7 @@ class MasterProfileServiceTest {
         val outcome = mockOutcome(completed = 2, cancelledByClient = 12, noShow = 1)
         whenever(bookingOutcomeAggregator.aggregate(any(), eq(masterId))).thenReturn(outcome)
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         val result = service.getMasterStats(user)
 
@@ -1395,7 +1395,7 @@ class MasterProfileServiceTest {
         val outcome = mockOutcome()
         whenever(bookingOutcomeAggregator.aggregate(any(), eq(masterId))).thenReturn(outcome)
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         val result = service.getMasterStats(user)
 
@@ -1738,7 +1738,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         service.updateProfile(user, dto)
 
@@ -1766,7 +1766,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         service.updateProfile(user, dto)
 
@@ -1796,7 +1796,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
 
         service.updateProfile(user, dto)
 
@@ -1815,7 +1815,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
     }
 
     @Test
@@ -1955,7 +1955,7 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
-        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
         whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(false)
         whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
         whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)

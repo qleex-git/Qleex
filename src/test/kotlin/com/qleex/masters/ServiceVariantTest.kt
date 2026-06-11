@@ -180,7 +180,7 @@ class ServiceVariantTest {
         lenient().whenever(paymentCreationService.initiateDeposit(any(), any())).thenReturn(InitiateDepositResult(UUID.randomUUID(), null))
         lenient().whenever(paymentQueryService.findByBookingId(any())).thenReturn(null)
         lenient().whenever(reviewRepository.averageRatingByMasterId(any())).thenReturn(null)
-        lenient().whenever(reviewRepository.countByMasterId(any())).thenReturn(0L)
+        lenient().whenever(reviewRepository.countApprovedByMasterId(any())).thenReturn(0L)
         lenient().whenever(bookingRepository.countNoShowsByClientSince(any(), any())).thenReturn(0L)
         lenient().whenever(bookingRepository.countByClientIdAndStatus(any(), any())).thenReturn(0L)
         lenient().whenever(bookingRepository.countByClientIdAndMasterIdAndStatus(any(), any(), any())).thenReturn(0L)

@@ -124,7 +124,7 @@ class MasterProfileService(
     }
 
     @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
     fun createProfile(user: User, dto: UpsertMasterProfileDto): MasterProfileDto {
         require(user.accountContext == AccountContext.MASTER) {
             "Для создания профиля мастера требуется контекст аккаунта MASTER"
@@ -196,7 +196,7 @@ class MasterProfileService(
     }
 
     @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
     fun updateProfile(user: User, dto: UpsertMasterProfileDto): MasterProfileDto {
         validateGeoFields(dto)
         validatePolishFields(dto)
@@ -214,7 +214,10 @@ class MasterProfileService(
         profile.bio = dto.bio
         profile.city = resolved.name
         profile.cityId = resolved.id
-        profile.cancellationWindowHours = dto.cancellationWindowHours ?: 24
+        // Preserve-on-omit (like minAdvanceMinutes/maxAdvanceDays/bufferMinutes) — a
+        // partial PUT without this field must NOT silently reset a master's custom
+        // cancellation window back to 24h (changes the late-cancellation penalty).
+        if (dto.cancellationWindowHours != null) profile.cancellationWindowHours = dto.cancellationWindowHours
         profile.timezone = resolved.timezone
         if (dto.bufferMinutes != null) profile.bufferMinutes = dto.bufferMinutes
         profile.socialInstagram = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialInstagram)
@@ -257,6 +260,8 @@ class MasterProfileService(
      * (full-replace), this never touches address/geo/socials/specialization — the
      * schedule page's buffer control must not clobber the rest of the profile.
      */
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
     fun updateBufferMinutes(user: User, bufferMinutes: Int): MasterProfileDto {
         if (bufferMinutes < 0 || bufferMinutes > 120) {
             throw BusinessRuleException("Перерыв должен быть от 0 до 120 минут")
@@ -355,7 +360,9 @@ class MasterProfileService(
             com.qleex.analytics.AnalyticsPeriod.allTime(), masterIdFilter = masterId,
         )
         val avgRating = reviewRepository.averageRatingByMasterId(masterId)
-        val reviewCount = reviewRepository.countByMasterId(masterId)
+        // APPROVED-only — matches refreshRatingCache (the persisted review_count) and
+        // the publicly-visible review list; countByMasterId would split-brain the count.
+        val reviewCount = reviewRepository.countApprovedByMasterId(masterId)
         val now = Instant.now(clock)
         val memberDays = Duration.between(profile.createdAt, now).toDays()
 
@@ -476,6 +483,7 @@ class MasterProfileService(
         // Snapshot the pre-apply geo state so we can tell whether the master
         // actually changed their location vs. merely saved an unrelated field.
         val prevAddress = profile.address
+        val prevShortAddress = profile.shortAddress
         val prevLatitude = profile.latitude
         val prevLongitude = profile.longitude
         val prevVerification = profile.addressVerification
@@ -536,6 +544,7 @@ class MasterProfileService(
         // master's next unrelated save; re-deriving would re-flag it NEEDS_VERIFICATION
         // and bounce the master back into the moderation queue forever.
         val geoChanged = profile.address != prevAddress ||
+            profile.shortAddress != prevShortAddress ||
             profile.latitude != prevLatitude ||
             profile.longitude != prevLongitude
         profile.addressVerification = if (geoChanged) {
@@ -626,7 +635,8 @@ class MasterProfileService(
         val portfolio = (if (filterRejected) allPhotos.filter { it.moderationStatus != ModerationStatus.REJECTED } else allPhotos)
             .map { PortfolioPhotoDto.from(it) }
         val avgRating = reviewRepository.averageRatingByMasterId(profile.id!!)
-        val reviewCount = reviewRepository.countByMasterId(profile.id!!)
+        // APPROVED-only — consistent with refreshRatingCache + the visible review list.
+        val reviewCount = reviewRepository.countApprovedByMasterId(profile.id!!)
         val hasVerifiedPhone = userAuthIdentityRepository.existsByUserIdAndProviderAndAccountContext(
             profile.user.id!!, AuthProvider.PHONE, AccountContext.MASTER
         )
