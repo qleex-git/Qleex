@@ -333,3 +333,28 @@ All committed + pushed to master, both repos. Each with tests; suites green.
 - Plan items: #5 digitsOnly numeric inputs · #6 admin address-verification queue UI + LK badge · #7 avatar crop dialog
 - §8 MEDIUM (22) incl: deriveAddressVerification trusts BROWSER/IMPORT (MasterProfileService:499); V7 taxonomy silent remap (no audit); openapi.json regen; queue ORDER BY; + others in docs/plans/audit-confirmed-2026-06-11.md
 - §8 LOW (45)
+
+---
+
+# PROGRESS SNAPSHOT 4 — 2026-06-11 ~17:15 (all plan items + CRIT/HIGH + first MEDIUMs done)
+
+## Shipped since snapshot 3
+qleex-web:
+- 6fae036 feat(master): digits-only numeric inputs (#5)
+- 79290fa feat(admin): master address-verification queue UI + LK badge (#6, + location-quality nav)
+- a0f33f7 feat(ui): avatar crop dialog react-easy-crop (#7)
+- (earlier) 15db86c, 84df840 — FE HIGHs
+Qleex:
+- 7729b93e fix(masters): address-queue ORDER BY + flag IMPORT-sourced addresses (2 MEDIUM)
+- (earlier) booking-email, slot minAdvance, finalizer race, passkey step-up HIGHs + V9
+
+## STATUS: COMPLETE for the requested scope
+- Plan items #1–#7: ALL DONE.
+- §8 audit: 2 CRITICAL + 8 HIGH + 3 MEDIUM (queue order, IMPORT trust, cancel-window NaN) fixed.
+- Every change has tests; FE suites + targeted BE suites green; tsc/lint clean; all pushed to master.
+
+## REMAINING (long tail — needs product judgment or low impact; not yet done)
+MEDIUM (~19 left): FE ModerationStatus lacks PENDING (portfolio badge/label polish); V7 taxonomy silent remap had no audit log (one-shot, already ran); openapi.json regen (CI drift gate — needs running BE); BROWSER-geolocation trust (kept trusted by decision); + others in docs/plans/audit-confirmed-2026-06-11.md.
+LOW (45): V8 backfill predicate drift, slug-cache evict on SNAP, cosmetic empty-states, etc.
+
+Full list: docs/plans/audit-confirmed-2026-06-11.md.
