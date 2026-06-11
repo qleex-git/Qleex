@@ -381,3 +381,30 @@ Total MEDIUM fixed: 11 (+ 3 folded earlier: cancel-window NaN, MasterAuthPage re
 - L203 SUPPORT /payouts + L209 /admin/payments|payouts short rewrites — entangled with the Offline-Settlement gate (payment routes are canonical-only BY DESIGN so the pre-decide gate catches them). Adding short rewrites risks bypassing that gate; needs the gate-aware design, not a blind rewrite.
 
 ## LOW (45) — untouched (hygiene/cosmetic; e.g. V8 backfill predicate drift, SNAP slug-cache evict, V7 remap audit-log).
+
+---
+
+# PROGRESS SNAPSHOT 6 — 2026-06-11 ~18:20 (FINAL — full suites green)
+
+## Additional fixes since snapshot 5 (pushed)
+qleex-web:
+- 7584cc8 fix(routing): admin/support payment pages reachable when enabled, still gated when offline (master /payouts pattern: short rewrite + short form in PAYMENT_ROUTES_BY_CONTEXT). Proven by middleware tests in BOTH modes.
+- d2719fa fix(admin,ui): admin PENDING-photo filter + ImageUpload GIF-hint
+Qleex:
+- 1aa51d0c fix(masters,bookings): SNAP evicts master-profile-slug cache + buffer documented best-effort
+- (RateLimitFilter /actuator startsWith → exact/'/actuator/' boundary — in this commit set)
+
+## FINAL VERIFICATION
+- Full BE suite: BUILD SUCCESSFUL (./gradlew test).
+- Full FE suite: 3442/3442 passed (384 files).
+- Full FE lint: clean (--max-warnings=0). tsc: clean.
+
+## COMPLETE
+- Plan items #1–#7: done.
+- §8 audit: 2 CRITICAL + 8 HIGH fixed; ALL no-product-decision MEDIUM fixed (incl. payment-route reachability done safely); several LOW fixed (queue ORDER BY, slug-evict, actuator boundary, PENDING filter, GIF hint, location-quality nav, /master-addresses page).
+
+## Remaining = genuine product/design decisions OR low-value/risky hygiene (intentionally NOT auto-changed)
+- L95 tax-visibility gate scope (payments product).
+- L131 specialization picker scoping (UX decision: restrict to offered categories vs BE-reject).
+- L107 buffer hard-guarantee (migration on the core anti-double-booking EXCLUDE constraint — ops/product call; documented as best-effort in code).
+- LOW tail: staff-login timing oracle, session-revoke AT lifetime, midnight-spanning schedule check, PII-wipe address retention, V7/V8 migration audit (shipped/immutable), auth-resilience bootstrap edges, review-dialog pagination, INN-prompt dead link, etc. — each needs its own scoped decision or is cosmetic.
