@@ -44,7 +44,9 @@ class RateLimitFilter(
         // shares the general per-IP bucket and the container flaps to UNHEALTHY.
         // Health/metrics/liveness must always answer.
         val rawPath = request.servletPath.takeIf { it.isNotEmpty() } ?: request.requestURI
-        if (rawPath.startsWith("/actuator")) {
+        // Exact `/actuator` or a real sub-path only — a bare startsWith would also
+        // exempt an unrelated `/actuator-foo` endpoint from rate limiting.
+        if (rawPath == "/actuator" || rawPath.startsWith("/actuator/")) {
             filterChain.doFilter(request, response)
             return
         }
