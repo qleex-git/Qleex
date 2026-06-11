@@ -597,6 +597,78 @@ class MasterProfileServiceTest {
         }
     }
 
+    // --- displayName must contain registration name ---
+
+    @Test
+    fun `createProfile rejects a displayName that does not contain the registration name`() {
+        val user = testUser(id = userId, role = Role.MASTER, name = "Анна")
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
+        val dto = UpsertMasterProfileDto(displayName = "Студия красоты", city = "Москва")
+
+        val ex = assertThrows(BusinessRuleException::class.java) { service.createProfile(user, dto) }
+        assertTrue(ex.message!!.contains("Анна"))
+    }
+
+    @Test
+    fun `createProfile accepts case-insensitive containment of the registration name`() {
+        mockCreateRepos()
+        val user = testUser(id = userId, role = Role.MASTER, name = "Анна")
+        val dto = UpsertMasterProfileDto(displayName = "Студия АННА Иванова", city = "Москва")
+
+        val result = service.createProfile(user, dto)
+        assertEquals("Студия АННА Иванова", result.displayName)
+    }
+
+    @Test
+    fun `createProfile skips the rule when the registration name is null`() {
+        mockCreateRepos()
+        val user = testUser(id = userId, role = Role.MASTER, name = null)
+        val dto = UpsertMasterProfileDto(displayName = "Любое Имя", city = "Москва")
+
+        val result = service.createProfile(user, dto)
+        assertEquals("Любое Имя", result.displayName)
+    }
+
+    @Test
+    fun `createProfile normalizes whitespace when matching the registration name`() {
+        mockCreateRepos()
+        val user = testUser(id = userId, role = Role.MASTER, name = "  Анна   Иванова ")
+        val dto = UpsertMasterProfileDto(displayName = "Мастер Анна Иванова", city = "Москва")
+
+        val result = service.createProfile(user, dto)
+        assertEquals("Мастер Анна Иванова", result.displayName)
+    }
+
+    @Test
+    fun `updateProfile rejects a changed displayName that drops the registration name`() {
+        val user = testUser(id = userId, role = Role.MASTER, name = "Анна")
+        val profile = testMasterProfile(user).apply { displayName = "Анна Мастер" }
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        val dto = UpsertMasterProfileDto(displayName = "Салон Красоты", city = "Москва")
+
+        assertThrows(BusinessRuleException::class.java) { service.updateProfile(user, dto) }
+    }
+
+    @Test
+    fun `updateProfile allows saving an unchanged legacy displayName that violates the rule`() {
+        // Registration name changed AFTER the profile was created, or the rule
+        // post-dates the profile. A full-snapshot save (e.g. editing bio) re-sends
+        // the same old displayName — must NOT be bricked.
+        val user = testUser(id = userId, role = Role.MASTER, name = "Анна")
+        val profile = testMasterProfile(user).apply { displayName = "Салон Красоты" }
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countByMasterId(masterId)).thenReturn(0L)
+        val dto = UpsertMasterProfileDto(displayName = "Салон Красоты", city = "Москва", bio = "новое био")
+
+        val result = service.updateProfile(user, dto)
+        assertEquals("Салон Красоты", result.displayName)
+    }
+
     // --- addService ---
 
     @Test

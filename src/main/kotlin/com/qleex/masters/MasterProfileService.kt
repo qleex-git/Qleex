@@ -134,6 +134,7 @@ class MasterProfileService(
         }
         validateGeoFields(dto)
         validatePolishFields(dto)
+        validateDisplayNameContainsRegistrationName(user, dto.displayName)
         val resolved = resolveCity(dto)
         val slug = slugService.generateSlug(dto.displayName)
         val effectiveProfileType = dto.profileType ?: com.qleex.masters.enums.MasterProfileType.INDIVIDUAL
@@ -202,6 +203,12 @@ class MasterProfileService(
         val resolved = resolveCity(dto)
         val profile = masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Профиль мастера не найден")
+        // Validate only when the display name actually changes — a full-snapshot
+        // save (e.g. switching profile type) must not brick a legacy profile
+        // whose stored name predates this rule or a since-changed registration name.
+        if (dto.displayName != profile.displayName) {
+            validateDisplayNameContainsRegistrationName(user, dto.displayName)
+        }
         profile.displayName = dto.displayName
         profile.avatarUrl = dto.avatarUrl
         profile.bio = dto.bio
@@ -376,6 +383,27 @@ class MasterProfileService(
     // ── Geo validation ──────────────────────────────────────────────────────
 
     // ── V3 polish-field validation + XSS-safe cleaning ──
+
+    /**
+     * The public display name must contain the user's registration name (the
+     * name shown in the app header / "Имя регистрации"). Case-insensitive,
+     * whitespace-normalised containment. Skipped when the user has no
+     * registration name (phone/email-only accounts) — there is nothing to
+     * require containment of.
+     */
+    private fun validateDisplayNameContainsRegistrationName(user: User, displayName: String) {
+        val registrationName = user.name?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        if (!normalizeForNameMatch(displayName).contains(normalizeForNameMatch(registrationName))) {
+            throw BusinessRuleException(
+                "Имя профиля должно содержать ваше имя из регистрации: «$registrationName»",
+                ErrorCode.DISPLAY_NAME_MISMATCH,
+            )
+        }
+    }
+
+    /** Lowercase + collapse internal whitespace so "  Анна   Иванова " matches "анна иванова". */
+    private fun normalizeForNameMatch(value: String): String =
+        value.trim().lowercase().replace(Regex("\\s+"), " ")
 
     /** Specialization keys must be in the curated allowlist; workingSince ≤ current year. */
     private fun validatePolishFields(dto: UpsertMasterProfileDto) {

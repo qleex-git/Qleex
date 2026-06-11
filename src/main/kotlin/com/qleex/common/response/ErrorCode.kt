@@ -19,6 +19,7 @@ enum class ErrorCode {
     TMA_INITDATA_INVALID,
     SLUG_TAKEN,
     SLUG_COOLDOWN,
+    DISPLAY_NAME_MISMATCH,          // master profile displayName must contain the user's registration name
     MAX_RESCHEDULES_REACHED,
     BOOKING_INVALID_STATUS_TRANSITION,
     DATA_EXPORT_RATE_LIMITED,
