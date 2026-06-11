@@ -6,6 +6,7 @@ import java.util.UUID
 
 data class RevenueDashboardDto(
     override val meta: AnalyticsResponseMeta,
+    // Payment-settlement (GMV) — "по платежам". Real 0 offline (no captured payments).
     val gmvKopecks: Long,
     val platformFeesKopecks: Long,
     val refundsKopecks: Long,
@@ -13,6 +14,20 @@ data class RevenueDashboardDto(
     val transactionCount: Long,
     val avgTransactionKopecks: Long,
     val deltaGmv: Double?,
+    // Booking-derived realized revenue — "по броням". Always populated, real numbers offline.
+    val masterRevenueGrossKopecks: Long,
+    val discountsKopecks: Long,
+    val giftCardsKopecks: Long,
+    val netBookedKopecks: Long,
+    val platformCommissionKopecks: Long,
+    val masterNetKopecks: Long,
+    val bookedPipelineKopecks: Long,
+    val noShowLostGrossKopecks: Long,
+    val noShowCount: Long,
+    // Payout settlement — the only source of paid/unpaid. Real 0 offline (no payout rows).
+    val masterPaidOutKopecks: Long,
+    val masterPendingPayoutKopecks: Long,
+    val deltaMasterRevenueGross: Double?,
     val revenueTimeline: List<RevenueTimelinePoint>,
     val paymentMethodBreakdown: List<PaymentMethodBreakdown>,
     val topMastersByRevenue: List<MasterRevenueDto>,
@@ -21,6 +36,8 @@ data class RevenueDashboardDto(
 data class RevenueTimelinePoint(
     val date: LocalDate,
     val gmvKopecks: Long,
+    // Booking-derived realized gross for the same UTC day bucket — lines align with gmvKopecks.
+    val masterRevenueGrossKopecks: Long = 0L,
 )
 
 data class PaymentMethodBreakdown(
@@ -36,4 +53,6 @@ data class MasterRevenueDto(
     val gmvKopecks: Long,
     val feesKopecks: Long,
     val transactionsCount: Long,
+    // Booking-derived realized gross for this master ("по броням"). Real numbers offline.
+    val masterRevenueGrossKopecks: Long = 0L,
 )

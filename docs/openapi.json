@@ -11681,6 +11681,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "masterRevenueGrossKopecks": {
+            "format": "int64",
+            "type": "integer"
+          },
           "transactionsCount": {
             "format": "int64",
             "type": "integer"
@@ -11692,6 +11696,7 @@
           "feesKopecks",
           "gmvKopecks",
           "masterId",
+          "masterRevenueGrossKopecks",
           "transactionsCount"
         ],
         "type": "object"
@@ -12756,6 +12761,10 @@
             "format": "double",
             "type": "number"
           },
+          "bookedPipelineKopecks": {
+            "format": "int64",
+            "type": "integer"
+          },
           "bookingTimeline": {
             "items": {
               "$ref": "#/components/schemas/TimelinePoint"
@@ -12806,6 +12815,18 @@
             "format": "uuid",
             "type": "string"
           },
+          "masterPaidOutKopecks": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "masterPendingPayoutKopecks": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "masterRevenueGrossKopecks": {
+            "format": "int64",
+            "type": "integer"
+          },
           "meta": {
             "$ref": "#/components/schemas/AnalyticsResponseMeta"
           },
@@ -12834,6 +12855,7 @@
           }
         },
         "required": [
+          "bookedPipelineKopecks",
           "bookingTimeline",
           "cancelledByClient",
           "cancelledByMaster",
@@ -12843,6 +12865,9 @@
           "gmvKopecks",
           "isActive",
           "masterId",
+          "masterPaidOutKopecks",
+          "masterPendingPayoutKopecks",
+          "masterRevenueGrossKopecks",
           "meta",
           "noShowBookings",
           "pendingBookings",
@@ -13903,18 +13928,62 @@
             "format": "int64",
             "type": "integer"
           },
+          "bookedPipelineKopecks": {
+            "format": "int64",
+            "type": "integer"
+          },
           "deltaGmv": {
             "format": "double",
             "type": "number"
           },
+          "deltaMasterRevenueGross": {
+            "format": "double",
+            "type": "number"
+          },
+          "discountsKopecks": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "giftCardsKopecks": {
+            "format": "int64",
+            "type": "integer"
+          },
           "gmvKopecks": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "masterNetKopecks": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "masterPaidOutKopecks": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "masterPendingPayoutKopecks": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "masterRevenueGrossKopecks": {
             "format": "int64",
             "type": "integer"
           },
           "meta": {
             "$ref": "#/components/schemas/AnalyticsResponseMeta"
           },
+          "netBookedKopecks": {
+            "format": "int64",
+            "type": "integer"
+          },
           "netRevenueKopecks": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "noShowCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "noShowLostGrossKopecks": {
             "format": "int64",
             "type": "integer"
           },
@@ -13923,6 +13992,10 @@
               "$ref": "#/components/schemas/PaymentMethodBreakdown"
             },
             "type": "array"
+          },
+          "platformCommissionKopecks": {
+            "format": "int64",
+            "type": "integer"
           },
           "platformFeesKopecks": {
             "format": "int64",
@@ -13951,10 +14024,21 @@
         },
         "required": [
           "avgTransactionKopecks",
+          "bookedPipelineKopecks",
+          "discountsKopecks",
+          "giftCardsKopecks",
           "gmvKopecks",
+          "masterNetKopecks",
+          "masterPaidOutKopecks",
+          "masterPendingPayoutKopecks",
+          "masterRevenueGrossKopecks",
           "meta",
+          "netBookedKopecks",
           "netRevenueKopecks",
+          "noShowCount",
+          "noShowLostGrossKopecks",
           "paymentMethodBreakdown",
+          "platformCommissionKopecks",
           "platformFeesKopecks",
           "refundsKopecks",
           "revenueTimeline",
@@ -13972,11 +14056,16 @@
           "gmvKopecks": {
             "format": "int64",
             "type": "integer"
+          },
+          "masterRevenueGrossKopecks": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
           "date",
-          "gmvKopecks"
+          "gmvKopecks",
+          "masterRevenueGrossKopecks"
         ],
         "type": "object"
       },

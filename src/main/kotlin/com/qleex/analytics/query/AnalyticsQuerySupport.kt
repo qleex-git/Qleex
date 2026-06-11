@@ -26,10 +26,10 @@ open class AnalyticsQuerySupport(
         )
         private val ALLOWED_ORDER_COLUMNS = setOf(
             "total_revenue", "booking_count", "avg_rating", "client_count",
-            "total_bookings", "revenue", "count", "cnt",
+            "total_bookings", "revenue", "count", "cnt", "gmv", "gross",
         )
         private val ALLOWED_TIEBREAKER_COLUMNS = setOf(
-            "master_id", "client_id", "service_id", "salon_id", "id", "ms.name", "q",
+            "master_id", "client_id", "service_id", "salon_id", "id", "ms.name", "q", "mp.id",
         )
     }
 

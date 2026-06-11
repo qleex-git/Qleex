@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component
  * - AVG_TRANSACTION = GMV / COUNT(CAPTURED) in period. Zero if no transactions.
  * - PAYOUTS = SUM(master_payout_kopecks) WHERE status='CAPTURED', period by captured_at.
  *
- * All money in kopecks (Int). Display layer converts ÷100 to rubles.
+ * All money in kopecks (Long). Display layer converts ÷100 to rubles.
  */
 @Component
 class MoneyAggregation(em: EntityManager) : AnalyticsQuerySupport(em) {
@@ -71,13 +71,13 @@ class MoneyAggregation(em: EntityManager) : AnalyticsQuerySupport(em) {
         @Suppress("UNCHECKED_CAST")
         val rows = em.nativeQueryRows(
             """
-            SELECT DATE(captured_at) AS d,
+            SELECT DATE(captured_at AT TIME ZONE 'UTC') AS d,
                    COALESCE(SUM(captured_amount_kopecks), 0) AS gmv,
                    COALESCE(SUM(platform_fee_kopecks), 0) AS fees,
                    COUNT(*) AS tx_count
             FROM payments
             WHERE captured_at >= ?1 AND captured_at < ?2 AND status = 'CAPTURED'
-            GROUP BY DATE(captured_at) ORDER BY d
+            GROUP BY DATE(captured_at AT TIME ZONE 'UTC') ORDER BY d
             """.trimIndent(),
             period.fromInstant, period.toInstant,
         )

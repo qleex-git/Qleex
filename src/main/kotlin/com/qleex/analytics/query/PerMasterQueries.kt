@@ -18,6 +18,8 @@ import java.util.UUID
 class PerMasterQueries(
     em: EntityManager,
     private val moneyAggregation: MoneyAggregation,
+    private val bookingRevenue: BookingRevenueQueries,
+    private val payoutAnalytics: PayoutAnalyticsQueries,
     private val outcomeAggregator: BookingOutcomeAggregator,
 ) : AnalyticsQuerySupport(em) {
 
@@ -58,10 +60,12 @@ class PerMasterQueries(
             masterId, period.fromInstant, period.toInstant,
         )
 
-        val gmvKopecks = queryLong(
-            "SELECT COALESCE(SUM(captured_amount_kopecks), 0) FROM payments WHERE master_id = ?1 AND captured_at >= ?2 AND captured_at < ?3 AND status = 'CAPTURED'",
-            masterId, period.fromInstant, period.toInstant,
-        )
+        // payments has no master_id — must aggregate via JOIN bookings (see MoneyAggregation).
+        val gmvKopecks = moneyAggregation.gmvKopecksForMaster(masterId, period)
+        val masterRevenueGrossKopecks = bookingRevenue.grossKopecksForMaster(masterId, period)
+        val bookedPipelineKopecks = bookingRevenue.bookedPipelineKopecksForMaster(masterId)
+        val masterPaidOutKopecks = payoutAnalytics.paidOutKopecksForMaster(masterId, period)
+        val masterPendingPayoutKopecks = payoutAnalytics.pendingPayoutKopecksForMaster(masterId)
 
         val timelineRaw = em.nativeQueryRows(
             """
@@ -106,6 +110,10 @@ class PerMasterQueries(
             avgResponseMinutes = avgResponseMinutes,
             uniqueClients = uniqueClients,
             gmvKopecks = gmvKopecks,
+            masterRevenueGrossKopecks = masterRevenueGrossKopecks,
+            bookedPipelineKopecks = bookedPipelineKopecks,
+            masterPaidOutKopecks = masterPaidOutKopecks,
+            masterPendingPayoutKopecks = masterPendingPayoutKopecks,
             bookingTimeline = timeline,
             deltaBookings = deltaPercent(outcome.total, prevOutcome.total),
             avgRating = avgRating,

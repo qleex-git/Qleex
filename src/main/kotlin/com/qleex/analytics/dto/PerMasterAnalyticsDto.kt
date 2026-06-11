@@ -22,6 +22,11 @@ data class PerMasterAnalyticsDto(
     val avgResponseMinutes: Double?,
     val uniqueClients: Long,
     val gmvKopecks: Long,
+    // Booking-derived realized revenue for this master ("по броням"). Always populated, real offline.
+    val masterRevenueGrossKopecks: Long,
+    val bookedPipelineKopecks: Long,
+    val masterPaidOutKopecks: Long,
+    val masterPendingPayoutKopecks: Long,
     val bookingTimeline: List<TimelinePoint>,
     val deltaBookings: Double?,
     val avgRating: Double?,
