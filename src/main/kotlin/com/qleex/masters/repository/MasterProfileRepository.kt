@@ -195,6 +195,7 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
                  SELECT COUNT(*)::INTEGER
                    FROM reviews r
                   WHERE r.master_id = :masterId
+                    AND r.moderation_status = 'APPROVED'
                )
          WHERE id = :masterId
         """,

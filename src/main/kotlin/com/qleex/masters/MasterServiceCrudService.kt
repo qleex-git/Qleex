@@ -91,6 +91,13 @@ class MasterServiceCrudService(
         if (dto.serviceIds.toSet().size != dto.serviceIds.size) {
             throw BusinessRuleException("Дублирующиеся ID услуг в запросе сортировки")
         }
+        // Require the COMPLETE active-service set. A partial list would reindex
+        // the supplied subset to 0..n-1 while the omitted services keep their old
+        // sortOrder → colliding/duplicate sort_order (there is no DB uniqueness on
+        // it). Sibling of the reorderPortfolio guard (484857a4).
+        if (dto.serviceIds.size != services.size) {
+            throw BusinessRuleException("Передайте полный список услуг для сортировки")
+        }
         dto.serviceIds.forEach { id ->
             if (id !in services) throw NotFoundException("Услуга $id не найдена")
         }
