@@ -13,6 +13,17 @@ import java.util.UUID
  * Service layer for the /me/sessions surface. Keeps the controller thin
  * (architecture-rule: controllers don't depend on repositories and don't
  * carry method-level @Transactional).
+ *
+ * ## Revoke latency — accepted AT-expiry window
+ * revokeOne / revokeOther delete the refresh-token row(s), which immediately
+ * stops the session from being *renewed*. They deliberately do NOT blocklist the
+ * revoked session's already-issued access token: an AT minted for that session
+ * stays valid until its natural expiry (15 min client / 5 min staff). We don't
+ * wire AccessTokenBlocklistService here because it is per-user, not per-session —
+ * blocklisting would also kill the caller's own current session. The exposure is
+ * bounded to one AT lifetime and is an accepted trade for v1. Closing it fully
+ * requires a sid-keyed (per-session) blocklist; until then the reuse-detection
+ * path in RefreshTokenService remains the only AT-blocklist trigger.
  */
 @Service
 class SessionsService(

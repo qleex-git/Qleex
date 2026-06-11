@@ -160,10 +160,12 @@ class ReviewRequestSchedulerTest {
 
         scheduler.sendReviewRequests()
 
-        // Both attempted; the failed one is NOT marked (retries next tick), the
-        // second is delivered + marked.
+        // Mark-before-send (at-most-once): both bookings are marked handled BEFORE
+        // their send, so the first is marked even though its notify then throws (a
+        // review nudge is low-stakes — a rare miss beats a duplicate). The loop still
+        // isolates the failure and processes the second; failed is counted.
         verify(notificationService, times(2)).notifyClientReviewRequest(any())
-        verify(publisher, never()).markHandled(eq(bookingId), any())
+        verify(publisher, times(1)).markHandled(eq(bookingId), eq(now))
         verify(publisher, times(1)).markHandled(eq(secondBookingId), eq(now))
         assertEquals(1.0, meterRegistry.counter("review_request.failed").count())
         assertEquals(1.0, meterRegistry.counter("review_request.sent").count())

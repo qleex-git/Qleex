@@ -98,8 +98,15 @@ class ReviewRequestScheduler(
                 try {
                     when (dispatchService.shouldDispatch(clientId, NotificationType.REVIEW_REQUEST, NotificationChannel.TELEGRAM)) {
                         NotificationDispatchService.Decision.SEND -> {
-                            notificationService.notifyClientReviewRequest(booking.toNotificationData())
+                            // Mark handled BEFORE sending (at-most-once): notifyClientReviewRequest
+                            // is a direct Telegram send with no per-delivery dedup, so marking AFTER
+                            // it would re-send the prompt if markHandled's REQUIRES_NEW commit failed
+                            // (or the process died) post-send. A review nudge is low-stakes — a rare
+                            // miss is preferable to a duplicate "how was your visit?" message. If
+                            // markHandled itself throws, the send never runs and the row stays NULL
+                            // → retried next tick.
                             publisher.markHandled(bookingId, now)
+                            notificationService.notifyClientReviewRequest(booking.toNotificationData())
                             sent++
                         }
                         NotificationDispatchService.Decision.DROP_CHANNEL_OFF,

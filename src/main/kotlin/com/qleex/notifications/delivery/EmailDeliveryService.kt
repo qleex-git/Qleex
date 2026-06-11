@@ -261,7 +261,9 @@ class EmailDeliveryService(
             htmlBody = htmlBody,
             plainBody = plainBody,
             headers = retryDefaultHeaders(deliveryId, template),
-            tags = mapOf("template" to template, "deliveryId" to deliveryId.toString(), "retry" to "true"),
+            // locale=ru: the retry path re-renders in RU (the default send locale at
+            // retry time); carry it so retried traffic doesn't bucket as locale=unknown.
+            tags = mapOf("template" to template, "deliveryId" to deliveryId.toString(), "retry" to "true", "locale" to "ru"),
             configurationSet = ConfigurationSet.TRANSACTIONAL_UNTRACKED,
         )
         return send(outgoing, eventType)
@@ -284,16 +286,5 @@ class EmailDeliveryService(
             "X-Qleex-Template" to template,
             "X-Qleex-Locale" to "ru",
         )
-    }
-
-    private fun templateFromEventType(eventType: String): String = when (eventType) {
-        "BOOKING_CREATED" -> "booking-created"
-        "BOOKING_CONFIRMED" -> "booking-confirmed"
-        "BOOKING_CANCELLED" -> "booking-cancelled"
-        "BOOKING_COMPLETED", "AUTO_COMPLETED" -> "booking-completed"
-        "BOOKING_RESCHEDULED" -> "booking-rescheduled"
-        "REMINDER_24H" -> "reminder-24h"
-        "REVIEW_CREATED" -> "review-created"
-        else -> eventType.lowercase().replace('_', '-')
     }
 }

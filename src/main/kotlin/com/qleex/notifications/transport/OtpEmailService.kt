@@ -118,6 +118,9 @@ class OtpEmailService(
                     "template" to renderedTemplate,
                     "deliveryId" to deliveryId.toString(),
                     "staff" to staff.toString(),
+                    // Carry locale so notification.email.template doesn't bucket every
+                    // OTP send as locale=unknown (breaks per-locale email health slicing).
+                    "locale" to locale.language,
                 ),
                 // OTP is sensitive — never track regardless of user's ANALYTICS consent.
                 configurationSet = ConfigurationSet.TRANSACTIONAL_UNTRACKED,

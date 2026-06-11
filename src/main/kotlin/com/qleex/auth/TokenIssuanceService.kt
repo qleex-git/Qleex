@@ -6,6 +6,7 @@ import com.qleex.consent.ConsentService
 import com.qleex.security.JwtService
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
+import com.qleex.users.enums.UserStatus
 import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.stereotype.Service
@@ -72,6 +73,16 @@ class TokenIssuanceService(
          * fails-fast at startup if a future enum addition isn't classified.
          */
         val STAFF_ALLOWED_PROVIDERS = emptySet<AuthProvider>()
+
+        /**
+         * Statuses that must never be issued tokens. PENDING_DELETION is
+         * deliberately ABSENT — it's a grace-window state that can still sign in
+         * (consistent with JwtAuthFilter). This set is the single authoritative
+         * gate at the issuance chokepoint; the inline checks at the individual
+         * sign-in paths (AuthService / TelegramLoginService / OAuth) remain as
+         * fast-fail, but this backstop closes the drift hazard if one is missed.
+         */
+        val BLOCKED_STATUSES = setOf(UserStatus.SUSPENDED, UserStatus.BANNED, UserStatus.DELETED)
     }
 
     init {
@@ -133,6 +144,13 @@ class TokenIssuanceService(
             if (provider == AuthProvider.PHONE) {
                 meterRegistry.counter("auth.phone.staff_blocked", "role", user.role.name).increment()
             }
+            throw BadCredentialsException("Authentication failed")
+        }
+
+        // Defence-in-depth backstop: never mint tokens for a blocked account, even if
+        // a sign-in path forgot its inline status check (drift hazard — the gate was
+        // duplicated across 4+ callers). PENDING_DELETION is intentionally allowed.
+        if (user.status in BLOCKED_STATUSES) {
             throw BadCredentialsException("Authentication failed")
         }
 

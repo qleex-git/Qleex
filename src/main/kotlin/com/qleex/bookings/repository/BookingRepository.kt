@@ -482,6 +482,12 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.status IN ('PENDING', 'CONFIRMED') AND b.startsAt >= :rangeStart AND b.startsAt < :rangeEnd")
     fun countActiveBookingsForMasterInRange(@Param("masterId") masterId: UUID, @Param("rangeStart") rangeStart: Instant, @Param("rangeEnd") rangeEnd: Instant): Long
 
+    // True interval-overlap (startsAt < rangeEnd AND endsAt > rangeStart), not
+    // start-containment — catches a booking that starts before the window but runs
+    // into it. Used for availability probes that must mirror the GIST anti-overlap.
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.status IN ('PENDING', 'CONFIRMED') AND b.startsAt < :rangeEnd AND b.endsAt > :rangeStart")
+    fun countActiveBookingsForMasterOverlapping(@Param("masterId") masterId: UUID, @Param("rangeStart") rangeStart: Instant, @Param("rangeEnd") rangeEnd: Instant): Long
+
     // --- Retention: rebook candidates ---
     //
     // M18 — the OFFSET variant of findRebookCandidates was removed here

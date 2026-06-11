@@ -186,9 +186,6 @@ class SlotAvailabilityService(
         startsAt: Instant,
         endsAt: Instant,
     ) {
-        val slotTime = startsAt.atZone(zone).toLocalTime()
-        val slotEndTime = endsAt.atZone(zone).toLocalTime()
-
         val customDayOfWeek = DayOfWeek.valueOf(date.dayOfWeek.name)
         val weeklySchedules = masterScheduleRepository.findAllByMasterIdAndDayOfWeek(master.id!!, customDayOfWeek)
         val exception = masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(master.id!!, date)
@@ -204,8 +201,15 @@ class SlotAvailabilityService(
             throw BusinessRuleException(message)
         }
 
+        // Compare as instants on the resolved date (not wall-clock LocalTime): a
+        // service whose duration pushes endsAt past midnight wraps toLocalTime() to an
+        // early-morning value that would wrongly pass `!slotEndTime.isAfter(w.end)`.
+        // Anchoring both edges to `date` makes a next-day end correctly fall outside
+        // the same-day window and reject.
         val withinWindow = availability.windows.any { w ->
-            !slotTime.isBefore(w.start) && !slotEndTime.isAfter(w.end)
+            val windowStart = date.atTime(w.start).atZone(zone).toInstant()
+            val windowEnd = date.atTime(w.end).atZone(zone).toInstant()
+            !startsAt.isBefore(windowStart) && !endsAt.isAfter(windowEnd)
         }
         if (!withinWindow) {
             throw BusinessRuleException("Выбранное время вне рабочих часов мастера")

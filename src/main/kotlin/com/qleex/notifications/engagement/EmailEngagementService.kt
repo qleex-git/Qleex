@@ -2,6 +2,7 @@ package com.qleex.notifications.engagement
 
 import com.qleex.consent.ConsentService
 import com.qleex.consent.enums.AnalyticsConsentMode
+import com.qleex.notifications.delivery.templateFromEventType
 import com.qleex.notifications.repository.NotificationDeliveryRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -67,11 +68,13 @@ class EmailEngagementService(
             return
         }
 
-        // Template from the delivery row; locale from the recipient's preferred
-        // language — the email is rendered in exactly that locale at send time
-        // (NotificationDelivery doesn't persist X-Qleex-Locale, so this is the
-        // authoritative source rather than a hardcoded "ru").
-        val template = delivery.eventType ?: "unknown"
+        // Template name (hyphenated) mapped from the delivery's eventType so engagement
+        // rows join cleanly against the X-Qleex-Template header / notification.email.
+        // template{} metric / synthetic bucketing — all of which use the template name,
+        // not the raw eventType. Locale from the recipient's preferred language — the
+        // email is rendered in exactly that locale at send time (NotificationDelivery
+        // doesn't persist X-Qleex-Locale, so this is the authoritative source).
+        val template = delivery.eventType?.let { templateFromEventType(it) } ?: "unknown"
         val locale = delivery.user.preferredLanguage.tag
 
         engagementRepository.save(
