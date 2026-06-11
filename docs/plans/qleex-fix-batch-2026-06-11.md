@@ -530,3 +530,49 @@ lint --max-warnings=0 clean.
   L371/L377/L389 onboarding draft (sortOrder/coords/TTL), L383 deviceId
   first-subdomain (documented), L401 request-gate bootstrap race, L407 dark-consent
   tokens (cosmetic), L329/L335 email analytics tag hygiene.
+
+---
+
+# PROGRESS SNAPSHOT 10 — 2026-06-11 ~22:00 (narrow/low-value LOW tail — ALL done)
+
+## Shipped (both pushed)
+Qleex 604434cf fix(bookings,notifications,auth): clear narrow LOW audit tail
+- L311 SlotAvailabilityService schedule-window check compares instants on the
+  resolved date (not wall-clock LocalTime) — a midnight-spanning booking no
+  longer passes.
+- L305 abandoned-booking availability probe uses a true interval-overlap query
+  (startsAt < end AND endsAt > start) — new countActiveBookingsForMasterOverlapping.
+- L245 review-request marks handled BEFORE send (at-most-once) — removes the
+  at-least-once duplicate-prompt hazard.
+- L287 TokenIssuanceService backstops BLOCKED_STATUSES at the issuance chokepoint
+  (defence-in-depth; inline checks kept).
+- L293 SessionsService documents the accepted AT-expiry window on revoke.
+- L329 shared templateFromEventType (new EmailTemplateNaming.kt) — EmailEngagement
+  rows key on the template name, not raw eventType.
+- L335 OTP + retry email sends carry the locale tag (metrics no longer bucket as
+  unknown).
+
+qleex-web 0d7112c fix(web): clear narrow LOW audit tail
+- L377/L389 onboarding draft persists geocoded coords/geoSource + TTL discard
+  (v4 bump); L371 photo sortOrder based on server portfolio count.
+- L347 portfolio ignores reorder while a delete is in flight (no stale-id PUT).
+- L401 axios rejects a tokenless authed request during bootstrap with a RETRYABLE
+  error (not CanceledError) so React Query re-issues once the token lands.
+- L407 dark-consent overrides --q-text-muted + --q-border-focus.
+- L383 device-id documents the accepted one-time re-login migration edge.
+
+## Tests
+Two suites updated for the intended contract changes (AbandonedBooking → new
+overlap method; ReviewRequest → mark-before-send). Both green.
+
+## Verification
+Full BE suite BUILD SUCCESSFUL. Full FE suite 3446/3446 (384 files). tsc + lint clean.
+
+## REMAINING — only genuine product/design/ops decisions (NOT auto-changed)
+- Immutable/shipped migrations: L227 V8 backfill predicate, L233 V7 remap audit-log.
+- Product/design: L263 portfolio auto-approve default, L353 INN dead-link (needs
+  INN-verification UI), L455 reviews-dialog pagination, L419 CLIENT_POLICY allowlist
+  flip (risk to real client routes), L431 staff fallback-redirect masks 404, L443
+  openapi regen (needs running BE — ops).
+- Doc-only/won't-fix: L383 deviceId edge (documented), L293 AT window (documented).
+Everything code-actionable without a product call is now CLOSED.
