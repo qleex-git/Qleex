@@ -92,9 +92,11 @@ class ReviewRequestScheduler(
                 val clientId = booking.client.id ?: return@forEach
                 val bookingId = booking.id ?: return@forEach
                 // Per-item isolation to honour FailureMode.CONTINUE_PER_ITEM: one bad
-                // booking (e.g. a transient Telegram/DB error in notify or markHandled)
-                // must not abort the rest of the tick. The failed item stays unmarked
-                // (review_request_sent_at NULL) so the next tick retries it.
+                // booking must not abort the rest of the tick. Note the SEND path marks
+                // handled BEFORE the send (at-most-once): if markHandled itself throws the
+                // row stays NULL and is retried next tick, but if the send throws AFTER a
+                // successful markHandled the row stays marked (a rare missed nudge is
+                // preferable to a duplicate prompt). Failures are counted either way.
                 try {
                     when (dispatchService.shouldDispatch(clientId, NotificationType.REVIEW_REQUEST, NotificationChannel.TELEGRAM)) {
                         NotificationDispatchService.Decision.SEND -> {

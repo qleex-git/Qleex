@@ -146,4 +146,27 @@ class MasterPortfolioServiceTest {
             service.getPortfolioForMaster(profileId, null)
         }
     }
+
+    @Test
+    fun `getPortfolioForMaster 404s a tax-undeclared master when requireTaxDeclaration is on`() {
+        // Same wiring as `service` but with the tax gate enabled — exercises the
+        // requireTaxDeclaration && taxStatus == NOT_SET branch (off by default, so
+        // untested via the shared `service`). profile() has taxStatus = NOT_SET.
+        val taxGated = MasterPortfolioService(
+            masterPortfolioPhotoRepository = photoRepo,
+            masterServiceRepository = mock(),
+            masterProfileRepository = profileRepo,
+            outboxService = mock(),
+            storageService = mock(),
+            cdnPurgeClient = mock(),
+            masterProfileService = masterProfileService,
+            s3ImageMagicBytesValidator = mock(),
+            catalogProperties = MasterCatalogProperties(requireTaxDeclaration = true),
+        )
+        whenever(profileRepo.findById(profileId)).thenReturn(Optional.of(profile()))
+
+        assertThrows(NotFoundException::class.java) {
+            taxGated.getPortfolioForMaster(profileId, null)
+        }
+    }
 }

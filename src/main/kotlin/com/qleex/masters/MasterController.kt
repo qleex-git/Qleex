@@ -14,7 +14,6 @@ import com.qleex.favorites.ViewerContextDto
 import com.qleex.masters.dto.AddPortfolioPhotoDto
 import com.qleex.masters.dto.CityAvailability
 import com.qleex.masters.dto.CityDto
-import com.qleex.masters.dto.SetBufferDto
 import com.qleex.masters.dto.CreateMasterServiceDto
 import com.qleex.masters.dto.CreateScheduleExceptionDto
 import com.qleex.masters.dto.CreateServiceVariantDto
@@ -32,6 +31,7 @@ import com.qleex.masters.dto.PortfolioPhotoDto
 import com.qleex.masters.dto.ReorderServicesDto
 import com.qleex.masters.dto.ScheduleExceptionDto
 import com.qleex.masters.dto.ServiceVariantDto
+import com.qleex.masters.dto.SetBufferDto
 import com.qleex.masters.dto.SetVacationDto
 import com.qleex.masters.dto.SetVacationResultDto
 import com.qleex.masters.dto.SlugCheckDto

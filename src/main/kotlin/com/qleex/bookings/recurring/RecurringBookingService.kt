@@ -224,19 +224,23 @@ class RecurringBookingService(
 
         val startsAt = RecurrencePolicy.toInstant(date, series.preferredTime, series.masterTimezone)
         val endsAt = startsAt.plusSeconds(series.service.durationMinutes * 60L)
-        val slotTime = series.preferredTime
-        val slotEndTime = slotTime.plusMinutes(series.service.durationMinutes.toLong())
 
-        // Validate within schedule windows
+        // Validate within schedule windows by comparing INSTANTS anchored to the
+        // occurrence date — not wall-clock LocalTime. A long service that pushes the
+        // end past midnight wraps LocalTime.plusMinutes() to an early-morning value
+        // that would wrongly pass `!slotEndTime.isAfter(w.end)` (same class of bug
+        // fixed in SlotAvailabilityService.validateWithinSchedule).
+        val zone = ZoneId.of(series.masterTimezone)
         val withinWindow = availability.windows.any { w ->
-            !slotTime.isBefore(w.start) && !slotEndTime.isAfter(w.end)
+            val windowStart = date.atTime(w.start).atZone(zone).toInstant()
+            val windowEnd = date.atTime(w.end).atZone(zone).toInstant()
+            !startsAt.isBefore(windowStart) && !endsAt.isAfter(windowEnd)
         }
         if (!withinWindow) {
             return skipAndAdvance(series)
         }
 
-        // Check no overlap with existing bookings
-        val zone = ZoneId.of(series.masterTimezone)
+        // Check no overlap with existing bookings (reuses `zone` from the window check above)
         val dayStart = date.atStartOfDay(zone).toInstant()
         val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
         val existing = bookingRepository.findNonCancelledForMasterOnDay(
