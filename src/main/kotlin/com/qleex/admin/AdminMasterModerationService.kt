@@ -69,7 +69,9 @@ class AdminMasterModerationService(
      * dangerous action with old/new status — mirrors [moderatePortfolioPhoto].
      */
     @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
+    // SNAP rewrites the public address/coords, so the slug-keyed public profile
+    // cache must be evicted too (every other public-content mutator does).
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
     fun verifyAddress(masterId: UUID, dto: VerifyAddressDto, actor: User, request: HttpServletRequest) {
         val master = masterRepository.findById(masterId)
             .orElseThrow { NotFoundException("Master profile not found") }

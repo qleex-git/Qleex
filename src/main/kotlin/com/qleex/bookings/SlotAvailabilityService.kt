@@ -227,6 +227,15 @@ class SlotAvailabilityService(
         ).let { bookings ->
             if (excludeBookingId != null) bookings.filter { it.id != excludeBookingId } else bookings
         }
+        // NOTE: the cleanup buffer (master.bufferMinutes) is enforced here at
+        // READ time only — best-effort. The DB EXCLUDE GIST constraint
+        // (no_master_double_booking) rejects only true interval overlap, with NO
+        // buffer, so two concurrent createBooking calls for slots that are
+        // buffer-minutes apart (but not literally overlapping) can both commit.
+        // Hard-guaranteeing the gap would require widening the persisted interval
+        // (e.g. a generated ends_at_with_buffer column + the EXCLUDE on it) — a
+        // migration on the core anti-double-booking invariant, deferred to a
+        // deliberate ops/product decision.
         val bufferSeconds = master.bufferMinutes * 60L
         val overlaps = existing.any { b ->
             b.startsAt < endsAt && b.endsAt.plusSeconds(bufferSeconds) > startsAt
