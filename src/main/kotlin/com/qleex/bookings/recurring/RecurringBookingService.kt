@@ -282,6 +282,7 @@ class RecurringBookingService(
             startsAt = startsAt,
             endsAt = endsAt,
             status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
+            source = com.qleex.bookings.enums.BookingSource.RECURRING,
             paymentMode = PaymentMode.DEPOSIT_PLUS_CASH,
             servicePriceSnapshotKopecks = series.service.priceKopecks,
             depositPercentSnapshot = paymentFlowProperties.depositPercent,

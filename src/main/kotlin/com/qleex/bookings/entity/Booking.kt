@@ -1,5 +1,6 @@
 package com.qleex.bookings.entity
 
+import com.qleex.bookings.enums.BookingSource
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.recurring.entity.RecurringBooking
@@ -53,6 +54,10 @@ class Booking(
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     var status: BookingStatus = BookingStatus.PENDING,
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    var source: BookingSource = BookingSource.DIRECT,
 
     @Enumerated(EnumType.STRING)
     @Column(name = "cancelled_by")

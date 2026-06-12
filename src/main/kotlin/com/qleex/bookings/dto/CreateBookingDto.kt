@@ -1,5 +1,6 @@
 package com.qleex.bookings.dto
 
+import com.qleex.bookings.enums.BookingSource
 import com.qleex.bookings.recurring.dto.RecurringBookingOptions
 import com.qleex.payments.enums.PaymentMode
 import jakarta.validation.constraints.Future
@@ -25,4 +26,6 @@ data class CreateBookingDto(
     val giftCardCode: String? = null,
     val clientPackageId: UUID? = null,
     val salonMasterId: UUID? = null,
+    /** Channel attribution; FE passes SEARCH/FAVORITE/REBOOK/etc. Defaults DIRECT when absent. */
+    val source: BookingSource? = null,
 )

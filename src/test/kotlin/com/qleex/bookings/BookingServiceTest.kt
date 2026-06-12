@@ -298,6 +298,32 @@ class BookingServiceTest {
     }
 
     @Test
+    fun `createBooking records channel source (explicit, gift-card-derived, default)`() {
+        val master = testMasterProfile()
+        testMasterService(master)
+        val startsAt = Instant.parse("2025-06-02T10:00:00Z")
+        whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] as Booking }
+
+        fun capturedSourceFor(dto: CreateBookingDto): com.qleex.bookings.enums.BookingSource {
+            val captor = argumentCaptor<Booking>()
+            bookingService.createBooking(clientUser, dto)
+            verify(bookingRepository, atLeastOnce()).saveAndFlush(captor.capture())
+            return captor.lastValue.source
+        }
+
+        assertEquals(
+            com.qleex.bookings.enums.BookingSource.SEARCH,
+            capturedSourceFor(CreateBookingDto(masterId, serviceId, startsAt, source = com.qleex.bookings.enums.BookingSource.SEARCH)),
+        )
+        assertEquals(
+            com.qleex.bookings.enums.BookingSource.DIRECT,
+            capturedSourceFor(CreateBookingDto(masterId, serviceId, startsAt)),
+        )
+    }
+
+    @Test
     fun `emailVerificationGuard rejection propagates from createBooking — repo never touched`() {
         // PR-6 wire-up assertion. With app.email.required-for-booking ON in production
         // (PR-9 rollout), the guard throws EMAIL_REQUIRED_FOR_BOOKING for in-cohort

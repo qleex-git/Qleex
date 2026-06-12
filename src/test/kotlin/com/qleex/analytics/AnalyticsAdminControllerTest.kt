@@ -56,6 +56,8 @@ class AnalyticsAdminControllerTest {
 
     @MockitoBean lateinit var bookingFunnelQueries: com.qleex.analytics.query.BookingFunnelQueries
 
+    @MockitoBean lateinit var bookingRevenueQueries: com.qleex.analytics.query.BookingRevenueQueries
+
     @MockitoBean lateinit var adminAuditService: com.qleex.audit.AdminAuditService
 
     @MockitoBean lateinit var revenueQueries: com.qleex.analytics.query.RevenueQueries

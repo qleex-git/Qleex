@@ -1240,6 +1240,35 @@
         ],
         "type": "object"
       },
+      "ApiResponseBookingSourceBreakdownDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BookingSourceBreakdownDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponseBulkCategoryResultDto": {
         "properties": {
           "data": {
@@ -7928,6 +7957,24 @@
         ],
         "type": "object"
       },
+      "BookingSourceBreakdownDto": {
+        "properties": {
+          "bySource": {
+            "items": {
+              "$ref": "#/components/schemas/SourceCount"
+            },
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/AnalyticsResponseMeta"
+          }
+        },
+        "required": [
+          "bySource",
+          "meta"
+        ],
+        "type": "object"
+      },
       "BookingTimelinePoint": {
         "properties": {
           "cancelled": {
@@ -8940,6 +8987,17 @@
           },
           "serviceId": {
             "format": "uuid",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "DIRECT",
+              "SEARCH",
+              "FAVORITE",
+              "REBOOK",
+              "GIFT_CARD",
+              "RECURRING"
+            ],
             "type": "string"
           },
           "startsAt": {
@@ -16564,6 +16622,32 @@
         },
         "type": "object"
       },
+      "SourceCount": {
+        "properties": {
+          "bookings": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "completed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "revenueKopecks": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bookings",
+          "completed",
+          "revenueKopecks",
+          "source"
+        ],
+        "type": "object"
+      },
       "StaffAccessReviewDto": {
         "properties": {
           "createdAt": {
@@ -19215,6 +19299,46 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseBookingAnalyticsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analytics-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/analytics/bookings-by-source": {
+      "get": {
+        "operationId": "bookingsBySource",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBookingSourceBreakdownDto"
                 }
               }
             },

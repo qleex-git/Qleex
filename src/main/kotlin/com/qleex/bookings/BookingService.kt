@@ -4,6 +4,7 @@ import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.entity.BookingServiceItem
+import com.qleex.bookings.enums.BookingSource
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.intent.BookingIntentService
 import com.qleex.bookings.recurring.RecurringBookingService
@@ -217,6 +218,7 @@ class BookingService(
                     startsAt = dto.startsAt,
                     endsAt = endsAt,
                     status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
+                    source = dto.source ?: if (dto.giftCardCode != null) BookingSource.GIFT_CARD else BookingSource.DIRECT,
                     paymentMode = paymentMode,
                     servicePriceSnapshotKopecks = bundle.totalPriceKopecks,
                     depositPercentSnapshot = paymentFlowProperties.depositPercent,

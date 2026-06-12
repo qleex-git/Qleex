@@ -204,6 +204,7 @@ class RescheduleCommandService(
                     startsAt = dto.startsAt,
                     endsAt = endsAt,
                     status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
+                    source = com.qleex.bookings.enums.BookingSource.REBOOK,
                     paymentMode = oldBooking.paymentMode,
                     servicePriceSnapshotKopecks = totalPriceKopecks,
                     depositPercentSnapshot = paymentFlowProperties.depositPercent,

@@ -4,7 +4,9 @@ import com.qleex.analytics.alerting.AlertingService
 import com.qleex.analytics.alerting.dto.AlertIncidentDto
 import com.qleex.analytics.catalog.EventQualityDto
 import com.qleex.analytics.catalog.EventQualityMetrics
+import com.qleex.analytics.dto.AnalyticsResponseMeta
 import com.qleex.analytics.dto.BookingAnalyticsDto
+import com.qleex.analytics.dto.BookingSourceBreakdownDto
 import com.qleex.analytics.dto.ClientInsightsDto
 import com.qleex.analytics.dto.CohortRetentionDto
 import com.qleex.analytics.dto.FunnelDto
@@ -27,6 +29,7 @@ import com.qleex.analytics.dto.SupportAnalyticsDto
 import com.qleex.analytics.dto.TrustSafetyDto
 import com.qleex.analytics.dto.UserAnalyticsDto
 import com.qleex.analytics.query.BookingFunnelQueries
+import com.qleex.analytics.query.BookingRevenueQueries
 import com.qleex.analytics.query.ClientInsightsQueries
 import com.qleex.analytics.query.CohortQueries
 import com.qleex.analytics.query.GeographicQueries
@@ -78,6 +81,7 @@ class AnalyticsAdminController(
     private val cohortQueries: CohortQueries,
     private val trustSafetyQueries: TrustSafetyQueries,
     private val bookingFunnelQueries: BookingFunnelQueries,
+    private val bookingRevenueQueries: BookingRevenueQueries,
     private val alertingService: AlertingService,
     private val eventQualityMetrics: EventQualityMetrics,
     private val guardrails: QueryGuardrailProperties,
@@ -180,6 +184,18 @@ class AnalyticsAdminController(
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
     ): ResponseEntity<ApiResponse<FunnelDto>> =
         ResponseEntity.ok(ApiResponse.success(bookingFunnelQueries.getFunnel(period(from, to))))
+
+    @GetMapping("/bookings-by-source")
+    @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
+    fun bookingsBySource(
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<BookingSourceBreakdownDto>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(
+            ApiResponse.success(BookingSourceBreakdownDto(AnalyticsResponseMeta.from(p), bookingRevenueQueries.bySource(p))),
+        )
+    }
 
     // --- Batch 2: Per-master dashboard ---
 

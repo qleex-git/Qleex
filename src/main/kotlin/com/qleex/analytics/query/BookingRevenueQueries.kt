@@ -84,6 +84,28 @@ class BookingRevenueQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
         period.fromInstant, period.toInstant,
     )
 
+    /** Booking channel breakdown for the period: count, completed, realized revenue per source. */
+    fun bySource(period: AnalyticsPeriod): List<com.qleex.analytics.dto.SourceCount> {
+        val rows = em.nativeQueryRows(
+            """
+            SELECT source, COUNT(*),
+                   COUNT(*) FILTER (WHERE status = 'COMPLETED'),
+                   COALESCE(SUM(service_price_snapshot_kopecks) FILTER (WHERE status = 'COMPLETED'), 0)
+            FROM bookings WHERE created_at >= ?1 AND created_at < ?2
+            GROUP BY source ORDER BY 2 DESC
+            """.trimIndent(),
+            period.fromInstant, period.toInstant,
+        )
+        return rows.map {
+            com.qleex.analytics.dto.SourceCount(
+                source = it[0] as String,
+                bookings = (it[1] as Number).toLong(),
+                completed = (it[2] as Number).toLong(),
+                revenueKopecks = (it[3] as Number).toLong(),
+            )
+        }
+    }
+
     /** Daily realized gross, bucketed by UTC day so it aligns with the payment timeline. */
     fun grossByDay(period: AnalyticsPeriod): List<Pair<LocalDate, Long>> {
         val rows = em.nativeQueryRows(
