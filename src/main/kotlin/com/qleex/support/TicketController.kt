@@ -59,4 +59,14 @@ class TicketController(
     ): ResponseEntity<ApiResponse<TicketReplyDto>> =
         ResponseEntity.status(HttpStatus.CREATED)
             .body(ApiResponse.success(supportTicketService.addReply(user, id, dto)))
+
+    @PostMapping("/{id}/rating")
+    fun rateTicket(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: com.qleex.support.dto.RateTicketDto,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        supportTicketService.rateTicket(user, id, dto)
+        return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
 }

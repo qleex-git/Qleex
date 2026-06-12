@@ -46,6 +46,7 @@ import java.util.concurrent.TimeUnit
 class SupportTicketService(
     private val ticketRepository: SupportTicketRepository,
     private val replyRepository: TicketReplyRepository,
+    private val ticketRatingRepository: com.qleex.support.repository.TicketRatingRepository,
     private val bookingRepository: BookingRepository,
     private val userRepository: com.qleex.users.repository.UserRepository,
     private val outboxService: OutboxService,
@@ -287,6 +288,32 @@ class SupportTicketService(
             notifyAssigneeOfNewAssignment(ticket, actor)
         }
         return SupportTicketDto.from(ticket)
+    }
+
+    /**
+     * CSAT: the ticket author rates a resolved/closed ticket once. Author-only + resolved-only +
+     * one-per-ticket are all enforced here; never trust the client.
+     */
+    @org.springframework.transaction.annotation.Transactional
+    fun rateTicket(user: User, ticketId: UUID, dto: com.qleex.support.dto.RateTicketDto) {
+        val ticket = findTicketOrThrow(ticketId)
+        if (ticket.author.id != user.id) {
+            throw org.springframework.security.access.AccessDeniedException("Можно оценивать только свои тикеты")
+        }
+        if (ticket.status != TicketStatus.RESOLVED && ticket.status != TicketStatus.CLOSED) {
+            throw BusinessRuleException("Оценить можно только решённый тикет")
+        }
+        if (ticketRatingRepository.existsByTicketId(ticketId)) {
+            throw BusinessRuleException("Тикет уже оценён")
+        }
+        ticketRatingRepository.save(
+            com.qleex.support.entity.TicketRating(
+                ticket = ticket, user = user, score = dto.score,
+                comment = com.qleex.common.TextNormalizer.normalizeOrNull(dto.comment, 1000),
+                createdAt = Instant.now(clock),
+            ),
+        )
+        auditService.log("TICKET_RATED", user.id, "TICKET", ticketId.toString())
     }
 
     // --- Helpers ---

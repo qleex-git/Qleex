@@ -37,6 +37,8 @@ class SupportTicketServiceTest {
 
     @Mock lateinit var replyRepository: TicketReplyRepository
 
+    @Mock lateinit var ticketRatingRepository: com.qleex.support.repository.TicketRatingRepository
+
     @Mock lateinit var bookingRepository: BookingRepository
 
     @Mock lateinit var userRepository: UserRepository
@@ -118,6 +120,7 @@ class SupportTicketServiceTest {
         service = SupportTicketService(
             ticketRepository = ticketRepository,
             replyRepository = replyRepository,
+            ticketRatingRepository = ticketRatingRepository,
             bookingRepository = bookingRepository,
             userRepository = userRepository,
             outboxService = outboxService,
@@ -131,6 +134,48 @@ class SupportTicketServiceTest {
     }
 
     // --- createTicket ---
+
+    // --- rateTicket (CSAT) ---
+
+    @Test
+    fun `rateTicket saves rating for author on resolved ticket`() {
+        val ticket = sampleTicket(author = clientUser, status = TicketStatus.RESOLVED)
+        whenever(ticketRepository.findById(ticketId)).thenReturn(java.util.Optional.of(ticket))
+        whenever(ticketRatingRepository.existsByTicketId(ticketId)).thenReturn(false)
+
+        service.rateTicket(clientUser, ticketId, com.qleex.support.dto.RateTicketDto(score = 5, comment = "Спасибо"))
+
+        verify(ticketRatingRepository).save(org.mockito.kotlin.any())
+    }
+
+    @Test
+    fun `rateTicket rejects non-author`() {
+        val ticket = sampleTicket(author = clientUser, status = TicketStatus.RESOLVED)
+        whenever(ticketRepository.findById(ticketId)).thenReturn(java.util.Optional.of(ticket))
+        org.junit.jupiter.api.assertThrows<org.springframework.security.access.AccessDeniedException> {
+            service.rateTicket(otherUser, ticketId, com.qleex.support.dto.RateTicketDto(score = 5))
+        }
+        verify(ticketRatingRepository, org.mockito.kotlin.never()).save(org.mockito.kotlin.any())
+    }
+
+    @Test
+    fun `rateTicket rejects unresolved ticket`() {
+        val ticket = sampleTicket(author = clientUser, status = TicketStatus.OPEN)
+        whenever(ticketRepository.findById(ticketId)).thenReturn(java.util.Optional.of(ticket))
+        org.junit.jupiter.api.assertThrows<com.qleex.common.exception.BusinessRuleException> {
+            service.rateTicket(clientUser, ticketId, com.qleex.support.dto.RateTicketDto(score = 4))
+        }
+    }
+
+    @Test
+    fun `rateTicket rejects duplicate rating`() {
+        val ticket = sampleTicket(author = clientUser, status = TicketStatus.CLOSED)
+        whenever(ticketRepository.findById(ticketId)).thenReturn(java.util.Optional.of(ticket))
+        whenever(ticketRatingRepository.existsByTicketId(ticketId)).thenReturn(true)
+        org.junit.jupiter.api.assertThrows<com.qleex.common.exception.BusinessRuleException> {
+            service.rateTicket(clientUser, ticketId, com.qleex.support.dto.RateTicketDto(score = 4))
+        }
+    }
 
     @Test
     fun `createTicket succeeds with GENERAL type`() {

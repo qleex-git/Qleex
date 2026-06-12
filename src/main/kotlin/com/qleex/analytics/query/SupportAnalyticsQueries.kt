@@ -109,10 +109,21 @@ class SupportAnalyticsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
             period.fromInstant, period.toInstant,
         )
 
+        // CSAT — average rating + count, by rating created_at.
+        val csatRow = em.nativeQueryRows(
+            """SELECT AVG(score), COUNT(*) FROM support_ticket_ratings
+               WHERE created_at >= ?1 AND created_at < ?2""".trimIndent(),
+            period.fromInstant, period.toInstant,
+        ).first()
+        val avgCsat = (csatRow[0] as? Number)?.toDouble()
+        val csatCount = (csatRow[1] as Number).toLong()
+
         return SupportAnalyticsDto(
             meta = meta,
             totalTickets = total,
             openTickets = openNow,
+            avgCsat = avgCsat,
+            csatCount = csatCount,
             avgFirstReplyMinutes = avgFirstReply,
             medianFirstReplyMinutes = medianFirstReply,
             p95FirstReplyMinutes = p95FirstReply,

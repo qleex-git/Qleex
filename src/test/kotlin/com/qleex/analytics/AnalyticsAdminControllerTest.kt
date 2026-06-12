@@ -384,6 +384,8 @@ class AnalyticsAdminControllerTest {
             backlog = com.qleex.analytics.dto.SupportBacklogDto(5, 3, 1, 1, 4),
             agentWorkload = emptyList(),
             isBackfilledDataIncluded = false,
+            avgCsat = 4.5,
+            csatCount = 12,
         )
         whenever(supportAnalyticsQueries.getSupportAnalytics(any())).thenReturn(dto)
 

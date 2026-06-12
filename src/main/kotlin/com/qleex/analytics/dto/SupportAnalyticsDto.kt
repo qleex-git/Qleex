@@ -7,6 +7,8 @@ data class SupportAnalyticsDto(
     override val meta: AnalyticsResponseMeta,
     val totalTickets: Long,
     val openTickets: Long,
+    val avgCsat: Double?,
+    val csatCount: Long,
     val avgFirstReplyMinutes: Double?,
     val medianFirstReplyMinutes: Double?,
     val p95FirstReplyMinutes: Double?,

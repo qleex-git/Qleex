@@ -13877,6 +13877,25 @@
         ],
         "type": "object"
       },
+      "RateTicketDto": {
+        "properties": {
+          "comment": {
+            "maxLength": 1000,
+            "minLength": 0,
+            "type": "string"
+          },
+          "score": {
+            "format": "int32",
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "score"
+        ],
+        "type": "object"
+      },
       "RatingCount": {
         "properties": {
           "count": {
@@ -17020,6 +17039,10 @@
             },
             "type": "array"
           },
+          "avgCsat": {
+            "format": "double",
+            "type": "number"
+          },
           "avgFirstReplyMinutes": {
             "format": "double",
             "type": "number"
@@ -17058,6 +17081,10 @@
               "type": "integer"
             },
             "type": "object"
+          },
+          "csatCount": {
+            "format": "int64",
+            "type": "integer"
           },
           "isBackfilledDataIncluded": {
             "type": "boolean"
@@ -17099,6 +17126,7 @@
           "bySeverity",
           "byStatus",
           "byType",
+          "csatCount",
           "isBackfilledDataIncluded",
           "meta",
           "openTickets",
@@ -30818,6 +30846,47 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseTicketDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ticket-controller"
+        ]
+      }
+    },
+    "/api/v1/app/tickets/{id}/rating": {
+      "post": {
+        "operationId": "rateTicket",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RateTicketDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseUnit"
                 }
               }
             },
