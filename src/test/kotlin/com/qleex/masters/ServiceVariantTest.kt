@@ -143,7 +143,7 @@ class ServiceVariantTest {
             serviceVariantRepository,
             reviewRepository,
             slugService, slugHistoryRepository, bookingRepository,
-            userAuthIdentityRepository, intakeFormRepository,
+            userAuthIdentityRepository, mock<com.qleex.users.repository.UserRepository>(), intakeFormRepository,
             bookingOutcomeAggregator,
             mock<com.qleex.salons.repository.SalonRepository>(),
             com.qleex.common.config.CommissionProperties(),

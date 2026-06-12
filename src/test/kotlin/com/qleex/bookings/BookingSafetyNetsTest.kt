@@ -239,6 +239,7 @@ class BookingSafetyNetsTest {
             slugHistoryRepository,
             bookingRepository,
             userAuthIdentityRepository,
+            mock<com.qleex.users.repository.UserRepository>(),
             masterIntakeFormRepository,
             bookingOutcomeAggregator,
             mock<com.qleex.salons.repository.SalonRepository>(),

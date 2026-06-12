@@ -34,6 +34,7 @@ import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.UserAuthIdentityRepository
+import com.qleex.users.repository.UserRepository
 import org.springframework.cache.annotation.CacheEvict
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -65,6 +66,7 @@ class MasterProfileService(
     private val slugHistoryRepository: MasterSlugHistoryRepository,
     private val bookingRepository: BookingRepository,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
+    private val userRepository: UserRepository,
     private val intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository,
     private val bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator,
     private val salonRepository: com.qleex.salons.repository.SalonRepository,
@@ -134,7 +136,6 @@ class MasterProfileService(
         }
         validateGeoFields(dto)
         validatePolishFields(dto)
-        validateDisplayNameContainsRegistrationName(user, dto.displayName)
         val resolved = resolveCity(dto)
         val slug = slugService.generateSlug(dto.displayName)
         val effectiveProfileType = dto.profileType ?: com.qleex.masters.enums.MasterProfileType.INDIVIDUAL
@@ -191,6 +192,7 @@ class MasterProfileService(
             ensureSalonForOwner(user, profile.displayName)
         }
 
+        syncAccountName(user, dto.displayName)
         updateCompleteness(profile)
         return buildProfileDto(profile)
     }
@@ -203,12 +205,7 @@ class MasterProfileService(
         val resolved = resolveCity(dto)
         val profile = masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Профиль мастера не найден")
-        // Validate only when the display name actually changes — a full-snapshot
-        // save (e.g. switching profile type) must not brick a legacy profile
-        // whose stored name predates this rule or a since-changed registration name.
-        if (dto.displayName != profile.displayName) {
-            validateDisplayNameContainsRegistrationName(user, dto.displayName)
-        }
+        syncAccountName(user, dto.displayName)
         profile.displayName = dto.displayName
         profile.avatarUrl = dto.avatarUrl
         profile.bio = dto.bio
@@ -409,25 +406,19 @@ class MasterProfileService(
     // ── V3 polish-field validation + XSS-safe cleaning ──
 
     /**
-     * The public display name must contain the user's registration name (the
-     * name shown in the app header / "Имя регистрации"). Case-insensitive,
-     * whitespace-normalised containment. Skipped when the user has no
-     * registration name (phone/email-only accounts) — there is nothing to
-     * require containment of.
+     * Single source of truth for the master's name: the profile display name IS the account name.
+     * Saving the profile mirrors displayName onto user.name so the sidebar / TopBar / admin / audit
+     * all show the same value the master typed. Blank is ignored (never wipes the account name —
+     * displayName is required min-1 anyway). The user entity from @AuthenticationPrincipal is
+     * detached, so it must be saved explicitly (mirrors WhoamiController.updateMe).
      */
-    private fun validateDisplayNameContainsRegistrationName(user: User, displayName: String) {
-        val registrationName = user.name?.trim()?.takeIf { it.isNotEmpty() } ?: return
-        if (!normalizeForNameMatch(displayName).contains(normalizeForNameMatch(registrationName))) {
-            throw BusinessRuleException(
-                "Имя профиля должно содержать ваше имя из регистрации: «$registrationName»",
-                ErrorCode.DISPLAY_NAME_MISMATCH,
-            )
+    private fun syncAccountName(user: User, displayName: String) {
+        val name = displayName.trim().takeIf { it.isNotEmpty() } ?: return
+        if (user.name != name) {
+            user.name = name
+            userRepository.save(user)
         }
     }
-
-    /** Lowercase + collapse internal whitespace so "  Анна   Иванова " matches "анна иванова". */
-    private fun normalizeForNameMatch(value: String): String =
-        value.trim().lowercase().replace(Regex("\\s+"), " ")
 
     /** Specialization keys must be in the curated allowlist; workingSince ≤ current year. */
     private fun validatePolishFields(dto: UpsertMasterProfileDto) {

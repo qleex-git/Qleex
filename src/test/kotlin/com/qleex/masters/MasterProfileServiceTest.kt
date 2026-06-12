@@ -71,6 +71,7 @@ class MasterProfileServiceTest {
     @Mock lateinit var recurringBookingService: com.qleex.bookings.recurring.RecurringBookingService
 
     @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
+    @Mock lateinit var userRepository: com.qleex.users.repository.UserRepository
 
     @Mock lateinit var nextSlotService: com.qleex.bookings.NextSlotService
 
@@ -176,6 +177,7 @@ class MasterProfileServiceTest {
             slugHistoryRepository,
             bookingRepository,
             userAuthIdentityRepository,
+            userRepository,
             intakeFormRepository,
             bookingOutcomeAggregator,
             mock<com.qleex.salons.repository.SalonRepository>(),
@@ -749,65 +751,26 @@ class MasterProfileServiceTest {
         assertThrows(NotFoundException::class.java) { service.updateBufferMinutes(user, 15) }
     }
 
-    // --- displayName must contain registration name ---
+    // --- displayName is the single source of truth for the account name ---
 
     @Test
-    fun `createProfile rejects a displayName that does not contain the registration name`() {
-        val user = testUser(id = userId, role = Role.MASTER, name = "Анна")
-        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
-        val dto = UpsertMasterProfileDto(displayName = "Студия красоты", city = "Москва")
-
-        val ex = assertThrows(BusinessRuleException::class.java) { service.createProfile(user, dto) }
-        assertTrue(ex.message!!.contains("Анна"))
-    }
-
-    @Test
-    fun `createProfile accepts case-insensitive containment of the registration name`() {
+    fun `createProfile accepts any displayName and mirrors it onto the account name`() {
         mockCreateRepos()
-        val user = testUser(id = userId, role = Role.MASTER, name = "Анна")
-        val dto = UpsertMasterProfileDto(displayName = "Студия АННА Иванова", city = "Москва")
+        val user = testUser(id = userId, role = Role.MASTER, name = "Администратор")
+        // Freely different from the registration name — no containment rule anymore.
+        val dto = UpsertMasterProfileDto(displayName = "Студия Красоты", city = "Москва")
 
         val result = service.createProfile(user, dto)
-        assertEquals("Студия АННА Иванова", result.displayName)
+
+        assertEquals("Студия Красоты", result.displayName)
+        assertEquals("Студия Красоты", user.name) // account name follows the profile name
+        verify(userRepository).save(user)
     }
 
     @Test
-    fun `createProfile skips the rule when the registration name is null`() {
-        mockCreateRepos()
-        val user = testUser(id = userId, role = Role.MASTER, name = null)
-        val dto = UpsertMasterProfileDto(displayName = "Любое Имя", city = "Москва")
-
-        val result = service.createProfile(user, dto)
-        assertEquals("Любое Имя", result.displayName)
-    }
-
-    @Test
-    fun `createProfile normalizes whitespace when matching the registration name`() {
-        mockCreateRepos()
-        val user = testUser(id = userId, role = Role.MASTER, name = "  Анна   Иванова ")
-        val dto = UpsertMasterProfileDto(displayName = "Мастер Анна Иванова", city = "Москва")
-
-        val result = service.createProfile(user, dto)
-        assertEquals("Мастер Анна Иванова", result.displayName)
-    }
-
-    @Test
-    fun `updateProfile rejects a changed displayName that drops the registration name`() {
-        val user = testUser(id = userId, role = Role.MASTER, name = "Анна")
+    fun `updateProfile mirrors a changed displayName onto the account name`() {
+        val user = testUser(id = userId, role = Role.MASTER, name = "Анна Мастер")
         val profile = testMasterProfile(user).apply { displayName = "Анна Мастер" }
-        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
-        val dto = UpsertMasterProfileDto(displayName = "Салон Красоты", city = "Москва")
-
-        assertThrows(BusinessRuleException::class.java) { service.updateProfile(user, dto) }
-    }
-
-    @Test
-    fun `updateProfile allows saving an unchanged legacy displayName that violates the rule`() {
-        // Registration name changed AFTER the profile was created, or the rule
-        // post-dates the profile. A full-snapshot save (e.g. editing bio) re-sends
-        // the same old displayName — must NOT be bricked.
-        val user = testUser(id = userId, role = Role.MASTER, name = "Анна")
-        val profile = testMasterProfile(user).apply { displayName = "Салон Красоты" }
         whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
         whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
@@ -815,10 +778,13 @@ class MasterProfileServiceTest {
         whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
         whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
         whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
-        val dto = UpsertMasterProfileDto(displayName = "Салон Красоты", city = "Москва", bio = "новое био")
+        val dto = UpsertMasterProfileDto(displayName = "Салон Красоты", city = "Москва")
 
         val result = service.updateProfile(user, dto)
+
         assertEquals("Салон Красоты", result.displayName)
+        assertEquals("Салон Красоты", user.name)
+        verify(userRepository).save(user)
     }
 
     // --- addService ---
@@ -1610,14 +1576,14 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.searchMasters(
             isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
             eq(100000), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(),
-         any(), anyOrNull(), any(),)).thenReturn(emptyList())
+            any(), anyOrNull(), any(),)).thenReturn(emptyList())
 
         catalogService.listMasters(filters(priceMin = 1000))
 
         verify(masterProfileRepository).searchMasters(
             isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
             eq(100000), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(),
-         any(), anyOrNull(), any(),)
+            any(), anyOrNull(), any(),)
     }
 
     @Test
@@ -1625,14 +1591,14 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.searchMasters(
             isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
             eq(100000), eq(300000), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(),
-         any(), anyOrNull(), any(),)).thenReturn(emptyList())
+            any(), anyOrNull(), any(),)).thenReturn(emptyList())
 
         catalogService.listMasters(filters(priceMin = 1000, priceMax = 3000))
 
         verify(masterProfileRepository).searchMasters(
             isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
             eq(100000), eq(300000), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(),
-         any(), anyOrNull(), any(),)
+            any(), anyOrNull(), any(),)
     }
 
     @Test
@@ -1640,14 +1606,14 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.searchMasters(
             isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
             isNull(), isNull(), eq(4.0), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(),
-         any(), anyOrNull(), any(),)).thenReturn(emptyList())
+            any(), anyOrNull(), any(),)).thenReturn(emptyList())
 
         catalogService.listMasters(filters(minRating = 4.0))
 
         verify(masterProfileRepository).searchMasters(
             isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
             isNull(), isNull(), eq(4.0), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(),
-         any(), anyOrNull(), any(),)
+            any(), anyOrNull(), any(),)
     }
 
     @Test
@@ -1656,14 +1622,14 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.searchMasters(
             isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
             isNull(), isNull(), isNull(), eq(true), eq(today), eq("MONDAY"), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(),
-         any(), anyOrNull(), any(),)).thenReturn(emptyList())
+            any(), anyOrNull(), any(),)).thenReturn(emptyList())
 
         catalogService.listMasters(filters(availableToday = true))
 
         verify(masterProfileRepository).searchMasters(
             isNull(), isNull(), isNull(), eq("DEFAULT"), isNull(),
             isNull(), isNull(), isNull(), eq(true), eq(today), eq("MONDAY"), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(),
-         any(), anyOrNull(), any(),)
+            any(), anyOrNull(), any(),)
     }
 
     // --- Tiered (avito-style) mode derivation ---
@@ -1678,7 +1644,7 @@ class MasterProfileServiceTest {
         verify(masterProfileRepository).searchMasters(
             eq("окраш"), isNull(), isNull(), eq("DEFAULT"), eq("COLORING"),
             isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(),
-         any(), anyOrNull(), eq(true),)
+            any(), anyOrNull(), eq(true),)
     }
 
     @Test
@@ -1688,7 +1654,7 @@ class MasterProfileServiceTest {
         verify(masterProfileRepository).searchMasters(
             eq("окраш"), isNull(), isNull(), eq("DEFAULT"), eq("COLORING"),
             isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(),
-         any(), anyOrNull(), eq(false),)
+            any(), anyOrNull(), eq(false),)
     }
 
     @Test
@@ -1698,7 +1664,7 @@ class MasterProfileServiceTest {
         verify(masterProfileRepository).searchMasters(
             isNull(), isNull(), isNull(), eq("DEFAULT"), eq("COLORING"),
             isNull(), isNull(), isNull(), eq(false), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(),
-         any(), anyOrNull(), eq(false),)
+            any(), anyOrNull(), eq(false),)
     }
 
     @Test
@@ -1708,7 +1674,7 @@ class MasterProfileServiceTest {
         verify(masterProfileRepository).searchMasters(
             eq("окраш"), isNull(), isNull(), eq("DEFAULT"), eq("COLORING"),
             isNull(), isNull(), isNull(), eq(true), any(), any(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), any(), any(),
-         any(), anyOrNull(), eq(false),)
+            any(), anyOrNull(), eq(false),)
     }
 
     // --- Geo fields ---
@@ -2029,7 +1995,7 @@ class MasterProfileServiceTest {
             isNull(), isNull(), isNull(), eq("DISTANCE"), isNull(),
             isNull(), isNull(), isNull(), eq(false), isNull(), isNull(),
             eq(55.75), eq(37.61), eq(10000), isNull(), isNull(), isNull(), isNull(), any(), any(),
-         any(), anyOrNull(), any(),)).thenReturn(emptyList())
+            any(), anyOrNull(), any(),)).thenReturn(emptyList())
 
         catalogService.listMasters(filters(latitude = 55.75, longitude = 37.61, sort = MasterSort.DISTANCE))
 
@@ -2037,7 +2003,7 @@ class MasterProfileServiceTest {
             isNull(), isNull(), isNull(), eq("DISTANCE"), isNull(),
             isNull(), isNull(), isNull(), eq(false), isNull(), isNull(),
             eq(55.75), eq(37.61), eq(10000), isNull(), isNull(), isNull(), isNull(), any(), any(),
-         any(), anyOrNull(), any(),)
+            any(), anyOrNull(), any(),)
     }
 
     @Test
@@ -2047,7 +2013,7 @@ class MasterProfileServiceTest {
             isNull(), isNull(), isNull(), eq("DISTANCE"), isNull(),
             isNull(), isNull(), isNull(), eq(false), isNull(), isNull(),
             eq(55.75), eq(37.61), eq(5000), isNull(), isNull(), isNull(), isNull(), any(), any(),
-         any(), anyOrNull(), any(),)).thenReturn(listOf(projection))
+            any(), anyOrNull(), any(),)).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(listOf(masterId))).thenReturn(emptyList())
 
         val result = catalogService.listMasters(filters(latitude = 55.75, longitude = 37.61, radiusKm = 5, sort = MasterSort.DISTANCE))

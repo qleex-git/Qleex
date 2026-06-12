@@ -128,6 +128,7 @@ class PortfolioServiceTest {
             slugHistoryRepository,
             bookingRepository,
             userAuthIdentityRepository,
+            mock<com.qleex.users.repository.UserRepository>(),
             intakeFormRepository,
             bookingOutcomeAggregator,
             mock<com.qleex.salons.repository.SalonRepository>(),
