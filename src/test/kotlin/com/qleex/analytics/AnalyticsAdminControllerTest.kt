@@ -48,6 +48,8 @@ class AnalyticsAdminControllerTest {
 
     @MockitoBean lateinit var masterSelfAnalyticsQueries: com.qleex.analytics.query.MasterSelfAnalyticsQueries
 
+    @MockitoBean lateinit var masterOpsQueries: com.qleex.analytics.query.MasterOpsQueries
+
     @MockitoBean lateinit var adminAuditService: com.qleex.audit.AdminAuditService
 
     @MockitoBean lateinit var revenueQueries: com.qleex.analytics.query.RevenueQueries
@@ -167,6 +169,21 @@ class AnalyticsAdminControllerTest {
         mockMvc.perform(withDates(get("/api/v1/admin/analytics/masters/$masterId/peak-times")).with(mockUser(Role.ADMIN)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.peakHours[0].hour").value(14))
+    }
+
+    @Test
+    fun `GET master ops returns operational metrics`() {
+        val masterId = java.util.UUID.fromString("00000000-0000-0000-0000-000000000010")
+        val dto = com.qleex.analytics.dto.MasterOpsDto(
+            meta = TEST_META, totalBookings = 20, completionRate = 85.0, noShowRate = 5.0,
+            cancellationRate = 10.0, responseP50Minutes = 12.0, responseP75Minutes = 40.0,
+            leadTimeMedianHours = 36.0, rebookingRate = 45.0,
+        )
+        whenever(masterOpsQueries.getOps(any(), any())).thenReturn(dto)
+
+        mockMvc.perform(withDates(get("/api/v1/admin/analytics/masters/$masterId/ops")).with(mockUser(Role.ADMIN)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.noShowRate").value(5.0))
     }
 
     @Test

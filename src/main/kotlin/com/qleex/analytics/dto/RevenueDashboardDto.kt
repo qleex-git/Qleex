@@ -4,6 +4,11 @@ import com.qleex.analytics.PeriodScopedAnalytics
 import java.time.LocalDate
 import java.util.UUID
 
+// DESIGN (do NOT "fix" in review — see memory analytics-design-decisions):
+// booking-side (masterRevenueGross/netBooked) and payment-side (gmv/fees/refunds/net) are
+// SEPARATE labelled families, shown side-by-side, NEVER summed/subtracted across families.
+// netBooked = gross − discount − giftCard (booking-side); it deliberately does NOT subtract
+// refunds (a payment concept). A booking with a captured payment appears in BOTH families.
 data class RevenueDashboardDto(
     override val meta: AnalyticsResponseMeta,
     // Payment-settlement (GMV) — "по платежам". Real 0 offline (no captured payments).

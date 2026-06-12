@@ -4239,6 +4239,35 @@
         ],
         "type": "object"
       },
+      "ApiResponseMasterOpsDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MasterOpsDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponseMasterPeakTimesDto": {
         "properties": {
           "data": {
@@ -11380,6 +11409,50 @@
           "displayName",
           "salonMasterId",
           "workloadState"
+        ],
+        "type": "object"
+      },
+      "MasterOpsDto": {
+        "properties": {
+          "cancellationRate": {
+            "format": "double",
+            "type": "number"
+          },
+          "completionRate": {
+            "format": "double",
+            "type": "number"
+          },
+          "leadTimeMedianHours": {
+            "format": "double",
+            "type": "number"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/AnalyticsResponseMeta"
+          },
+          "noShowRate": {
+            "format": "double",
+            "type": "number"
+          },
+          "rebookingRate": {
+            "format": "double",
+            "type": "number"
+          },
+          "responseP50Minutes": {
+            "format": "double",
+            "type": "number"
+          },
+          "responseP75Minutes": {
+            "format": "double",
+            "type": "number"
+          },
+          "totalBookings": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "meta",
+          "totalBookings"
         ],
         "type": "object"
       },
@@ -19253,6 +19326,55 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponsePerMasterAnalyticsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analytics-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/analytics/masters/{masterId}/ops": {
+      "get": {
+        "operationId": "perMasterOps",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "masterId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMasterOpsDto"
                 }
               }
             },

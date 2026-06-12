@@ -9,6 +9,7 @@ import com.qleex.analytics.dto.ClientInsightsDto
 import com.qleex.analytics.dto.FunnelDto
 import com.qleex.analytics.dto.GeographicAnalyticsDto
 import com.qleex.analytics.dto.MasterAnalyticsDto
+import com.qleex.analytics.dto.MasterOpsDto
 import com.qleex.analytics.dto.MasterPeakTimesDto
 import com.qleex.analytics.dto.MasterServiceBreakdownDto
 import com.qleex.analytics.dto.NotificationAnalyticsDto
@@ -26,6 +27,7 @@ import com.qleex.analytics.dto.UserAnalyticsDto
 import com.qleex.analytics.query.ClientInsightsQueries
 import com.qleex.analytics.query.GeographicQueries
 import com.qleex.analytics.query.HealthQueries
+import com.qleex.analytics.query.MasterOpsQueries
 import com.qleex.analytics.query.MasterSelfAnalyticsQueries
 import com.qleex.analytics.query.NotificationAnalyticsQueries
 import com.qleex.analytics.query.OnboardingQueries
@@ -57,6 +59,7 @@ class AnalyticsAdminController(
     private val analyticsService: AnalyticsService,
     private val perMasterQueries: PerMasterQueries,
     private val masterSelfAnalyticsQueries: MasterSelfAnalyticsQueries,
+    private val masterOpsQueries: MasterOpsQueries,
     private val perClientQueries: PerClientQueries,
     private val revenueQueries: RevenueQueries,
     private val adminAuditService: AdminAuditService,
@@ -220,6 +223,23 @@ class AnalyticsAdminController(
             entityType = "MASTER_PROFILE", entityId = masterId.toString(),
         )
         return ResponseEntity.ok(ApiResponse.success(masterSelfAnalyticsQueries.getPeakTimes(masterId, p)))
+    }
+
+    @GetMapping("/masters/{masterId}/ops")
+    @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
+    fun perMasterOps(
+        @PathVariable masterId: UUID,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<MasterOpsDto>> {
+        val p = period(from, to)
+        adminAuditService.logSensitiveRead(
+            action = "VIEW_MASTER_ANALYTICS", actor = actor, request = request,
+            entityType = "MASTER_PROFILE", entityId = masterId.toString(),
+        )
+        return ResponseEntity.ok(ApiResponse.success(masterOpsQueries.getOps(masterId, p)))
     }
 
     // --- Batch 3: Revenue dashboard ---
