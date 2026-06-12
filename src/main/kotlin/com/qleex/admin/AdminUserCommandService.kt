@@ -38,6 +38,7 @@ class AdminUserCommandService(
     private val lifecycleEmailService: LifecycleEmailService,
     private val staffRoleGrantRequestRepository: StaffRoleGrantRequestRepository,
     private val staffAuthProperties: com.qleex.auth.StaffAuthProperties,
+    private val restrictionService: com.qleex.trust.RestrictionService,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(AdminUserCommandService::class.java)
@@ -198,6 +199,14 @@ class AdminUserCommandService(
 
         val oldStatus = target.status.name
         userRepository.updateStatus(id, dto.status)
+        // Trust & safety: record the why/when/who behind a ban/suspend (enforcement stays on status).
+        when (dto.status) {
+            com.qleex.users.enums.UserStatus.BANNED ->
+                restrictionService.record(target, actor, com.qleex.trust.enums.RestrictionType.BAN, reason)
+            com.qleex.users.enums.UserStatus.SUSPENDED ->
+                restrictionService.record(target, actor, com.qleex.trust.enums.RestrictionType.SUSPEND, reason)
+            else -> {}
+        }
         adminAuditService.logDangerousAction(
             action = "CHANGE_USER_STATUS", actor = actor, request = request,
             entityType = "USER", entityId = id.toString(), reason = reason,

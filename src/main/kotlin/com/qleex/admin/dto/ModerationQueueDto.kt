@@ -9,4 +9,5 @@ data class ModerationQueueDto(
     val portfolioOldestPendingAt: Instant?,
     val reviewsPending: Long,
     val reviewsOldestPendingAt: Instant?,
+    val abuseReportsOpen: Long,
 )

@@ -10,6 +10,7 @@ import java.time.OffsetDateTime
 @Service
 class ModerationQueueService(
     private val em: EntityManager,
+    private val abuseReportService: com.qleex.trust.AbuseReportService,
 ) {
     @Transactional(readOnly = true)
     fun getQueue(): ModerationQueueDto {
@@ -38,6 +39,7 @@ class ModerationQueueService(
             portfolioOldestPendingAt = toInstant(portfolio[2]),
             reviewsPending = (reviews[0] as Number).toLong(),
             reviewsOldestPendingAt = toInstant(reviews[1]),
+            abuseReportsOpen = abuseReportService.openCount(),
         )
     }
 

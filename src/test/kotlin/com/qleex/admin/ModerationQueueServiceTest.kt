@@ -10,7 +10,10 @@ import java.time.Instant
 class ModerationQueueServiceTest {
 
     private val em: EntityManager = mock()
-    private val service = ModerationQueueService(em)
+    private val abuseReportService: com.qleex.trust.AbuseReportService = mock {
+        on { openCount() } doReturn 7L
+    }
+    private val service = ModerationQueueService(em, abuseReportService)
 
     private fun scalar(result: Any?): Query {
         val q = mock<Query>()

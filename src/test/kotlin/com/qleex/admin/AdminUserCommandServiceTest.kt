@@ -54,10 +54,11 @@ class AdminUserCommandServiceTest {
 
     private val staffRoleGrantRequestRepository: StaffRoleGrantRequestRepository = mock()
     private val staffAuthProperties = com.qleex.auth.StaffAuthProperties()
+    private val restrictionService: com.qleex.trust.RestrictionService = mock()
 
     private val service = AdminUserCommandService(
         userRepository, identityRepository, refreshTokenRepository, masterRepository, adminAuditService, lifecycleEmailService,
-        staffRoleGrantRequestRepository, staffAuthProperties, clock,
+        staffRoleGrantRequestRepository, staffAuthProperties, restrictionService, clock,
     )
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -287,7 +288,7 @@ class AdminUserCommandServiceTest {
         val superActor = testUser(id = UUID.fromString("00000000-0000-0000-0000-0000000000ff"), role = Role.SUPER_ADMIN)
         val dualControl = AdminUserCommandService(
             userRepository, identityRepository, refreshTokenRepository, masterRepository, adminAuditService, lifecycleEmailService,
-            staffRoleGrantRequestRepository, com.qleex.auth.StaffAuthProperties(dualControlRequired = true), clock,
+            staffRoleGrantRequestRepository, com.qleex.auth.StaffAuthProperties(dualControlRequired = true), restrictionService, clock,
         )
         whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(testUser(id = userId, role = Role.SUPPORT)))
         whenever(staffRoleGrantRequestRepository.existsByTargetUserIdAndStatus(eq(userId), eq(StaffRoleGrantStatus.PENDING))).thenReturn(false)
@@ -308,7 +309,7 @@ class AdminUserCommandServiceTest {
         val superActor = testUser(id = UUID.fromString("00000000-0000-0000-0000-0000000000ff"), role = Role.SUPER_ADMIN)
         val dualControl = AdminUserCommandService(
             userRepository, identityRepository, refreshTokenRepository, masterRepository, adminAuditService, lifecycleEmailService,
-            staffRoleGrantRequestRepository, com.qleex.auth.StaffAuthProperties(dualControlRequired = true), clock,
+            staffRoleGrantRequestRepository, com.qleex.auth.StaffAuthProperties(dualControlRequired = true), restrictionService, clock,
         )
         whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(testUser(id = userId, role = Role.SUPPORT)))
         whenever(staffRoleGrantRequestRepository.existsByTargetUserIdAndStatus(eq(userId), eq(StaffRoleGrantStatus.PENDING))).thenReturn(false)
