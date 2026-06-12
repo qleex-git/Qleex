@@ -306,13 +306,19 @@ class SupportTicketService(
         if (ticketRatingRepository.existsByTicketId(ticketId)) {
             throw BusinessRuleException("Тикет уже оценён")
         }
-        ticketRatingRepository.save(
-            com.qleex.support.entity.TicketRating(
-                ticket = ticket, user = user, score = dto.score,
-                comment = com.qleex.common.TextNormalizer.normalizeOrNull(dto.comment, 1000),
-                createdAt = Instant.now(clock),
-            ),
-        )
+        try {
+            ticketRatingRepository.saveAndFlush(
+                com.qleex.support.entity.TicketRating(
+                    ticket = ticket, user = user, score = dto.score,
+                    comment = com.qleex.common.TextNormalizer.normalizeOrNull(dto.comment, 1000),
+                    createdAt = Instant.now(clock),
+                ),
+            )
+        } catch (_: org.springframework.dao.DataIntegrityViolationException) {
+            // Concurrent double-rate raced past existsByTicketId; UNIQUE(ticket_id) is the real
+            // guard — surface a clean 409 instead of a 500.
+            throw BusinessRuleException("Тикет уже оценён")
+        }
         auditService.log("TICKET_RATED", user.id, "TICKET", ticketId.toString())
     }
 

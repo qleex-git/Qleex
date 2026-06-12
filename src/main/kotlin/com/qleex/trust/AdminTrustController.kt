@@ -45,8 +45,18 @@ class AdminTrustController(
         @PathVariable id: UUID,
         @Valid @RequestBody dto: AbuseReportActionDto,
         @AuthenticationPrincipal actor: User,
-    ): ResponseEntity<ApiResponse<AbuseReportDto>> =
-        ResponseEntity.ok(ApiResponse.success(abuseReportService.action(actor, id, dto)))
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<AbuseReportDto>> {
+        val result = abuseReportService.action(actor, id, dto)
+        // Moderation decisions are consequential (can lead to a restriction) — record the
+        // operator-accountability trail (actor IP/role) alongside the domain audit row.
+        adminAuditService.logDangerousAction(
+            action = "ABUSE_REPORT_ACTIONED", actor = actor, request = request,
+            entityType = "ABUSE_REPORT", entityId = id.toString(),
+            reason = "Moderation action", newValue = dto.status.name,
+        )
+        return ResponseEntity.ok(ApiResponse.success(result))
+    }
 
     @GetMapping("/users/{userId}/restrictions")
     @PreAuthorize("hasAuthority('PERM_VIEW_USERS')")

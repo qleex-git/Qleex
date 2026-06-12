@@ -80,7 +80,7 @@ class MasterSelfAnalyticsQueries(
                FROM bookings WHERE master_id = ?1 AND starts_at >= ?2 AND starts_at < ?3
                GROUP BY DATE(starts_at AT TIME ZONE 'UTC')""".trimIndent(),
             masterId, period.fromInstant, period.toInstant,
-        ).map { (it[0] as java.sql.Date).toLocalDate() to (it[1] as Number).toLong() }
+        ).map { (it[0] as java.time.LocalDate) to (it[1] as Number).toLong() }
         val bookingTimeline = zeroFilledTimeline(bookingTimelineRaw, period).map { TimelinePoint(it.first, it.second) }
 
         // Revenue timeline (by captured_at)
@@ -90,7 +90,7 @@ class MasterSelfAnalyticsQueries(
                WHERE b.master_id = ?1 AND p.captured_at >= ?2 AND p.captured_at < ?3 AND p.status = 'CAPTURED'
                GROUP BY DATE(p.captured_at)""".trimIndent(),
             masterId, period.fromInstant, period.toInstant,
-        ).map { (it[0] as java.sql.Date).toLocalDate() to (it[1] as Number).toLong() }
+        ).map { (it[0] as java.time.LocalDate) to (it[1] as Number).toLong() }
         val revenueTimeline = zeroFilledTimeline(revenueTimelineRaw, period).map { TimelinePoint(it.first, it.second) }
 
         return MasterDashboardDto(

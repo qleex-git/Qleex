@@ -321,6 +321,12 @@ class BookingServiceTest {
             com.qleex.bookings.enums.BookingSource.DIRECT,
             capturedSourceFor(CreateBookingDto(masterId, serviceId, startsAt)),
         )
+        // A client cannot self-attribute a server-only source (REBOOK/RECURRING/SALON) — it is
+        // ignored and falls back to DIRECT, so the attribution breakdown stays trustworthy.
+        assertEquals(
+            com.qleex.bookings.enums.BookingSource.DIRECT,
+            capturedSourceFor(CreateBookingDto(masterId, serviceId, startsAt, source = com.qleex.bookings.enums.BookingSource.REBOOK)),
+        )
     }
 
     @Test

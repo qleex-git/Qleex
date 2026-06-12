@@ -94,7 +94,7 @@ class SupportAnalyticsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
                WHERE created_at >= ?1 AND created_at < ?2
                GROUP BY DATE(created_at AT TIME ZONE 'UTC')""".trimIndent(),
             period.fromInstant, period.toInstant,
-        ).map { (it[0] as java.sql.Date).toLocalDate() to (it[1] as Number).toLong() }
+        ).map { (it[0] as java.time.LocalDate) to (it[1] as Number).toLong() }
 
         val timeline = zeroFilledTimeline(timelineRaw, period).map { TimelinePoint(it.first, it.second) }
 

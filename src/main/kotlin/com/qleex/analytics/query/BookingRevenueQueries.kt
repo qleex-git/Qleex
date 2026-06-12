@@ -32,6 +32,7 @@ import java.util.UUID
  * All money in kopecks (Long). Display layer converts ÷100 to rubles.
  */
 @Component
+@org.springframework.transaction.annotation.Transactional(readOnly = true)
 class BookingRevenueQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
 
     /** Realized gross revenue from completed bookings in the period (by completed_at). */

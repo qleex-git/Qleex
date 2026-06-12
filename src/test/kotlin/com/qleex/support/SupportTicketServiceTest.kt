@@ -145,7 +145,7 @@ class SupportTicketServiceTest {
 
         service.rateTicket(clientUser, ticketId, com.qleex.support.dto.RateTicketDto(score = 5, comment = "Спасибо"))
 
-        verify(ticketRatingRepository).save(org.mockito.kotlin.any())
+        verify(ticketRatingRepository).saveAndFlush(org.mockito.kotlin.any())
     }
 
     @Test

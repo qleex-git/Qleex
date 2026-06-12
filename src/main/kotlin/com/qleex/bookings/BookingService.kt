@@ -73,6 +73,9 @@ class BookingService(
     private val log = LoggerFactory.getLogger(javaClass)
 
     companion object {
+        /** Booking sources a client may legitimately self-report on POST /app/bookings. The rest
+         *  (REBOOK/RECURRING/SALON/GIFT_CARD) are assigned server-side by their own flows. */
+        val CLIENT_SETTABLE_SOURCES = setOf(BookingSource.DIRECT, BookingSource.SEARCH, BookingSource.FAVORITE)
         const val MIN_LEAD_TIME_MINUTES = 30L
         const val MAX_LATE_CANCELLATIONS = 3
         const val LATE_CANCELLATION_WINDOW_DAYS = 7L
@@ -218,9 +221,13 @@ class BookingService(
                     startsAt = dto.startsAt,
                     endsAt = endsAt,
                     status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
+                    // Channel attribution. Only client-observable entry points are trustable from the
+                    // request body; REBOOK/RECURRING/SALON are set server-side by their own flows, so a
+                    // client supplying them is ignored (would otherwise corrupt the source breakdown).
                     // GIFT_CARD only when a gift card is actually applied (payments on) — never attribute
                     // GIFT_CARD to a booking where the code was ignored offline.
-                    source = dto.source ?: if (paymentsEnabled && dto.giftCardCode != null) BookingSource.GIFT_CARD else BookingSource.DIRECT,
+                    source = dto.source?.takeIf { it in CLIENT_SETTABLE_SOURCES }
+                        ?: if (paymentsEnabled && dto.giftCardCode != null) BookingSource.GIFT_CARD else BookingSource.DIRECT,
                     paymentMode = paymentMode,
                     servicePriceSnapshotKopecks = bundle.totalPriceKopecks,
                     depositPercentSnapshot = paymentFlowProperties.depositPercent,
