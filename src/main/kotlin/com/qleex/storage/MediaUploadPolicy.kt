@@ -5,7 +5,11 @@ import java.util.UUID
 
 object MediaUploadPolicy {
     val ALLOWED_IMAGE_TYPES = setOf("image/jpeg", "image/png", "image/webp")
-    const val MAX_FILE_SIZE = 5L * 1024 * 1024
+
+    /** Single source of truth for the max upload size across every photo surface (portfolio,
+     *  avatar, salon, review, visit). 20 MB covers high-quality example/work photos; the thumbnail
+     *  pipeline subsamples on decode so megapixel count never blows the heap (see ImageProcessingHandler). */
+    const val MAX_FILE_SIZE = 20L * 1024 * 1024
 
     fun generateKey(prefix: String, userId: UUID, ext: String): String =
         "$prefix/$userId/${UUID.randomUUID()}.$ext"

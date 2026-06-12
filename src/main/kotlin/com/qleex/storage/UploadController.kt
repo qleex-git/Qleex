@@ -36,7 +36,6 @@ class UploadController(
         // GIF is intentionally excluded — ImageProcessingHandler pipeline is not tested against animated formats
         // and accepting GIFs here would leave orphan S3 objects when downstream validation rejects them.
         private val ALLOWED_TYPES = setOf("image/jpeg", "image/jpg", "image/png", "image/webp")
-        private const val MAX_FILE_SIZE = 5L * 1024 * 1024 // 5 MB
     }
 
     private val uploadBuckets = Caffeine.newBuilder()
@@ -53,8 +52,8 @@ class UploadController(
         if (normalizedType !in ALLOWED_TYPES) {
             throw BusinessRuleException("Допускаются только изображения (jpeg, png, webp)")
         }
-        if (dto.fileSize > MAX_FILE_SIZE) {
-            throw BusinessRuleException("Размер файла не должен превышать 5 МБ")
+        if (dto.fileSize > MediaUploadPolicy.MAX_FILE_SIZE) {
+            throw BusinessRuleException("Размер файла не должен превышать 20 МБ")
         }
 
         val bucket = uploadBuckets.get(user.id!!) { createBucket() }!!

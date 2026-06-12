@@ -61,7 +61,7 @@ class VisitPhotoService(
             )
         )
 
-        val uploadUrl = storageService.generatePresignedUploadUrl(key, dto.contentType, 10 * 1024 * 1024)
+        val uploadUrl = storageService.generatePresignedUploadUrl(key, dto.contentType, com.qleex.storage.MediaUploadPolicy.MAX_FILE_SIZE)
         return UploadUrlResponse(uploadUrl = uploadUrl, photoId = photo.id!!)
     }
 

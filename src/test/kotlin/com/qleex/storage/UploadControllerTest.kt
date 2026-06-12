@@ -107,7 +107,7 @@ class UploadControllerTest {
             post(url)
                 .with(mockUser())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(requestBody(fileSize = 10 * 1024 * 1024)),
+                .content(requestBody(fileSize = 21 * 1024 * 1024)), // over the 20 MB cap
         )
             .andExpect(status().isConflict)
     }

@@ -115,6 +115,23 @@ class ImageProcessingHandlerTest {
     }
 
     @Test
+    fun `large source is subsampled on decode and still produces both variants`() {
+        // 4096px long side → integer subsample factor 2 → decoded bitmap bounded; variants still made.
+        val img = BufferedImage(4096, 64, BufferedImage.TYPE_INT_RGB)
+        val out = ByteArrayOutputStream()
+        ImageIO.write(img, "jpg", out)
+        whenever(storageService.downloadObject(storageKey)).thenReturn(out.toByteArray())
+        val photo = stubPhoto()
+        whenever(photoRepository.findById(photoId)).thenReturn(Optional.of(photo))
+        whenever(storageService.getPublicUrl(any())).thenReturn("https://example.com/thumb.jpg")
+
+        handler.handle(DomainEventType.IMAGE_PROCESSING_REQUESTED, payload())
+
+        verify(storageService, times(2)).uploadObject(any(), any(), eq("image/jpeg"))
+        assertEquals(ModerationStatus.APPROVED, photo.moderationStatus)
+    }
+
+    @Test
     fun `undecodable format (valid magic, no ImageIO reader) skips variants without rejecting`() {
         // Valid WebP magic bytes (RIFF????WEBP) but not a decodable frame — mirrors a real WebP
         // upload on a JVM with no WebP ImageIO reader. Must NOT dead-letter or reject; the photo

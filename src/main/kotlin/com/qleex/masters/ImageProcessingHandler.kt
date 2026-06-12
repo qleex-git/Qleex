@@ -16,6 +16,7 @@ import tools.jackson.databind.ObjectMapper
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.UUID
+import javax.imageio.ImageIO
 
 @Component
 class ImageProcessingHandler(
@@ -26,6 +27,12 @@ class ImageProcessingHandler(
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(javaClass)
+
+    private companion object {
+        /** Decoded-bitmap long-side bound for the resize pipeline — keeps heap bounded for big
+         *  sources (the medium variant is only 800px, so 2000px preserves quality with margin). */
+        const val DECODE_MAX_DIM = 2000
+    }
 
     override fun supportedTypes() = setOf(DomainEventType.IMAGE_PROCESSING_REQUESTED)
 
@@ -127,21 +134,40 @@ class ImageProcessingHandler(
     /** Resize the original to (thumb 200px, medium 800px) JPEGs. Throws if ImageIO can't decode
      *  the source format (e.g. WebP without a reader plugin) — the caller handles that gracefully. */
     private fun resizeVariants(originalBytes: ByteArray): Pair<ByteArray, ByteArray> {
+        // Decode ONCE, with subsampling, so a high-megapixel source can't blow the heap. The full
+        // BufferedImage is ~width×height×4 bytes regardless of the (≤20 MB) file size — a 50 MP photo
+        // would be ~200 MB. Subsampling on read bounds the decoded bitmap to ~DECODE_MAX_DIM, which is
+        // still well above the 800px medium so quality is preserved.
+        val decoded = decodeSubsampled(originalBytes, DECODE_MAX_DIM)
+
         val thumbOut = ByteArrayOutputStream()
-        Thumbnails.of(ByteArrayInputStream(originalBytes))
-            .size(200, 200)
-            .keepAspectRatio(true)
-            .outputFormat("jpg")
-            .toOutputStream(thumbOut)
+        Thumbnails.of(decoded).size(200, 200).keepAspectRatio(true).outputFormat("jpg").toOutputStream(thumbOut)
 
         val mediumOut = ByteArrayOutputStream()
-        Thumbnails.of(ByteArrayInputStream(originalBytes))
-            .size(800, 800)
-            .keepAspectRatio(true)
-            .outputFormat("jpg")
-            .toOutputStream(mediumOut)
+        Thumbnails.of(decoded).size(800, 800).keepAspectRatio(true).outputFormat("jpg").toOutputStream(mediumOut)
 
         return thumbOut.toByteArray() to mediumOut.toByteArray()
+    }
+
+    /** Decode with integer subsampling so the in-memory bitmap is bounded to ~maxDim on the long side.
+     *  Reads dimensions via the ImageReader without a full decode first. Throws if no reader exists. */
+    private fun decodeSubsampled(bytes: ByteArray, maxDim: Int): java.awt.image.BufferedImage {
+        ImageIO.createImageInputStream(ByteArrayInputStream(bytes)).use { iis ->
+            val readers = ImageIO.getImageReaders(iis)
+            if (!readers.hasNext()) throw java.io.IOException("No ImageIO reader for uploaded image")
+            val reader = readers.next()
+            try {
+                reader.input = iis
+                val longest = maxOf(reader.getWidth(0), reader.getHeight(0))
+                val factor = maxOf(1, longest / maxDim)
+                val param = reader.defaultReadParam.apply {
+                    if (factor > 1) setSourceSubsampling(factor, factor, 0, 0)
+                }
+                return reader.read(0, param)
+            } finally {
+                reader.dispose()
+            }
+        }
     }
 
     private fun rejectPhoto(data: ImageProcessingData) {
