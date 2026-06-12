@@ -44,6 +44,7 @@ class SupportController(
     private val assembler: AdminUserDtoAssembler,
     private val supportTicketService: SupportTicketService,
     private val supportSalonService: SupportSalonService,
+    private val adminAuditService: com.qleex.audit.AdminAuditService,
     private val clock: Clock,
 ) {
 
@@ -110,8 +111,16 @@ class SupportController(
     fun getTicketDetail(
         @AuthenticationPrincipal user: User,
         @PathVariable id: UUID,
-    ): ResponseEntity<ApiResponse<TicketDetailDto>> =
-        ResponseEntity.ok(ApiResponse.success(supportTicketService.getTicketDetail(user, id)))
+        request: jakarta.servlet.http.HttpServletRequest,
+    ): ResponseEntity<ApiResponse<TicketDetailDto>> {
+        val detail = supportTicketService.getTicketDetail(user, id)
+        // 152-ФЗ: a ticket thread is PII — record who read it (throttled, fail-open).
+        adminAuditService.logSensitiveRead(
+            action = "VIEW_SUPPORT_TICKET", actor = user, request = request,
+            entityType = "TICKET", entityId = id.toString(),
+        )
+        return ResponseEntity.ok(ApiResponse.success(detail))
+    }
 
     @PostMapping("/tickets/{id}/replies")
     @PreAuthorize("hasAuthority('PERM_REPLY_TICKET')")

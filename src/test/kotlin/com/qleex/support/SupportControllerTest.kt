@@ -54,6 +54,8 @@ class SupportControllerTest {
 
     @MockitoBean lateinit var supportSalonService: SupportSalonService
 
+    @MockitoBean lateinit var adminAuditService: com.qleex.audit.AdminAuditService
+
     @MockitoBean lateinit var jwtService: JwtService
 
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter
