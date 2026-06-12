@@ -54,6 +54,36 @@ class AbuseReportServiceTest {
     }
 
     @Test
+    fun `submit rejects self-report`() {
+        val dto = CreateAbuseReportDto(targetType = AbuseTargetType.USER, targetUserId = reporter.id, reason = "self")
+        assertThrows(BusinessRuleException::class.java) { service.submit(reporter, dto) }
+        verify(repo, never()).save(any<AbuseReport>())
+    }
+
+    @Test
+    fun `action rejects re-open to OPEN`() {
+        val admin = testUser(id = UUID.randomUUID(), role = Role.ADMIN)
+        assertThrows(BusinessRuleException::class.java) {
+            service.action(admin, UUID.randomUUID(), AbuseReportActionDto(status = AbuseReportStatus.OPEN))
+        }
+        verify(repo, never()).save(any<AbuseReport>())
+    }
+
+    @Test
+    fun `action rejects acting on an already-closed report`() {
+        val report = withId(AbuseReport(reporter = reporter, targetType = AbuseTargetType.USER, reason = "x"))
+        report.status = AbuseReportStatus.DISMISSED
+        val id = report.id!!
+        val admin = testUser(id = UUID.randomUUID(), role = Role.ADMIN)
+        whenever(repo.findById(id)).thenReturn(Optional.of(report))
+
+        assertThrows(BusinessRuleException::class.java) {
+            service.action(admin, id, AbuseReportActionDto(status = AbuseReportStatus.ACTIONED))
+        }
+        verify(repo, never()).save(any<AbuseReport>())
+    }
+
+    @Test
     fun `action updates status and reviewer`() {
         val report = withId(AbuseReport(reporter = reporter, targetType = AbuseTargetType.USER, reason = "x"))
         val id = report.id!!

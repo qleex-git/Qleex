@@ -21,7 +21,8 @@ data class UserRestrictionDto(
 ) {
     companion object {
         fun from(r: UserRestriction) = UserRestrictionDto(
-            id = r.id!!, type = r.type.name, reason = r.reason, createdById = r.createdBy.id!!,
+            id = requireNotNull(r.id), type = r.type.name, reason = r.reason,
+            createdById = requireNotNull(r.createdBy.id),
             createdAt = r.createdAt, expiresAt = r.expiresAt, liftedAt = r.liftedAt,
         )
     }
@@ -51,7 +52,7 @@ data class AbuseReportDto(
 ) {
     companion object {
         fun from(r: AbuseReport) = AbuseReportDto(
-            id = r.id!!, reporterId = r.reporter.id!!, targetUserId = r.targetUserId,
+            id = requireNotNull(r.id), reporterId = requireNotNull(r.reporter.id), targetUserId = r.targetUserId,
             targetType = r.targetType.name, contextId = r.contextId, reason = r.reason,
             status = r.status.name, createdAt = r.createdAt, reviewedAt = r.reviewedAt,
         )

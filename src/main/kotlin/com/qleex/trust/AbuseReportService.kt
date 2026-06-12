@@ -36,7 +36,11 @@ class AbuseReportService(
 
     @Transactional
     fun submit(reporter: User, dto: CreateAbuseReportDto): AbuseReportDto {
-        val bucket = buckets.get(reporter.id!!) {
+        val reporterId = requireNotNull(reporter.id) { "Authenticated reporter must have a persisted id" }
+        if (dto.targetUserId != null && dto.targetUserId == reporterId) {
+            throw BusinessRuleException("Нельзя отправить жалобу на самого себя")
+        }
+        val bucket = buckets.get(reporterId) {
             Bucket.builder().addLimit(Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofHours(1)).build()).build()
         }
         if (!bucket.tryConsume(1)) throw BusinessRuleException("Слишком много жалоб, попробуйте позже")
@@ -67,12 +71,22 @@ class AbuseReportService(
 
     @Transactional
     fun action(admin: User, reportId: UUID, dto: AbuseReportActionDto): AbuseReportDto {
+        // Reviewer-driven transitions only move a report toward a terminal/triage state.
+        // Re-opening (→ OPEN) or re-touching an already-closed report would silently rewrite
+        // the recorded decision + its actor, so both are rejected; the audit row records the
+        // resulting status so the transition is traceable.
+        if (dto.status == AbuseReportStatus.OPEN) {
+            throw BusinessRuleException("Нельзя вернуть жалобу в статус OPEN")
+        }
         val report = abuseReportRepository.findById(reportId).orElseThrow { NotFoundException("Жалоба не найдена") }
+        if (report.status == AbuseReportStatus.ACTIONED || report.status == AbuseReportStatus.DISMISSED) {
+            throw BusinessRuleException("Жалоба уже закрыта — повторное действие не допускается")
+        }
         report.status = dto.status
         report.reviewedBy = admin.id
         report.reviewedAt = Instant.now(clock)
         abuseReportRepository.save(report)
-        auditService.log("ABUSE_REPORT_ACTIONED", admin.id, "ABUSE_REPORT", reportId.toString())
+        auditService.log("ABUSE_REPORT_ACTIONED", admin.id, "ABUSE_REPORT", reportId.toString(), metadata = dto.status.name)
         return AbuseReportDto.from(report)
     }
 
