@@ -119,15 +119,18 @@ class MasterSelfAnalyticsQueries(
         val meta = AnalyticsResponseMeta.from(period)
 
         val rows = em.nativeQueryNullableRows(
+            // payments is UNIQUE(booking_id, role) — a booking can have several captured rows
+            // (deposit + tip), so COUNT(b.id) over-counts via join fan-out; COUNT(DISTINCT) fixes
+            // the counts. reviews is UNIQUE(booking_id) so it cannot fan out.
             """SELECT ms.id, ms.name,
-                 COUNT(b.id) AS bookings,
-                 COUNT(b.id) FILTER(WHERE b.status = 'COMPLETED') AS completed,
-                 COUNT(b.id) FILTER(WHERE b.status = 'CANCELLED') AS cancelled,
-                 COALESCE(SUM(p.captured_amount_kopecks) FILTER(WHERE p.status = 'CAPTURED'), 0) AS revenue,
+                 COUNT(DISTINCT b.id) AS bookings,
+                 COUNT(DISTINCT b.id) FILTER(WHERE b.status = 'COMPLETED') AS completed,
+                 COUNT(DISTINCT b.id) FILTER(WHERE b.status = 'CANCELLED') AS cancelled,
+                 COALESCE(SUM(p.captured_amount_kopecks), 0) AS revenue,
                  AVG(r.rating) AS avg_rating
                FROM master_services ms
                LEFT JOIN bookings b ON b.service_id = ms.id AND b.starts_at >= ?2 AND b.starts_at < ?3
-               LEFT JOIN payments p ON p.booking_id = b.id
+               LEFT JOIN payments p ON p.booking_id = b.id AND p.status = 'CAPTURED'
                LEFT JOIN reviews r ON r.booking_id = b.id
                WHERE ms.master_id = ?1
                GROUP BY ms.id, ms.name

@@ -3,16 +3,21 @@ package com.qleex.audit
 import com.qleex.security.ClientIpResolver
 import com.qleex.users.entity.User
 import jakarta.servlet.http.HttpServletRequest
+import org.slf4j.LoggerFactory
 import org.slf4j.MDC
+import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Service
 import tools.jackson.databind.ObjectMapper
+import java.time.Duration
 
 @Service
 class AdminAuditService(
     private val auditService: AuditService,
     private val clientIpResolver: ClientIpResolver,
     private val objectMapper: ObjectMapper,
+    private val redisTemplate: StringRedisTemplate,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
     fun logDangerousAction(
         action: String,
         actor: User,
@@ -100,6 +105,10 @@ class AdminAuditService(
         entityType: String,
         entityId: String,
     ) {
+        // De-dup: a dashboard that auto-refetches (or three sections on one page) must not write a
+        // row per poll. First read in the window is recorded; repeats within TTL are skipped.
+        // Fail-open — if Redis is unavailable, always record (audit completeness wins).
+        if (!shouldRecordSensitiveRead(action, actor, entityType, entityId)) return
         auditService.log(
             action = action,
             actorId = actor.id,
@@ -109,6 +118,21 @@ class AdminAuditService(
             ipAddress = clientIpResolver.resolve(request),
             userAgent = request.getHeader("User-Agent"),
         )
+    }
+
+    private fun shouldRecordSensitiveRead(action: String, actor: User, entityType: String, entityId: String): Boolean {
+        val key = "sensread:${actor.id}:$action:$entityType:$entityId"
+        return try {
+            // SET key 1 NX EX 300 → true only when newly set (no entry in the last 5 min).
+            redisTemplate.opsForValue().setIfAbsent(key, "1", SENSITIVE_READ_DEDUP_TTL) ?: true
+        } catch (e: Exception) {
+            log.debug("sensitive-read dedup unavailable, recording anyway: {}", e.message)
+            true
+        }
+    }
+
+    companion object {
+        private val SENSITIVE_READ_DEDUP_TTL: Duration = Duration.ofMinutes(5)
     }
 
     /**

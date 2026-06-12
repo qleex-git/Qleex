@@ -7,7 +7,10 @@ import jakarta.servlet.http.HttpServletRequest
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
 import org.slf4j.MDC
+import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.data.redis.core.ValueOperations
 import tools.jackson.databind.ObjectMapper
+import java.time.Duration
 import java.util.UUID
 
 class AdminAuditServiceTest {
@@ -15,7 +18,13 @@ class AdminAuditServiceTest {
     private val auditService: AuditService = mock()
     private val clientIpResolver: ClientIpResolver = mock()
     private val objectMapper = ObjectMapper()
-    private val adminAuditService = AdminAuditService(auditService, clientIpResolver, objectMapper)
+    private val valueOps: ValueOperations<String, String> = mock {
+        on { setIfAbsent(any(), any(), any<Duration>()) } doReturn true
+    }
+    private val redisTemplate: StringRedisTemplate = mock {
+        on { opsForValue() } doReturn valueOps
+    }
+    private val adminAuditService = AdminAuditService(auditService, clientIpResolver, objectMapper, redisTemplate)
 
     private val actorId = UUID.fromString("00000000-0000-0000-0000-000000000099")
     private val actor = testUser(id = actorId, role = Role.ADMIN)
@@ -156,6 +165,38 @@ class AdminAuditServiceTest {
             userAgent = eq("TestAgent/1.0"),
             reason = isNull(),
             requestId = anyOrNull(),
+        )
+    }
+
+    @Test
+    fun `logSensitiveRead is throttled within the dedup window`() {
+        val request = mockRequest()
+        whenever(clientIpResolver.resolve(request)).thenReturn("10.0.0.1")
+        // First call newly sets the key (record), second is a dup within TTL (skip).
+        whenever(valueOps.setIfAbsent(any(), any(), any<Duration>())).thenReturn(true, false)
+
+        adminAuditService.logSensitiveRead("VIEW_CLIENT_ANALYTICS", actor, request, "USER", "u-1")
+        adminAuditService.logSensitiveRead("VIEW_CLIENT_ANALYTICS", actor, request, "USER", "u-1")
+
+        verify(auditService, times(1)).log(
+            action = eq("VIEW_CLIENT_ANALYTICS"), actorId = eq(actorId), entityType = eq("USER"),
+            entityId = eq("u-1"), metadata = isNull(), ipAddress = anyOrNull(), userAgent = anyOrNull(),
+            reason = isNull(), requestId = anyOrNull(),
+        )
+    }
+
+    @Test
+    fun `logSensitiveRead records when redis is unavailable (fail-open)`() {
+        val request = mockRequest()
+        whenever(clientIpResolver.resolve(request)).thenReturn("10.0.0.1")
+        whenever(valueOps.setIfAbsent(any(), any(), any<Duration>())).thenThrow(RuntimeException("redis down"))
+
+        adminAuditService.logSensitiveRead("VIEW_CLIENT_ANALYTICS", actor, request, "USER", "u-2")
+
+        verify(auditService, times(1)).log(
+            action = eq("VIEW_CLIENT_ANALYTICS"), actorId = eq(actorId), entityType = eq("USER"),
+            entityId = eq("u-2"), metadata = isNull(), ipAddress = anyOrNull(), userAgent = anyOrNull(),
+            reason = isNull(), requestId = anyOrNull(),
         )
     }
 }
