@@ -4384,6 +4384,35 @@
         ],
         "type": "object"
       },
+      "ApiResponseModerationQueueDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ModerationQueueDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponseNotificationAnalyticsDto": {
         "properties": {
           "data": {
@@ -12080,6 +12109,36 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "ModerationQueueDto": {
+        "properties": {
+          "portfolioOldestPendingAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "portfolioPending": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "portfolioRejected": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reviewsOldestPendingAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reviewsPending": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "portfolioPending",
+          "portfolioRejected",
+          "reviewsPending"
         ],
         "type": "object"
       },
@@ -21165,6 +21224,26 @@
         },
         "tags": [
           "admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/moderation/queue": {
+      "get": {
+        "operationId": "queue",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseModerationQueueDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "moderation-queue-controller"
         ]
       }
     },
