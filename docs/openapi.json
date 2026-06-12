@@ -1501,6 +1501,35 @@
         ],
         "type": "object"
       },
+      "ApiResponseCohortRetentionDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CohortRetentionDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponseConnectNonceDto": {
         "properties": {
           "data": {
@@ -6751,6 +6780,35 @@
         ],
         "type": "object"
       },
+      "ApiResponseTrustSafetyDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TrustSafetyDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponseUncategorizedReportDto": {
         "properties": {
           "data": {
@@ -8693,6 +8751,53 @@
           "serviceTitle",
           "startsAt",
           "status"
+        ],
+        "type": "object"
+      },
+      "CohortRetentionDto": {
+        "properties": {
+          "cohorts": {
+            "items": {
+              "$ref": "#/components/schemas/CohortRow"
+            },
+            "type": "array"
+          },
+          "maxOffset": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/AnalyticsResponseMeta"
+          }
+        },
+        "required": [
+          "cohorts",
+          "maxOffset",
+          "meta"
+        ],
+        "type": "object"
+      },
+      "CohortRow": {
+        "properties": {
+          "cohortMonth": {
+            "type": "string"
+          },
+          "retention": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cohortMonth",
+          "retention",
+          "size"
         ],
         "type": "object"
       },
@@ -17587,6 +17692,48 @@
         ],
         "type": "object"
       },
+      "TrustSafetyDto": {
+        "properties": {
+          "deletedLast30d": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "highRiskDevices": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "legalWithdrawals": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "otpBruteForceSignals": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pendingDeletion": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "revokedDevices": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "trustedDevices": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deletedLast30d",
+          "highRiskDevices",
+          "legalWithdrawals",
+          "otpBruteForceSignals",
+          "pendingDeletion",
+          "revokedDevices",
+          "trustedDevices"
+        ],
+        "type": "object"
+      },
       "TrustedDeviceDto": {
         "properties": {
           "createdAt": {
@@ -18999,6 +19146,46 @@
         ]
       }
     },
+    "/api/v1/admin/analytics/booking-funnel": {
+      "get": {
+        "operationId": "bookingFunnel",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseFunnelDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analytics-admin-controller"
+        ]
+      }
+    },
     "/api/v1/admin/analytics/bookings": {
       "get": {
         "operationId": "bookings",
@@ -19117,6 +19304,46 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponsePerClientAnalyticsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analytics-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/analytics/cohorts": {
+      "get": {
+        "operationId": "cohorts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCohortRetentionDto"
                 }
               }
             },
@@ -19773,6 +20000,26 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseSupportAnalyticsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "analytics-admin-controller"
+        ]
+      }
+    },
+    "/api/v1/admin/analytics/trust-safety": {
+      "get": {
+        "operationId": "trustSafety",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseTrustSafetyDto"
                 }
               }
             },

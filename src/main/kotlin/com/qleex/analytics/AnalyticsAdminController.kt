@@ -6,6 +6,7 @@ import com.qleex.analytics.catalog.EventQualityDto
 import com.qleex.analytics.catalog.EventQualityMetrics
 import com.qleex.analytics.dto.BookingAnalyticsDto
 import com.qleex.analytics.dto.ClientInsightsDto
+import com.qleex.analytics.dto.CohortRetentionDto
 import com.qleex.analytics.dto.FunnelDto
 import com.qleex.analytics.dto.GeographicAnalyticsDto
 import com.qleex.analytics.dto.MasterAnalyticsDto
@@ -23,8 +24,11 @@ import com.qleex.analytics.dto.RevenueDashboardDto
 import com.qleex.analytics.dto.SearchAnalyticsDto
 import com.qleex.analytics.dto.ServiceAnalyticsDto
 import com.qleex.analytics.dto.SupportAnalyticsDto
+import com.qleex.analytics.dto.TrustSafetyDto
 import com.qleex.analytics.dto.UserAnalyticsDto
+import com.qleex.analytics.query.BookingFunnelQueries
 import com.qleex.analytics.query.ClientInsightsQueries
+import com.qleex.analytics.query.CohortQueries
 import com.qleex.analytics.query.GeographicQueries
 import com.qleex.analytics.query.HealthQueries
 import com.qleex.analytics.query.MasterOpsQueries
@@ -36,6 +40,7 @@ import com.qleex.analytics.query.PerMasterQueries
 import com.qleex.analytics.query.RevenueQueries
 import com.qleex.analytics.query.SearchAnalyticsQueries
 import com.qleex.analytics.query.SupportAnalyticsQueries
+import com.qleex.analytics.query.TrustSafetyQueries
 import com.qleex.audit.AdminAuditService
 import com.qleex.common.response.ApiResponse
 import com.qleex.users.entity.User
@@ -70,6 +75,9 @@ class AnalyticsAdminController(
     private val supportAnalyticsQueries: SupportAnalyticsQueries,
     private val geographicQueries: GeographicQueries,
     private val searchAnalyticsQueries: SearchAnalyticsQueries,
+    private val cohortQueries: CohortQueries,
+    private val trustSafetyQueries: TrustSafetyQueries,
+    private val bookingFunnelQueries: BookingFunnelQueries,
     private val alertingService: AlertingService,
     private val eventQualityMetrics: EventQualityMetrics,
     private val guardrails: QueryGuardrailProperties,
@@ -151,6 +159,27 @@ class AnalyticsAdminController(
     @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
     fun realtime(): ResponseEntity<ApiResponse<RealtimeDto>> =
         ResponseEntity.ok(ApiResponse.success(analyticsService.getRealtime()))
+
+    @GetMapping("/cohorts")
+    @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
+    fun cohorts(
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<CohortRetentionDto>> =
+        ResponseEntity.ok(ApiResponse.success(cohortQueries.getRetention(period(from, to))))
+
+    @GetMapping("/trust-safety")
+    @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
+    fun trustSafety(): ResponseEntity<ApiResponse<TrustSafetyDto>> =
+        ResponseEntity.ok(ApiResponse.success(trustSafetyQueries.getSnapshot()))
+
+    @GetMapping("/booking-funnel")
+    @PreAuthorize("hasAuthority('PERM_VIEW_ANALYTICS')")
+    fun bookingFunnel(
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<FunnelDto>> =
+        ResponseEntity.ok(ApiResponse.success(bookingFunnelQueries.getFunnel(period(from, to))))
 
     // --- Batch 2: Per-master dashboard ---
 
