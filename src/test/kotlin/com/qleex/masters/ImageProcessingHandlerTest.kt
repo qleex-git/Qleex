@@ -115,6 +115,28 @@ class ImageProcessingHandlerTest {
     }
 
     @Test
+    fun `undecodable format (valid magic, no ImageIO reader) skips variants without rejecting`() {
+        // Valid WebP magic bytes (RIFF????WEBP) but not a decodable frame — mirrors a real WebP
+        // upload on a JVM with no WebP ImageIO reader. Must NOT dead-letter or reject; the photo
+        // stays APPROVED and is served via its original url (FE falls back when thumb/medium null).
+        val webpMagic = byteArrayOf(
+            'R'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), 'F'.code.toByte(),
+            0, 0, 0, 0,
+            'W'.code.toByte(), 'E'.code.toByte(), 'B'.code.toByte(), 'P'.code.toByte(),
+        )
+        whenever(storageService.downloadObject(storageKey)).thenReturn(webpMagic)
+        val photo = stubPhoto()
+        whenever(photoRepository.findById(photoId)).thenReturn(Optional.of(photo))
+
+        handler.handle(DomainEventType.IMAGE_PROCESSING_REQUESTED, payload())
+
+        assertEquals(ModerationStatus.APPROVED, photo.moderationStatus)
+        verify(storageService, never()).uploadObject(any(), any(), any())
+        verify(storageService, never()).deleteObject(any())
+        verify(photoRepository, never()).save(photo)
+    }
+
+    @Test
     fun `invalid magic bytes rejects photo and deletes S3 object`() {
         val invalidBytes = byteArrayOf(0x00, 0x01, 0x02, 0x03, 0x04, 0x05)
         whenever(storageService.downloadObject(storageKey)).thenReturn(invalidBytes)

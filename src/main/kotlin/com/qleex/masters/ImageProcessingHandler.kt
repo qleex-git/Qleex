@@ -85,6 +85,48 @@ class ImageProcessingHandler(
             return
         }
 
+        // Resize on the JVM. Separate from the S3 upload below so a DECODE failure (no ImageIO
+        // reader for the format) is handled gracefully, while a transient S3 error still retries.
+        val variants = try {
+            resizeVariants(originalBytes)
+        } catch (e: Exception) {
+            // The bytes passed magic-byte validation but ImageIO can't decode them — the JDK ships
+            // no WebP reader and no webp-imageio plugin is on the classpath. Don't dead-letter the
+            // outbox / spam Sentry on every retry: keep the photo APPROVED and serve the original
+            // URL (the frontend falls back to `url` when thumbnailUrl/mediumUrl are null). Optimized
+            // variants just won't exist for this format. (Add com.twelvemonkeys.imageio:imageio-webp
+            // to enable real WebP thumbnails.)
+            log.warn(
+                "Thumbnail skipped for photo={} key={} — undecodable format ({}); serving original.",
+                data.photoId, data.storageKey, e.message,
+            )
+            return
+        }
+
+        val keyParts = PortfolioKeyParts.parse(data.storageKey)
+        val thumbKey = keyParts.thumbKey
+        val mediumKey = keyParts.mediumKey
+
+        storageService.uploadObject(thumbKey, variants.first, "image/jpeg")
+        storageService.uploadObject(mediumKey, variants.second, "image/jpeg")
+
+        val photo = masterPortfolioPhotoRepository.findById(data.photoId).orElse(null) ?: run {
+            log.warn("Photo {} not found, skipping variant update", data.photoId)
+            return
+        }
+        photo.thumbnailUrl = storageService.getPublicUrl(thumbKey)
+        photo.mediumUrl = storageService.getPublicUrl(mediumKey)
+        masterPortfolioPhotoRepository.save(photo)
+
+        // Evict cached master profile so clients immediately see the processed variants
+        evictMasterCache(data.masterId)
+
+        log.info("Image processing complete for photo={}: thumb={} medium={}", data.photoId, thumbKey, mediumKey)
+    }
+
+    /** Resize the original to (thumb 200px, medium 800px) JPEGs. Throws if ImageIO can't decode
+     *  the source format (e.g. WebP without a reader plugin) — the caller handles that gracefully. */
+    private fun resizeVariants(originalBytes: ByteArray): Pair<ByteArray, ByteArray> {
         val thumbOut = ByteArrayOutputStream()
         Thumbnails.of(ByteArrayInputStream(originalBytes))
             .size(200, 200)
@@ -99,25 +141,7 @@ class ImageProcessingHandler(
             .outputFormat("jpg")
             .toOutputStream(mediumOut)
 
-        val keyParts = PortfolioKeyParts.parse(data.storageKey)
-        val thumbKey = keyParts.thumbKey
-        val mediumKey = keyParts.mediumKey
-
-        storageService.uploadObject(thumbKey, thumbOut.toByteArray(), "image/jpeg")
-        storageService.uploadObject(mediumKey, mediumOut.toByteArray(), "image/jpeg")
-
-        val photo = masterPortfolioPhotoRepository.findById(data.photoId).orElse(null) ?: run {
-            log.warn("Photo {} not found, skipping variant update", data.photoId)
-            return
-        }
-        photo.thumbnailUrl = storageService.getPublicUrl(thumbKey)
-        photo.mediumUrl = storageService.getPublicUrl(mediumKey)
-        masterPortfolioPhotoRepository.save(photo)
-
-        // Evict cached master profile so clients immediately see the processed variants
-        evictMasterCache(data.masterId)
-
-        log.info("Image processing complete for photo={}: thumb={} medium={}", data.photoId, thumbKey, mediumKey)
+        return thumbOut.toByteArray() to mediumOut.toByteArray()
     }
 
     private fun rejectPhoto(data: ImageProcessingData) {
