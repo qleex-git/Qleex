@@ -135,6 +135,48 @@ class AnalyticsAdminControllerTest {
     }
 
     @Test
+    fun `GET master services returns service breakdown for admin`() {
+        val masterId = java.util.UUID.fromString("00000000-0000-0000-0000-000000000010")
+        val dto = com.qleex.analytics.dto.MasterServiceBreakdownDto(
+            meta = TEST_META,
+            services = listOf(
+                com.qleex.analytics.dto.ServiceBreakdownItem(
+                    serviceId = java.util.UUID.fromString("00000000-0000-0000-0000-000000000020"),
+                    name = "Стрижка", bookings = 5, completed = 4, cancelled = 1,
+                    revenueKopecks = 200000, avgRating = 4.8, completionRate = 80.0,
+                ),
+            ),
+        )
+        whenever(masterSelfAnalyticsQueries.getServiceBreakdown(any(), any())).thenReturn(dto)
+
+        mockMvc.perform(withDates(get("/api/v1/admin/analytics/masters/$masterId/services")).with(mockUser(Role.ADMIN)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.services[0].name").value("Стрижка"))
+    }
+
+    @Test
+    fun `GET master peak-times returns peak data for admin`() {
+        val masterId = java.util.UUID.fromString("00000000-0000-0000-0000-000000000010")
+        val dto = com.qleex.analytics.dto.MasterPeakTimesDto(
+            meta = TEST_META,
+            peakHours = listOf(com.qleex.analytics.dto.HourCount(hour = 14, count = 9)),
+            peakDays = listOf(com.qleex.analytics.dto.DayCount(day = "MONDAY", count = 12)),
+        )
+        whenever(masterSelfAnalyticsQueries.getPeakTimes(any(), any())).thenReturn(dto)
+
+        mockMvc.perform(withDates(get("/api/v1/admin/analytics/masters/$masterId/peak-times")).with(mockUser(Role.ADMIN)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.peakHours[0].hour").value(14))
+    }
+
+    @Test
+    fun `GET master services forbidden for non-analytics role`() {
+        val masterId = java.util.UUID.fromString("00000000-0000-0000-0000-000000000010")
+        mockMvc.perform(withDates(get("/api/v1/admin/analytics/masters/$masterId/services")).with(mockUser(Role.SUPPORT)))
+            .andExpect(status().isForbidden)
+    }
+
+    @Test
     fun `GET masters returns master analytics`() {
         val dto = MasterAnalyticsDto(
             meta = TEST_META,

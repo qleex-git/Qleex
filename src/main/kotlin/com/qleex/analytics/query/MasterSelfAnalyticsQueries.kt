@@ -16,6 +16,7 @@ import com.qleex.analytics.nativeQueryNullableRows
 import com.qleex.analytics.nativeQueryRows
 import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
 
 @Component
@@ -25,6 +26,7 @@ class MasterSelfAnalyticsQueries(
     private val moneyAggregation: MoneyAggregation,
 ) : AnalyticsQuerySupport(em) {
 
+    @Transactional(readOnly = true)
     fun getDashboard(masterId: UUID, period: AnalyticsPeriod): MasterDashboardDto {
         val meta = AnalyticsResponseMeta.from(period)
 
@@ -112,6 +114,7 @@ class MasterSelfAnalyticsQueries(
         )
     }
 
+    @Transactional(readOnly = true)
     fun getServiceBreakdown(masterId: UUID, period: AnalyticsPeriod): MasterServiceBreakdownDto {
         val meta = AnalyticsResponseMeta.from(period)
 
@@ -151,6 +154,7 @@ class MasterSelfAnalyticsQueries(
         return MasterServiceBreakdownDto(meta = meta, services = services)
     }
 
+    @Transactional(readOnly = true)
     fun getPeakTimes(masterId: UUID, period: AnalyticsPeriod): MasterPeakTimesDto {
         val meta = AnalyticsResponseMeta.from(period)
 
