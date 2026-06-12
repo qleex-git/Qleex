@@ -218,7 +218,9 @@ class BookingService(
                     startsAt = dto.startsAt,
                     endsAt = endsAt,
                     status = if (autoConfirm) BookingStatus.CONFIRMED else BookingStatus.PENDING,
-                    source = dto.source ?: if (dto.giftCardCode != null) BookingSource.GIFT_CARD else BookingSource.DIRECT,
+                    // GIFT_CARD only when a gift card is actually applied (payments on) — never attribute
+                    // GIFT_CARD to a booking where the code was ignored offline.
+                    source = dto.source ?: if (paymentsEnabled && dto.giftCardCode != null) BookingSource.GIFT_CARD else BookingSource.DIRECT,
                     paymentMode = paymentMode,
                     servicePriceSnapshotKopecks = bundle.totalPriceKopecks,
                     depositPercentSnapshot = paymentFlowProperties.depositPercent,

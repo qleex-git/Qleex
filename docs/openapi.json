@@ -8996,7 +8996,8 @@
               "FAVORITE",
               "REBOOK",
               "GIFT_CARD",
-              "RECURRING"
+              "RECURRING",
+              "SALON"
             ],
             "type": "string"
           },

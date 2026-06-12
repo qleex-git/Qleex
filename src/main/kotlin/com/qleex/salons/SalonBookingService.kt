@@ -67,6 +67,7 @@ class SalonBookingService(
                 startsAt = dto.startsAt,
                 salonMasterId = dto.salonMasterId,
                 clientRequest = dto.clientRequest,
+                source = com.qleex.bookings.enums.BookingSource.SALON,
             ),
         )
     }
