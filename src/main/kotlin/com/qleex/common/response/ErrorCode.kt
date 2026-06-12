@@ -19,7 +19,7 @@ enum class ErrorCode {
     TMA_INITDATA_INVALID,
     SLUG_TAKEN,
     SLUG_COOLDOWN,
-    DISPLAY_NAME_MISMATCH,          // master profile displayName must contain the user's registration name
+    DISPLAY_NAME_MISMATCH,          // RETIRED 2026-06-13 (74e97b6a): containment rule dropped — displayName is now the single source of truth. Kept for wire/SDK compatibility; no longer thrown.
     MAX_RESCHEDULES_REACHED,
     BOOKING_INVALID_STATUS_TRANSITION,
     DATA_EXPORT_RATE_LIMITED,

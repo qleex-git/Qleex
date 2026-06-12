@@ -768,6 +768,26 @@ class MasterProfileServiceTest {
     }
 
     @Test
+    fun `updateProfile does not re-save the account name when displayName is unchanged`() {
+        // A full-snapshot save (e.g. profile-type switch) re-sends the same name — the guard must
+        // avoid a spurious user write.
+        val user = testUser(id = userId, role = Role.MASTER, name = "Анна Мастер")
+        val profile = testMasterProfile(user).apply { displayName = "Анна Мастер" }
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
+        val dto = UpsertMasterProfileDto(displayName = "Анна Мастер", city = "Москва", bio = "новое био")
+
+        service.updateProfile(user, dto)
+
+        verify(userRepository, never()).save(any())
+    }
+
+    @Test
     fun `updateProfile mirrors a changed displayName onto the account name`() {
         val user = testUser(id = userId, role = Role.MASTER, name = "Анна Мастер")
         val profile = testMasterProfile(user).apply { displayName = "Анна Мастер" }
