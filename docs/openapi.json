@@ -9239,7 +9239,8 @@
               "REBOOK",
               "GIFT_CARD",
               "RECURRING",
-              "SALON"
+              "SALON",
+              "SHARED"
             ],
             "type": "string"
           },

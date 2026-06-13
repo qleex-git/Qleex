@@ -75,7 +75,7 @@ class BookingService(
     companion object {
         /** Booking sources a client may legitimately self-report on POST /app/bookings. The rest
          *  (REBOOK/RECURRING/SALON/GIFT_CARD) are assigned server-side by their own flows. */
-        val CLIENT_SETTABLE_SOURCES = setOf(BookingSource.DIRECT, BookingSource.SEARCH, BookingSource.FAVORITE)
+        val CLIENT_SETTABLE_SOURCES = setOf(BookingSource.DIRECT, BookingSource.SEARCH, BookingSource.FAVORITE, BookingSource.SHARED)
         const val MIN_LEAD_TIME_MINUTES = 30L
         const val MAX_LATE_CANCELLATIONS = 3
         const val LATE_CANCELLATION_WINDOW_DAYS = 7L

@@ -20,4 +20,8 @@ enum class BookingSource {
 
     /** Created via the salon quick-add UI (salon owner books for a client). */
     SALON,
+
+    /** Client arrived via a link the master shared (`/m/{slug}?source=shared`). Lets a master see
+     *  how many bookings their own shared link drove — the share-loop growth metric. */
+    SHARED,
 }
