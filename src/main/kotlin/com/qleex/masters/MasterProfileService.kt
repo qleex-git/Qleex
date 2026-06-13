@@ -1,6 +1,7 @@
 package com.qleex.masters
 
 import com.qleex.auth.AccountContext
+import com.qleex.bookings.enums.BookingSource
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.config.CityRecord
@@ -363,6 +364,23 @@ class MasterProfileService(
         val now = Instant.now(clock)
         val memberDays = Duration.between(profile.createdAt, now).toDays()
 
+        // Growth signals (Продвижение hub): shared-link attribution + 7-day deltas + behavioral badges.
+        val since7d = now.minus(Duration.ofDays(7))
+        val sharedBookings = bookingRepository.countByMasterIdAndSource(masterId, BookingSource.SHARED)
+        val bookingsLast7d = bookingRepository.countByMasterIdCreatedSince(masterId, since7d)
+        val reviewsLast7d = reviewRepository.countApprovedByMasterIdSince(masterId, since7d)
+
+        val activeServices = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)
+        val allAutoConfirm = activeServices.isNotEmpty() && activeServices.all { it.autoConfirm }
+        // top_of_week: own rank (busier-count + 1) within the top MAX_RANK by new bookings this week.
+        val isTopOfWeek = bookingsLast7d > 0 &&
+            bookingRepository.countMastersBusierSince(since7d, bookingsLast7d) < MasterBadgeService.TOP_OF_WEEK_MAX_RANK
+        val behavioralBadges = MasterBadgeService.buildBehavioralBadges(
+            allActiveServicesAutoConfirm = allAutoConfirm,
+            bookings30dCount = profile.bookings30dCount,
+            isTopOfWeek = isTopOfWeek,
+        )
+
         return MasterStatsDto(
             totalBookings = outcome.total,
             completedBookings = outcome.completed,
@@ -375,6 +393,10 @@ class MasterProfileService(
             memberSinceDays = memberDays,
             profileCompleteness = profile.profileCompletenessPercent,
             favoritesCount = profile.favoritesCount,
+            sharedBookings = sharedBookings,
+            bookingsLast7d = bookingsLast7d,
+            reviewsLast7d = reviewsLast7d,
+            behavioralBadges = behavioralBadges,
         )
     }
 

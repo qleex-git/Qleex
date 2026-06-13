@@ -1,6 +1,7 @@
 package com.qleex.bookings.repository
 
 import com.qleex.bookings.entity.Booking
+import com.qleex.bookings.enums.BookingSource
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
 import jakarta.persistence.LockModeType
@@ -180,6 +181,29 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
 
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.status = 'CANCELLED' AND b.cancelledBy = :cancelledBy")
     fun countByMasterIdAndCancelledBy(@Param("masterId") masterId: UUID, @Param("cancelledBy") cancelledBy: CancelledBy): Long
+
+    // --- Master growth signals (Продвижение hub) ---
+
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.source = :source")
+    fun countByMasterIdAndSource(@Param("masterId") masterId: UUID, @Param("source") source: BookingSource): Long
+
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.createdAt >= :since")
+    fun countByMasterIdCreatedSince(@Param("masterId") masterId: UUID, @Param("since") since: Instant): Long
+
+    // Top-of-week rank: how many masters created strictly MORE bookings than :threshold since :since.
+    // Native (JPQL has no FROM-subquery). Own rank = result + 1, so top_of_week iff result < MAX_RANK.
+    @Query(
+        value = """
+            SELECT COUNT(*) FROM (
+                SELECT master_id FROM bookings
+                WHERE created_at >= :since
+                GROUP BY master_id
+                HAVING COUNT(*) > :threshold
+            ) busier
+        """,
+        nativeQuery = true,
+    )
+    fun countMastersBusierSince(@Param("since") since: Instant, @Param("threshold") threshold: Long): Long
 
     // --- Client reputation (batch) ---
 

@@ -1,6 +1,7 @@
 package com.qleex.masters
 
 import com.qleex.auth.AccountContext
+import com.qleex.bookings.enums.BookingSource
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
@@ -1386,6 +1387,48 @@ class MasterProfileServiceTest {
         val result = service.getMasterStats(user)
 
         assertEquals(100L, result.memberSinceDays)
+    }
+
+    @Test
+    fun `getMasterStats computes growth signals and all behavioral badges`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user).apply { bookings30dCount = 10 }
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(bookingOutcomeAggregator.aggregate(any(), eq(masterId))).thenReturn(mockOutcome(completed = 20))
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(4.8)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(12L)
+
+        whenever(bookingRepository.countByMasterIdAndSource(masterId, BookingSource.SHARED)).thenReturn(7L)
+        whenever(bookingRepository.countByMasterIdCreatedSince(eq(masterId), any())).thenReturn(4L)
+        whenever(reviewRepository.countApprovedByMasterIdSince(eq(masterId), any())).thenReturn(2L)
+        val autoSvc = testMasterService(profile).apply { autoConfirm = true }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(listOf(autoSvc))
+        // 0 masters strictly busier this week → own rank 1 → top_of_week
+        whenever(bookingRepository.countMastersBusierSince(any(), eq(4L))).thenReturn(0L)
+
+        val result = service.getMasterStats(user)
+
+        assertEquals(7L, result.sharedBookings)
+        assertEquals(4L, result.bookingsLast7d)
+        assertEquals(2L, result.reviewsLast7d)
+        assertEquals(listOf("responds_fast", "frequently_booked", "top_of_week"), result.behavioralBadges)
+    }
+
+    @Test
+    fun `getMasterStats omits behavioral badges when signals below thresholds`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user).apply { bookings30dCount = 2 }
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(bookingOutcomeAggregator.aggregate(any(), eq(masterId))).thenReturn(mockOutcome())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
+        // no active services → not responds_fast; 0 new bookings this week → not top_of_week
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(bookingRepository.countByMasterIdCreatedSince(eq(masterId), any())).thenReturn(0L)
+
+        val result = service.getMasterStats(user)
+
+        assertEquals(emptyList<String>(), result.behavioralBadges)
     }
 
     // --- getMasterTrust ---

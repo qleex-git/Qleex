@@ -12459,6 +12459,16 @@
             "format": "double",
             "type": "number"
           },
+          "behavioralBadges": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "bookingsLast7d": {
+            "format": "int64",
+            "type": "integer"
+          },
           "cancelledByClient": {
             "format": "int64",
             "type": "integer"
@@ -12495,12 +12505,22 @@
             "format": "int64",
             "type": "integer"
           },
+          "reviewsLast7d": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sharedBookings": {
+            "format": "int64",
+            "type": "integer"
+          },
           "totalBookings": {
             "format": "int64",
             "type": "integer"
           }
         },
         "required": [
+          "behavioralBadges",
+          "bookingsLast7d",
           "cancelledByClient",
           "cancelledByMaster",
           "completedBookings",
@@ -12509,6 +12529,8 @@
           "noShowCount",
           "profileCompleteness",
           "reviewCount",
+          "reviewsLast7d",
+          "sharedBookings",
           "totalBookings"
         ],
         "type": "object"

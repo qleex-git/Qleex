@@ -46,6 +46,9 @@ interface ReviewRepository : JpaRepository<Review, UUID> {
     @Query("SELECT COUNT(r) FROM Review r WHERE r.master.id = :masterId AND r.moderationStatus = 'APPROVED'")
     fun countApprovedByMasterId(@Param("masterId") masterId: UUID): Long
 
+    @Query("SELECT COUNT(r) FROM Review r WHERE r.master.id = :masterId AND r.moderationStatus = 'APPROVED' AND r.createdAt >= :since")
+    fun countApprovedByMasterIdSince(@Param("masterId") masterId: UUID, @Param("since") since: java.time.Instant): Long
+
     fun countByMasterId(masterId: UUID): Long
 
     /**
