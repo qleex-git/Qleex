@@ -5637,6 +5637,35 @@
         ],
         "type": "object"
       },
+      "ApiResponseReviewRequestResultDto": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReviewRequestResultDto"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "type": "object"
+      },
       "ApiResponseReviewSummaryDto": {
         "properties": {
           "data": {
@@ -14959,6 +14988,21 @@
         "required": [
           "storageKey",
           "uploadUrl"
+        ],
+        "type": "object"
+      },
+      "ReviewRequestResultDto": {
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "status"
         ],
         "type": "object"
       },
@@ -26085,6 +26129,37 @@
         },
         "tags": [
           "intake-form-controller"
+        ]
+      }
+    },
+    "/api/v1/app/masters/me/bookings/{bookingId}/review-request": {
+      "post": {
+        "operationId": "requestReview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bookingId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseReviewRequestResultDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "review-controller"
         ]
       }
     },

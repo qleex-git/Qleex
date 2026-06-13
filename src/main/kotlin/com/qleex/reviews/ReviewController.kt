@@ -1,5 +1,6 @@
 package com.qleex.reviews
 
+import com.qleex.bot.MasterReviewRequestService
 import com.qleex.common.response.ApiResponse
 import com.qleex.reviews.dto.CreateReviewDto
 import com.qleex.reviews.dto.CreateReviewReplyDto
@@ -7,6 +8,7 @@ import com.qleex.reviews.dto.PagedReviewsDto
 import com.qleex.reviews.dto.ReviewDto
 import com.qleex.reviews.dto.ReviewPhotoUploadDto
 import com.qleex.reviews.dto.ReviewPhotoUploadResult
+import com.qleex.reviews.dto.ReviewRequestResultDto
 import com.qleex.reviews.dto.ReviewSort
 import com.qleex.reviews.dto.ReviewSummaryDto
 import com.qleex.storage.MediaUploadPolicy
@@ -30,7 +32,17 @@ import java.util.UUID
 class ReviewController(
     private val reviewService: ReviewService,
     private val storageService: StorageService,
+    private val masterReviewRequestService: MasterReviewRequestService,
 ) {
+
+    /** Master taps "Запросить отзыв" on a completed booking — fires the review prompt on demand. */
+    @PostMapping("/api/v1/app/masters/me/bookings/{bookingId}/review-request")
+    @PreAuthorize("hasRole('MASTER')")
+    fun requestReview(
+        @AuthenticationPrincipal user: User,
+        @PathVariable bookingId: UUID,
+    ): ResponseEntity<ApiResponse<ReviewRequestResultDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterReviewRequestService.requestReview(user, bookingId)))
 
     @PostMapping("/api/v1/app/bookings/{bookingId}/review")
     @PreAuthorize("hasRole('CLIENT')")

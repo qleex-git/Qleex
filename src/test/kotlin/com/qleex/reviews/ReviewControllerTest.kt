@@ -32,6 +32,8 @@ class ReviewControllerTest {
 
     @MockitoBean lateinit var reviewService: ReviewService
 
+    @MockitoBean lateinit var masterReviewRequestService: com.qleex.bot.MasterReviewRequestService
+
     @MockitoBean lateinit var storageService: com.qleex.storage.StorageService
 
     @MockitoBean lateinit var jwtService: JwtService
