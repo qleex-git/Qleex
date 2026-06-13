@@ -187,16 +187,22 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.source = :source")
     fun countByMasterIdAndSource(@Param("masterId") masterId: UUID, @Param("source") source: BookingSource): Long
 
-    @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.createdAt >= :since")
+    // Non-CANCELLED only — "+N за неделю" must reflect real new business, and feeds the top_of_week
+    // ranking below; counting cancellations would inflate the delta and make the badge booking-spam
+    // gameable. Consistent with bookings30dCount (COMPLETED-only) used by frequently_booked.
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.createdAt >= :since AND b.status <> 'CANCELLED'")
     fun countByMasterIdCreatedSince(@Param("masterId") masterId: UUID, @Param("since") since: Instant): Long
 
-    // Top-of-week rank: how many masters created strictly MORE bookings than :threshold since :since.
-    // Native (JPQL has no FROM-subquery). Own rank = result + 1, so top_of_week iff result < MAX_RANK.
+    // Top-of-week rank: how many masters created strictly MORE non-cancelled bookings than :threshold
+    // since :since. Native (JPQL has no FROM-subquery). Own rank = result + 1, so top_of_week iff
+    // result < MAX_RANK. NOTE: ties share the tier — N masters with the same count all qualify, so
+    // "top 3" is a tier, not a hard cap of 3 holders (acceptable; keeps the query a single COUNT).
     @Query(
         value = """
             SELECT COUNT(*) FROM (
                 SELECT master_id FROM bookings
                 WHERE created_at >= :since
+                  AND status <> 'CANCELLED'
                 GROUP BY master_id
                 HAVING COUNT(*) > :threshold
             ) busier
