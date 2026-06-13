@@ -50,9 +50,12 @@ class MasterReviewRequestService(
 
     @Transactional
     fun requestReview(master: User, bookingId: UUID): ReviewRequestResultDto {
-        val masterProfile = masterProfileRepository.findByUserId(master.id!!)
+        val masterId = master.id ?: throw NotFoundException("Профиль мастера не найден")
+        val masterProfile = masterProfileRepository.findByUserId(masterId)
             ?: throw NotFoundException("Профиль мастера не найден")
-        val booking = bookingRepository.findById(bookingId)
+        // Pessimistic lock: serialises concurrent taps (double-click / retries / two tabs) on the
+        // same booking so the second request blocks, then fails the cooldown check — no double-send.
+        val booking = bookingRepository.findByIdForUpdate(bookingId)
             .orElseThrow { NotFoundException("Запись не найдена") }
         // Ownership — don't leak existence of other masters' bookings.
         if (booking.master.id != masterProfile.id) throw NotFoundException("Запись не найдена")
@@ -83,8 +86,12 @@ class MasterReviewRequestService(
                 ReviewRequestResultDto("SENT", "Запрос на отзыв отправлен клиенту")
             }
             NotificationDispatchService.Decision.DROP_CHANNEL_OFF,
-            NotificationDispatchService.Decision.DROP_CATEGORY_OPT_OUT ->
+            NotificationDispatchService.Decision.DROP_CATEGORY_OPT_OUT -> {
+                // Terminal — the client opted out / disabled the channel. Mark handled (mirrors the
+                // scheduler) so it stops being re-selected, then tell the master why.
+                publisher.markHandled(bookingId, now)
                 throw BusinessRuleException("Клиент отключил уведомления — запрос не отправить")
+            }
             NotificationDispatchService.Decision.DROP_QUIET_HOURS -> {
                 // Leave review_request_sent_at NULL → the scheduler delivers after quiet hours.
                 meterRegistry.counter("review_request.manual_queued").increment()

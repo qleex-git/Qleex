@@ -76,7 +76,7 @@ class MasterReviewRequestServiceTest {
 
     private fun stubOwned(b: Booking) {
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(b.master)
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(b))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(b))
         whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
     }
 
@@ -119,6 +119,17 @@ class MasterReviewRequestServiceTest {
     }
 
     @Test
+    fun `another master's booking is hidden (ownership)`() {
+        val b = booking()
+        // Caller resolves to a DIFFERENT master profile than the booking's owner.
+        val otherProfile = MasterTestFixtures.masterProfile(user = masterUser(), id = UUID.randomUUID())
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(otherProfile)
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(b))
+        assertThrows<com.qleex.common.exception.NotFoundException> { service.requestReview(masterUser(), bookingId) }
+        verify(notificationService, never()).notifyClientReviewRequest(any())
+    }
+
+    @Test
     fun `non-completed booking is rejected`() {
         val b = booking(status = BookingStatus.CONFIRMED)
         stubOwned(b)
@@ -129,7 +140,7 @@ class MasterReviewRequestServiceTest {
     fun `existing review is rejected`() {
         val b = booking()
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(b.master)
-        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(b))
+        whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(b))
         whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(true)
         assertThrows<BusinessRuleException> { service.requestReview(masterUser(), bookingId) }
     }
