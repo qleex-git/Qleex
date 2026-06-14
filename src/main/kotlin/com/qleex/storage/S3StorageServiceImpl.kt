@@ -24,6 +24,9 @@ class S3StorageServiceImpl(
 ) : StorageService {
 
     override fun generatePresignedUploadUrl(key: String, contentType: String, fileSizeBytes: Long): String {
+        // Do NOT sign content-length: the browser sets Content-Length automatically and any mismatch
+        // with a signed value → 403 SignatureDoesNotMatch (a cross-browser presigned-PUT footgun).
+        // fileSizeBytes is still validated against the 20 MB cap in UploadController before this call.
         val presignRequest = PutObjectPresignRequest.builder()
             .signatureDuration(Duration.ofMinutes(5))
             .putObjectRequest(
@@ -31,7 +34,6 @@ class S3StorageServiceImpl(
                     .bucket(properties.bucket)
                     .key(key)
                     .contentType(contentType)
-                    .contentLength(fileSizeBytes)
                     .build()
             )
             .build()

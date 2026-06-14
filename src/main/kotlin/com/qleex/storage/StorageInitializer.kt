@@ -61,8 +61,17 @@ class StorageInitializer(
             )
             log.info("S3 bucket CORS configured: bucket={}, origins={}", properties.bucket, origins)
         } catch (e: S3Exception) {
-            // Non-fatal: CORS might already be configured externally (e.g. Yandex console)
-            log.warn("Could not configure S3 bucket CORS (status={}): {}", e.statusCode(), e.awsErrorDetails()?.errorMessage())
+            // 403 = the bucket SA lacks PutBucketCors (least-privilege). This is EXPECTED in prod:
+            // CORS is owned by Terraform (infra/terraform/modules/s3) and already applied correctly,
+            // so this is informational, not a warning. Any other status is unexpected → WARN.
+            if (e.statusCode() == 403) {
+                log.info(
+                    "S3 bucket CORS not set by app (403) — managed by Terraform (IaC). bucket={}",
+                    properties.bucket,
+                )
+            } else {
+                log.warn("Could not configure S3 bucket CORS (status={}): {}", e.statusCode(), e.awsErrorDetails()?.errorMessage())
+            }
         } catch (e: Exception) {
             log.warn("Could not configure S3 bucket CORS: {}", e.message)
         }
