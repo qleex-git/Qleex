@@ -169,6 +169,7 @@ class MasterProfileService(
                 landmark = dto.landmark,
                 fiasId = dto.fiasId,
                 kladrId = dto.kladrId,
+                serviceRadiusKm = dto.serviceRadiusKm?.takeIf { it > 0 },
                 confidence = dto.confidence,
                 socialInstagram = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialInstagram),
                 socialTiktok = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialTiktok),
@@ -558,6 +559,9 @@ class MasterProfileService(
         // above on the explicit address+coords clear.
         dto.fiasId?.let { profile.fiasId = it }
         dto.kladrId?.let { profile.kladrId = it }
+        // At-home radius: preserve on partial saves that omit it (?.let); an explicit
+        // 0 from the full profile form means "turn off at-home" → stored as NULL.
+        dto.serviceRadiusKm?.let { profile.serviceRadiusKm = it.takeIf { v -> v > 0 } }
         dto.confidence?.let { profile.confidence = it }
 
         // Re-derive the verification grade ONLY when the location actually changed.

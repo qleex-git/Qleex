@@ -47,6 +47,10 @@ data class MasterProfileDto(
     val landmark: String? = null,
     val fiasId: String? = null,
     val kladrId: String? = null,
+    /** At-home travel radius in km (null = no at-home service). Public — shown as
+     *  «выезжает в радиусе N км». Not privacy-gated: it's a coarse service fact,
+     *  not an exact-address signal. */
+    val serviceRadiusKm: Int? = null,
     val confidence: Double? = null,
     val socialInstagram: String? = null,
     val socialTiktok: String? = null,
@@ -140,6 +144,7 @@ data class MasterProfileDto(
             // Canonical ids are exact-address keys — never expose on the generalized (anon) view.
             fiasId = if (locationOverride != null) null else profile.fiasId,
             kladrId = if (locationOverride != null) null else profile.kladrId,
+            serviceRadiusKm = profile.serviceRadiusKm,
             confidence = profile.confidence,
             socialInstagram = profile.socialInstagram,
             socialTiktok = profile.socialTiktok,

@@ -35,6 +35,8 @@ data class UpsertMasterProfileDto(
     @field:Size(max = 500) val landmark: String? = null,
     @field:Size(max = 64) val fiasId: String? = null,
     @field:Size(max = 32) val kladrId: String? = null,
+    // 0 = explicit "turn off at-home" (stored as NULL); 1..200 = radius. Null = field omitted.
+    @field:Min(0) @field:Max(200) val serviceRadiusKm: Int? = null,
     @field:DecimalMin(value = "0.0") @field:DecimalMax(value = "1.0") val confidence: Double? = null,
     @field:Size(max = 100) val socialInstagram: String? = null,
     @field:Size(max = 100) val socialTiktok: String? = null,

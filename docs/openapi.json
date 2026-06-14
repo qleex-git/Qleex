@@ -12020,6 +12020,10 @@
             },
             "type": "array"
           },
+          "serviceRadiusKm": {
+            "format": "int32",
+            "type": "integer"
+          },
           "services": {
             "items": {
               "$ref": "#/components/schemas/MasterServiceDto"
@@ -18857,6 +18861,12 @@
               "SALON_OWNER"
             ],
             "type": "string"
+          },
+          "serviceRadiusKm": {
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 0,
+            "type": "integer"
           },
           "shortAddress": {
             "maxLength": 200,

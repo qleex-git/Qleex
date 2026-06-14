@@ -127,6 +127,10 @@ class MasterProfile(
     @Column(name = "kladr_id")
     var kladrId: String? = null,
 
+    // At-home service radius in km around the profile address (null = not offered). 1..200.
+    @Column(name = "service_radius_km")
+    var serviceRadiusKm: Int? = null,
+
     @Column(name = "confidence")
     var confidence: Double? = null,
 
