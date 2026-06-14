@@ -8,10 +8,9 @@ import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.enums.ModerationStatus
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
-import com.qleex.users.enums.UserStatus
-import java.util.Optional
 import com.qleex.testUser
 import com.qleex.users.enums.Role
+import com.qleex.users.enums.UserStatus
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
@@ -22,6 +21,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.util.Optional
 import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
