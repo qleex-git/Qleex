@@ -61,7 +61,8 @@ module "app_env" {
 
 # ── S3 media bucket ──────────────────────────────────────────────────
 # Master portfolio photos, master profile pics, salon covers. Public
-# GET (frontend renders directly), DenyAnonymousWrites policy enforced.
+# GET (frontend renders directly); anonymous writes are blocked by the
+# public-read ACL (grants GET only — never PUT/DELETE to AllUsers).
 module "media_bucket" {
   source = "../../modules/s3"
 
@@ -72,7 +73,13 @@ module "media_bucket" {
   versioning                = false
   cors_origins              = var.media_cors_origins
   lifecycle_expiration_days = 0
-  enforce_signed_writes     = true # blocks anonymous PUT/DELETE despite public_read=true
+  # MUST be false (same workaround as cold-backup + tfstate above): the
+  # DenyAnonymousWrites policy's `aws:userid != <SA>` condition misbehaves on
+  # Yandex for STATIC-KEY auth — aws:userid never equals the SA id, so the Deny
+  # catches the bucket SA's OWN writes and every browser presigned PUT → 403
+  # AccessDenied (the master-LK photo-upload bug). public-read ACL already
+  # blocks anonymous writes, so the policy is redundant AND broken here.
+  enforce_signed_writes     = false
 
   # Per-prefix orphan cleanup (W12.D #11). Match the prefixes
   # backend/frontend actually upload to.
