@@ -31,8 +31,19 @@ resource "yandex_storage_bucket" "this" {
   access_key = yandex_iam_service_account_static_access_key.bucket.access_key
   secret_key = yandex_iam_service_account_static_access_key.bucket.secret_key
 
-  acl      = var.public_read ? "public-read" : "private"
   max_size = var.max_size_bytes
+
+  # Anonymous access via granular flags, NOT the canned `public-read` ACL.
+  # Yandex's `public-read` ACL opens anonymous LIST as well as object READ — that
+  # lets anyone enumerate every object key (incl. user-id paths). We want public
+  # object READ (the frontend renders media directly) but NEVER bucket listing or
+  # config read. Default bucket owner = this module's SA (storage.admin), which
+  # handles all writes; anonymous writes are impossible (no write flag exists).
+  anonymous_access_flags {
+    read        = var.public_read
+    list        = false
+    config_read = false
+  }
 
   dynamic "cors_rule" {
     for_each = length(var.cors_origins) > 0 ? [1] : []
