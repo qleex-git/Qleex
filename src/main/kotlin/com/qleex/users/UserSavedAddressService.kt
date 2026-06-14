@@ -60,6 +60,8 @@ class UserSavedAddressService(
             geoSource = dto.geoSource ?: GeoSource.MANUAL,
             accessNotes = dto.accessNotes?.takeIf { it.isNotEmpty() },
             landmark = dto.landmark,
+            fiasId = dto.fiasId,
+            kladrId = dto.kladrId,
             confidence = dto.confidence,
         )
         val saved = try {
@@ -98,6 +100,10 @@ class UserSavedAddressService(
         entity.geoSource = dto.geoSource ?: GeoSource.MANUAL
         entity.accessNotes = dto.accessNotes?.takeIf { it.isNotEmpty() }
         dto.landmark?.let { entity.landmark = it }
+        // Saved address = the row itself; the write replaces it wholesale, so assign
+        // directly (null clears) — matches shortAddress above.
+        entity.fiasId = dto.fiasId
+        entity.kladrId = dto.kladrId
         dto.confidence?.let { entity.confidence = it }
         entity.updatedAt = Instant.now(clock)
         return SavedAddressDto.from(entity)

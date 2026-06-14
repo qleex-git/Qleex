@@ -33,6 +33,8 @@ data class UpsertMasterProfileDto(
      */
     val accessNotes: Map<String, String>? = null,
     @field:Size(max = 500) val landmark: String? = null,
+    @field:Size(max = 64) val fiasId: String? = null,
+    @field:Size(max = 32) val kladrId: String? = null,
     @field:DecimalMin(value = "0.0") @field:DecimalMax(value = "1.0") val confidence: Double? = null,
     @field:Size(max = 100) val socialInstagram: String? = null,
     @field:Size(max = 100) val socialTiktok: String? = null,

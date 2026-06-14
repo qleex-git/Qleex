@@ -23,6 +23,8 @@ data class SavedAddressDto(
     val precisionLevel: PrecisionLevel,
     val accessNotes: Map<String, Any?>?,
     val landmark: String?,
+    val fiasId: String?,
+    val kladrId: String?,
     val confidence: Double?,
     val createdAt: Instant,
     val updatedAt: Instant,
@@ -39,6 +41,8 @@ data class SavedAddressDto(
             precisionLevel = e.precisionLevel,
             accessNotes = e.accessNotes,
             landmark = e.landmark,
+            fiasId = e.fiasId,
+            kladrId = e.kladrId,
             confidence = e.confidence,
             createdAt = e.createdAt,
             updatedAt = e.updatedAt,
@@ -76,6 +80,8 @@ data class UpsertSavedAddressDto(
     val geoSource: GeoSource? = null,
     val accessNotes: Map<String, Any?>? = null,
     @field:Size(max = 500) val landmark: String? = null,
+    @field:Size(max = 64) val fiasId: String? = null,
+    @field:Size(max = 32) val kladrId: String? = null,
     @field:DecimalMin(value = "0.0") @field:DecimalMax(value = "1.0")
     val confidence: Double? = null,
 )

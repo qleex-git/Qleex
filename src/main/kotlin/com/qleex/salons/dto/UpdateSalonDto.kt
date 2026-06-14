@@ -36,6 +36,8 @@ data class UpdateSalonDto(
     val geoSource: GeoSource? = null,
     val accessNotes: Map<String, Any?>? = null,
     @field:Size(max = 500) val landmark: String? = null,
+    @field:Size(max = 64) val fiasId: String? = null,
+    @field:Size(max = 32) val kladrId: String? = null,
     @field:DecimalMin(value = "0.0") @field:DecimalMax(value = "1.0")
     val confidence: Double? = null,
 )

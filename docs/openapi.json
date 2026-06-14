@@ -11952,6 +11952,9 @@
             "format": "int32",
             "type": "integer"
           },
+          "fiasId": {
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -11961,6 +11964,9 @@
           },
           "innVerified": {
             "type": "boolean"
+          },
+          "kladrId": {
+            "type": "string"
           },
           "landmark": {
             "type": "string"
@@ -15426,6 +15432,9 @@
           "description": {
             "type": "string"
           },
+          "fiasId": {
+            "type": "string"
+          },
           "geoSource": {
             "type": "string"
           },
@@ -15435,6 +15444,9 @@
           },
           "id": {
             "format": "uuid",
+            "type": "string"
+          },
+          "kladrId": {
             "type": "string"
           },
           "landmark": {
@@ -16080,8 +16092,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "fiasId": {
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
+            "type": "string"
+          },
+          "kladrId": {
             "type": "string"
           },
           "label": {
@@ -18449,6 +18467,11 @@
           "description": {
             "type": "string"
           },
+          "fiasId": {
+            "maxLength": 64,
+            "minLength": 0,
+            "type": "string"
+          },
           "geoSource": {
             "enum": [
               "MANUAL",
@@ -18456,6 +18479,11 @@
               "GEOCODER",
               "IMPORT"
             ],
+            "type": "string"
+          },
+          "kladrId": {
+            "maxLength": 32,
+            "minLength": 0,
             "type": "string"
           },
           "landmark": {
@@ -18770,6 +18798,11 @@
             "minLength": 0,
             "type": "string"
           },
+          "fiasId": {
+            "maxLength": 64,
+            "minLength": 0,
+            "type": "string"
+          },
           "geoSource": {
             "enum": [
               "MANUAL",
@@ -18777,6 +18810,11 @@
               "GEOCODER",
               "IMPORT"
             ],
+            "type": "string"
+          },
+          "kladrId": {
+            "maxLength": 32,
+            "minLength": 0,
             "type": "string"
           },
           "landmark": {
@@ -18893,6 +18931,11 @@
             "minimum": 0.0,
             "type": "number"
           },
+          "fiasId": {
+            "maxLength": 64,
+            "minLength": 0,
+            "type": "string"
+          },
           "geoSource": {
             "enum": [
               "MANUAL",
@@ -18900,6 +18943,11 @@
               "GEOCODER",
               "IMPORT"
             ],
+            "type": "string"
+          },
+          "kladrId": {
+            "maxLength": 32,
+            "minLength": 0,
             "type": "string"
           },
           "label": {

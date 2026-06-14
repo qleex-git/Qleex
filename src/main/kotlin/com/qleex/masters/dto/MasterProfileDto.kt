@@ -45,6 +45,8 @@ data class MasterProfileDto(
     val addressVerification: String = "VERIFIED",
     val accessNotes: Map<String, Any?>? = null,
     val landmark: String? = null,
+    val fiasId: String? = null,
+    val kladrId: String? = null,
     val confidence: Double? = null,
     val socialInstagram: String? = null,
     val socialTiktok: String? = null,
@@ -135,6 +137,9 @@ data class MasterProfileDto(
             addressVerification = if (locationOverride != null) "VERIFIED" else profile.addressVerification.name,
             accessNotes = if (locationOverride != null) locationOverride.accessNotes else profile.accessNotes,
             landmark = locationOverride?.landmark ?: profile.landmark,
+            // Canonical ids are exact-address keys — never expose on the generalized (anon) view.
+            fiasId = if (locationOverride != null) null else profile.fiasId,
+            kladrId = if (locationOverride != null) null else profile.kladrId,
             confidence = profile.confidence,
             socialInstagram = profile.socialInstagram,
             socialTiktok = profile.socialTiktok,

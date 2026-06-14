@@ -84,6 +84,13 @@ class Salon(
     @Column(name = "landmark")
     var landmark: String? = null,
 
+    // Canonical address ids from DaData (FIAS GUID / KLADR) — de-dup + provider-independent key.
+    @Column(name = "fias_id")
+    var fiasId: String? = null,
+
+    @Column(name = "kladr_id")
+    var kladrId: String? = null,
+
     @Column(name = "confidence")
     var confidence: Double? = null,
 

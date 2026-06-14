@@ -26,6 +26,8 @@ data class SalonDto(
     val geoSource: String? = null,
     val geoUpdatedAt: Instant? = null,
     val landmark: String? = null,
+    val fiasId: String? = null,
+    val kladrId: String? = null,
     val confidence: Double? = null,
     val accessNotes: Map<String, Any?>? = null,
 ) {
@@ -49,6 +51,8 @@ data class SalonDto(
             geoSource = salon.geoSource?.name,
             geoUpdatedAt = salon.geoUpdatedAt,
             landmark = salon.landmark,
+            fiasId = salon.fiasId,
+            kladrId = salon.kladrId,
             confidence = salon.confidence,
             accessNotes = salon.accessNotes,
         )

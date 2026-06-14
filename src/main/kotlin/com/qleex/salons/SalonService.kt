@@ -124,6 +124,8 @@ class SalonService(
         dto.geoSource?.let { salon.geoSource = it }
         dto.accessNotes?.let { salon.accessNotes = it.takeIf { m -> m.isNotEmpty() } }
         dto.landmark?.let { salon.landmark = it }
+        dto.fiasId?.let { salon.fiasId = it }
+        dto.kladrId?.let { salon.kladrId = it }
         dto.confidence?.let { salon.confidence = it }
         if (dtoTouchesGeo && (dto.latitude != null || dto.longitude != null || dto.geoSource != null)) {
             salon.geoUpdatedAt = Instant.now(clock)

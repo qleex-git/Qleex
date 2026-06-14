@@ -167,6 +167,8 @@ class MasterProfileService(
                 accessNotes = dto.accessNotes?.takeIf { it.isNotEmpty() }
                     ?.mapValues { (_, v) -> v as Any? },
                 landmark = dto.landmark,
+                fiasId = dto.fiasId,
+                kladrId = dto.kladrId,
                 confidence = dto.confidence,
                 socialInstagram = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialInstagram),
                 socialTiktok = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialTiktok),
@@ -536,6 +538,8 @@ class MasterProfileService(
             profile.geoSource = null
             profile.geoUpdatedAt = null
             profile.precisionLevel = com.qleex.masters.enums.PrecisionLevel.NONE
+            profile.fiasId = null
+            profile.kladrId = null
         }
         // If address != null but lat/lng null → address updated, coordinates preserved
 
@@ -549,6 +553,11 @@ class MasterProfileService(
         // Landmark and confidence: cheap string/double fields — only apply
         // when DTO provided them (partial updates preserve current values).
         dto.landmark?.let { profile.landmark = it }
+        // Canonical ids travel with a resolved address; preserve on partial saves that
+        // omit them (the edit form re-sends coords even on a bio-only save). Cleared
+        // above on the explicit address+coords clear.
+        dto.fiasId?.let { profile.fiasId = it }
+        dto.kladrId?.let { profile.kladrId = it }
         dto.confidence?.let { profile.confidence = it }
 
         // Re-derive the verification grade ONLY when the location actually changed.
