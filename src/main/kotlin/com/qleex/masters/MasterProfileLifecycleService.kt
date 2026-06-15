@@ -135,6 +135,12 @@ class MasterProfileLifecycleService(
             profile.latitude = null
             profile.longitude = null
             profile.geoSource = null
+            // fias/kladr are exact-address stable identifiers (same privacy class
+            // as the address/coords) — null them too so deletion leaves no
+            // address-resolvable key behind (152-ФЗ). Mirrors the explicit
+            // address-reset path in MasterProfileService.
+            profile.fiasId = null
+            profile.kladrId = null
             profile.precisionLevel = com.qleex.masters.enums.PrecisionLevel.NONE
             profile.isActive = false
             profile.deletionFinalizedAt = Instant.now(clock)
