@@ -206,6 +206,39 @@ class MasterProfile(
     @Column(name = "review_count", nullable = false)
     var reviewCount: Int = 0,
 
+    /**
+     * V23 — profile moderation status. A profile is publicly visible only when
+     * APPROVED. New profiles enter PENDING when moderation is enabled (the
+     * service sets it; the entity default mirrors the V23 column default of
+     * APPROVED so existing rows / flag-OFF creates stay live). See
+     * [com.qleex.masters.enums.MasterModerationStatus].
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "moderation_status", nullable = false)
+    var moderationStatus: com.qleex.masters.enums.MasterModerationStatus =
+        com.qleex.masters.enums.MasterModerationStatus.APPROVED,
+
+    /** V23 — closed-enum rejection/block category (null unless REJECTED/BLOCKED). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "moderation_reason_category")
+    var moderationReasonCategory: com.qleex.masters.enums.ModerationRejectionCategory? = null,
+
+    /** V23 — free-text moderator note shown to the master (null unless REJECTED/BLOCKED). */
+    @Column(name = "moderation_reason_note")
+    var moderationReasonNote: String? = null,
+
+    /** V23 — when the profile was (re)submitted into the moderation queue. */
+    @Column(name = "submitted_at")
+    var submittedAt: Instant? = null,
+
+    /** V23 — when an admin last actioned (approve/reject/block) this profile. */
+    @Column(name = "moderated_at")
+    var moderatedAt: Instant? = null,
+
+    /** V23 — admin user id of the last moderation action. */
+    @Column(name = "moderated_by")
+    var moderatedBy: UUID? = null,
+
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,
 

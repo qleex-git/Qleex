@@ -25,6 +25,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.ObjectMapper
 import java.time.Clock
@@ -239,6 +240,19 @@ class BookingLifecycleCommandService(
     }
 
     // --- Admin booking management ---
+
+    /**
+     * Cancel a booking in its OWN transaction (REQUIRES_NEW). Used by batch
+     * callers (e.g. master block) that loop over many bookings: a failure to
+     * cancel one booking rolls back only that booking's transaction, never the
+     * caller's surrounding transaction. Without this, a cancel that writes then
+     * throws would mark the SHARED transaction rollback-only and poison the
+     * caller's commit (UnexpectedRollbackException). Delegates to
+     * [adminCancelBooking] — identical signature and behaviour.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    fun adminCancelBookingInNewTx(bookingId: UUID, reason: String, actor: User): AdminBookingActionResult =
+        adminCancelBooking(bookingId, reason, actor)
 
     @Transactional
     fun adminCancelBooking(bookingId: UUID, reason: String, actor: User): AdminBookingActionResult {

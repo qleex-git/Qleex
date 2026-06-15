@@ -33,7 +33,12 @@ class SitemapService(
         val result = mutableListOf<SitemapEntry>()
         var page = 0
         while (true) {
-            val batch = masterProfileRepository.findAllByIsActiveTrue(PageRequest.of(page, PAGE_SIZE))
+            // V23 — only APPROVED profiles belong in the public sitemap;
+            // PENDING/REJECTED/BLOCKED must not leak into search-engine indexes.
+            val batch = masterProfileRepository.findAllByIsActiveTrueAndModerationStatus(
+                com.qleex.masters.enums.MasterModerationStatus.APPROVED,
+                PageRequest.of(page, PAGE_SIZE),
+            )
             batch.forEach { mp ->
                 if (mp.user.status in EXCLUDED_USER_STATUSES) return@forEach
                 // Stay in lockstep with the catalog/detail tax-visibility policy —

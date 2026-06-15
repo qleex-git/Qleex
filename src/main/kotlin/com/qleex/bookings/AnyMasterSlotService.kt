@@ -39,13 +39,19 @@ class AnyMasterSlotService(
         } else {
             masterProfileRepository.findAllByIsActiveTrue(PageRequest.of(0, MAX_MASTER_LOAD)).content
         }
+        // V23 moderation gate: same predicate as the catalog — a non-APPROVED
+        // (PENDING/REJECTED/BLOCKED) master is hidden, so don't surface their
+        // slots via the 'any master' path either.
+        val approvedMasters = activeMasters.filter {
+            it.moderationStatus == com.qleex.masters.enums.MasterModerationStatus.APPROVED
+        }
         // Tax-visibility gate (ЗоЗПП ст.10): same predicate as the catalog — an
         // undeclared-tax master is hidden, so don't surface their slots via the
         // 'any master' path either.
         val masters = if (catalogProperties.requireTaxDeclaration) {
-            activeMasters.filter { it.taxStatus != com.qleex.masters.enums.TaxStatus.NOT_SET }
+            approvedMasters.filter { it.taxStatus != com.qleex.masters.enums.TaxStatus.NOT_SET }
         } else {
-            activeMasters
+            approvedMasters
         }
 
         if (masters.isEmpty()) return emptyList()

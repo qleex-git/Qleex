@@ -448,6 +448,51 @@ class AdminController(
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 
+    // --- Master profile moderation queue (V23) ---
+
+    @GetMapping("/masters/moderation")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_MASTERS')")
+    fun listMasterModerationQueue(
+        @RequestParam(defaultValue = "PENDING") status: com.qleex.masters.enums.MasterModerationStatus,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "50") size: Int,
+    ): ResponseEntity<ApiResponse<List<com.qleex.admin.dto.AdminMasterModerationDto>>> {
+        if (page < 0 || size <= 0) return ResponseEntity.badRequest()
+            .body(ApiResponse.error("page должен быть >= 0, size должен быть >= 1"))
+        val cappedSize = size.coerceAtMost(100)
+        val dtos = adminMasterModerationService.listModerationQueue(status, page, cappedSize)
+        return ResponseEntity.ok(ApiResponse.success(dtos))
+    }
+
+    @PostMapping("/masters/{masterId}/approve")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_MASTERS')")
+    fun approveMaster(
+        @PathVariable masterId: UUID,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<com.qleex.admin.dto.AdminMasterModerationDto>> =
+        ResponseEntity.ok(ApiResponse.success(adminMasterModerationService.approve(masterId, actor, request)))
+
+    @PostMapping("/masters/{masterId}/reject")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_MASTERS')")
+    fun rejectMaster(
+        @PathVariable masterId: UUID,
+        @Valid @RequestBody dto: com.qleex.admin.dto.ModerateMasterDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<com.qleex.admin.dto.AdminMasterModerationDto>> =
+        ResponseEntity.ok(ApiResponse.success(adminMasterModerationService.reject(masterId, dto, actor, request)))
+
+    @PostMapping("/masters/{masterId}/block")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_MASTERS')")
+    fun blockMaster(
+        @PathVariable masterId: UUID,
+        @Valid @RequestBody dto: com.qleex.admin.dto.ModerateMasterDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<com.qleex.admin.dto.AdminMasterModerationDto>> =
+        ResponseEntity.ok(ApiResponse.success(adminMasterModerationService.block(masterId, dto, actor, request)))
+
     // --- Service Categories ---
 
     @GetMapping("/services/uncategorized")

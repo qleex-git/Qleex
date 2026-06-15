@@ -515,6 +515,42 @@ class NotificationService(
         log.debug("Sent account deletion warning to user {}", user.id)
     }
 
+    // ── V23 master-profile moderation notifications (best-effort) ────────────
+
+    fun notifyMasterProfileApproved(masterChatId: Long?) {
+        val text = """
+            ✅ <b>Ваш профиль одобрен!</b>
+
+            Профиль прошёл проверку и теперь виден клиентам. Можно принимать записи.
+        """.trimIndent()
+        sendToMaster(masterChatId, text)
+        log.debug("Notified master (chatId={}) about profile approval", masterChatId)
+    }
+
+    fun notifyMasterProfileRejected(masterChatId: Long?, reason: String) {
+        val text = """
+            ⚠️ <b>Профиль не прошёл проверку</b>
+
+            Причина: ${e(reason)}
+
+            Исправьте профиль и сохраните — он снова уйдёт на проверку.
+        """.trimIndent()
+        sendToMaster(masterChatId, text)
+        log.debug("Notified master (chatId={}) about profile rejection", masterChatId)
+    }
+
+    fun notifyMasterProfileBlocked(masterChatId: Long?, reason: String) {
+        val text = """
+            ⛔️ <b>Профиль заблокирован</b>
+
+            Причина: ${e(reason)}
+
+            Если вы считаете, что это ошибка, свяжитесь с поддержкой.
+        """.trimIndent()
+        sendToMaster(masterChatId, text)
+        log.debug("Notified master (chatId={}) about profile block", masterChatId)
+    }
+
     private fun sendToMaster(chatId: Long?, text: String) {
         if (chatId == null) return
         if (!masterBot.isConfigured) {

@@ -55,7 +55,21 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     // Eagerly loads `user` to avoid N+1 in batch loops (SitemapService, AdminLocationQualityService).
     @EntityGraph(attributePaths = ["user"])
     fun findAllByIsActiveTrue(pageable: Pageable): Page<MasterProfile>
+
+    // V23 — moderation-aware variant for public read paths (sitemap). Only
+    // APPROVED profiles surface; PENDING/REJECTED/BLOCKED never leak.
+    @EntityGraph(attributePaths = ["user"])
+    fun findAllByIsActiveTrueAndModerationStatus(
+        moderationStatus: com.qleex.masters.enums.MasterModerationStatus,
+        pageable: Pageable,
+    ): Page<MasterProfile>
     fun findAllByIsActiveTrueAndCityIgnoreCase(city: String): List<MasterProfile>
+
+    // V23 — moderation-aware city listing for the public "masters in {city}" count.
+    fun findAllByIsActiveTrueAndCityIgnoreCaseAndModerationStatus(
+        city: String,
+        moderationStatus: com.qleex.masters.enums.MasterModerationStatus,
+    ): List<MasterProfile>
 
     /**
      * V42 — masters whose ИНН has been declared (column not null) but never
@@ -82,6 +96,12 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     ): List<MasterProfile>
     fun countBySalonId(salonId: UUID): Int
     fun countByIsActiveTrueAndCityIgnoreCase(city: String): Long
+
+    // V23 — moderation-aware public city count.
+    fun countByIsActiveTrueAndCityIgnoreCaseAndModerationStatus(
+        city: String,
+        moderationStatus: com.qleex.masters.enums.MasterModerationStatus,
+    ): Long
     fun findBySlug(slug: String): MasterProfile?
     fun existsBySlug(slug: String): Boolean
     fun findAllByUserIdIn(userIds: Collection<UUID>): List<MasterProfile>
@@ -275,6 +295,10 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
               AND bk.created_at > NOW() - INTERVAL '30 days'
         ) b ON true
         WHERE mp.is_active = true
+          -- V23 — only APPROVED profiles are publicly visible. PENDING/REJECTED/
+          -- BLOCKED never leak into the catalog. Hardcoded (not flag-gated): the
+          -- visibility rule is independent of the create-time moderation flag.
+          AND mp.moderation_status = 'APPROVED'
           -- V41 — masters without a declared tax status are hidden from the public
           -- catalog ONLY when the policy requires it (ЗоЗПП ст.10 — клиент должен
           -- видеть налоговую форму до бронирования). Gated on :requireTax
@@ -422,7 +446,43 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
 
     fun findAllByDeletionRequestedAtBeforeAndDeletionFinalizedAtIsNull(cutoff: java.time.Instant): List<MasterProfile>
 
-    /** Backing counts for the `masters_public_catalog_count` gauge (MasterCatalogService). */
-    fun countByIsActiveTrue(): Long
-    fun countByIsActiveTrueAndTaxStatusNot(taxStatus: com.qleex.masters.enums.TaxStatus): Long
+    /**
+     * Backing counts for the `masters_public_catalog_count` gauge (MasterCatalogService).
+     * V23 — moderation-aware so the gauge tracks actually-visible (APPROVED) masters.
+     */
+    fun countByIsActiveTrueAndModerationStatus(
+        moderationStatus: com.qleex.masters.enums.MasterModerationStatus,
+    ): Long
+    fun countByIsActiveTrueAndTaxStatusNotAndModerationStatus(
+        taxStatus: com.qleex.masters.enums.TaxStatus,
+        moderationStatus: com.qleex.masters.enums.MasterModerationStatus,
+    ): Long
+
+    // ── V23 master-profile moderation ────────────────────────────────────────
+
+    /**
+     * Row-lock a profile for a moderation transition (approve/reject/block) so two
+     * admins racing on the same profile serialise — single winner under the lock.
+     * Mirrors BookingRepository.findByIdForUpdate.
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT m FROM MasterProfile m WHERE m.id = :id")
+    fun findByIdForUpdate(@Param("id") id: UUID): java.util.Optional<MasterProfile>
+
+    /** Admin moderation queue, filtered by status. Backed by idx_master_profiles_pending for PENDING. */
+    fun findAllByModerationStatus(
+        moderationStatus: com.qleex.masters.enums.MasterModerationStatus,
+        pageable: Pageable,
+    ): Page<MasterProfile>
+
+    /** Observability: count of profiles currently in a given moderation status (gauge). */
+    fun countByModerationStatus(
+        moderationStatus: com.qleex.masters.enums.MasterModerationStatus,
+    ): Long
+
+    /** Observability: the oldest pending submission instant (drives queue-age SLA gauge). */
+    @Query(
+        "SELECT MIN(m.submittedAt) FROM MasterProfile m WHERE m.moderationStatus = com.qleex.masters.enums.MasterModerationStatus.PENDING",
+    )
+    fun findOldestPendingSubmittedAt(): Instant?
 }

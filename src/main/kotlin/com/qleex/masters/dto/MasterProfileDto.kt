@@ -81,6 +81,17 @@ data class MasterProfileDto(
     val innVerified: Boolean = false,
     /** V41 — Timestamp when master declared their tax status (immutable post-set). */
     val taxStatusDeclaredAt: Instant? = null,
+    /**
+     * V23 — profile moderation status ("PENDING" | "APPROVED" | "REJECTED" |
+     * "BLOCKED"). Drives the master's own cabinet "under review" / rejection
+     * banner. NULL on the public (generalized) view — moderation state must
+     * never leak to clients.
+     */
+    val moderationStatus: String? = null,
+    /** V23 — rejection/block category (null unless REJECTED/BLOCKED). Master-view only. */
+    val moderationReasonCategory: String? = null,
+    /** V23 — moderator note shown to the master (null unless REJECTED/BLOCKED). Master-view only. */
+    val moderationReasonNote: String? = null,
 ) {
     companion object {
         /**
@@ -162,6 +173,12 @@ data class MasterProfileDto(
             innMasked = maskInn(profile.inn),
             innVerified = profile.innVerifiedAt != null,
             taxStatusDeclaredAt = profile.taxStatusDeclaredAt,
+            // Moderation state is for the master's own view only — null it on the
+            // public (locationOverride != null) path, mirroring fiasId/accessNotes.
+            moderationStatus = if (locationOverride != null) null else profile.moderationStatus.name,
+            moderationReasonCategory =
+                if (locationOverride != null) null else profile.moderationReasonCategory?.name,
+            moderationReasonNote = if (locationOverride != null) null else profile.moderationReasonNote,
         )
 
         /**

@@ -108,6 +108,28 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         pageable: org.springframework.data.domain.Pageable,
     ): List<Booking>
 
+    /**
+     * V23 — a master's future non-terminal bookings (PENDING/CONFIRMED, starting
+     * now-or-later). Used when an admin blocks a master to cancel each one so
+     * clients get the standard cancellation notification. Returns just the ids
+     * so the caller can re-load each under its own pessimistic lock + transaction
+     * (the per-booking cancel path locks the row itself).
+     */
+    @Query(
+        """
+        SELECT b.id FROM Booking b
+        WHERE b.master.id = :masterId
+          AND b.status IN :statuses
+          AND b.startsAt >= :now
+        ORDER BY b.startsAt ASC
+        """,
+    )
+    fun findFutureNonTerminalBookingIdsByMaster(
+        @Param("masterId") masterId: UUID,
+        @Param("now") now: Instant,
+        @Param("statuses") statuses: List<BookingStatus>,
+    ): List<UUID>
+
     // findNeedingReminder1h removed 2026-05-22 — 1h reminder cadence dropped.
     // See ReminderScheduler + V61__drop_reminder_1h.sql.
 

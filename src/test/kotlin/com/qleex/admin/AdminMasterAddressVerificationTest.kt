@@ -32,10 +32,14 @@ class AdminMasterAddressVerificationTest {
 
     private val masterRepository: MasterProfileRepository = mock()
     private val portfolioPhotoRepository: MasterPortfolioPhotoRepository = mock()
+    private val bookingRepository: com.qleex.bookings.repository.BookingRepository = mock()
+    private val bookingLifecycleCommandService: com.qleex.bookings.BookingLifecycleCommandService = mock()
+    private val notificationService: com.qleex.bot.NotificationService = mock()
     private val adminAuditService: AdminAuditService = mock()
     private val clock = Clock.fixed(Instant.parse("2026-06-11T10:00:00Z"), ZoneOffset.UTC)
     private val service = AdminMasterModerationService(
-        masterRepository, portfolioPhotoRepository, adminAuditService, clock,
+        masterRepository, portfolioPhotoRepository, bookingRepository,
+        bookingLifecycleCommandService, notificationService, adminAuditService, clock,
     )
 
     private val masterId = UUID.fromString("00000000-0000-0000-0000-0000000000aa")

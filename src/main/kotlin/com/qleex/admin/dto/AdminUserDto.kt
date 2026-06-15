@@ -19,6 +19,8 @@ data class AdminUserDto(
     val telegramMasterChatId: Long?,
     val accountContext: String,
     val createdAt: Instant,
+    /** Denormalized signup-channel attribution captured at registration (V24); null for legacy rows. */
+    val registrationProvider: String? = null,
     val identifiers: List<IdentifierDto>,
     val platformFeePercent: BigDecimal?,
     val feePromotionEndsAt: Instant? = null,
@@ -42,6 +44,7 @@ data class AdminUserDto(
             telegramMasterChatId = user.telegramMasterChatId,
             accountContext = user.accountContext.name,
             createdAt = user.createdAt,
+            registrationProvider = user.registrationProvider?.name,
             identifiers = identities.map {
                 IdentifierDto(it.provider.name, it.providerUserId, it.verified)
             },

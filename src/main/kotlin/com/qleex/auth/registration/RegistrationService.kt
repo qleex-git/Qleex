@@ -90,7 +90,11 @@ class RegistrationService(
         // We translate it into a retryable BusinessRuleException so GlobalExceptionHandler
         // returns 409, not 500. The @Transactional rollback discards the loser's orphan
         // User row, and the client's retry hits the existingIdentity != null fast path.
-        val user = userRepository.save(User(role = context.toRole(), accountContext = context))
+        // Capture the signup channel for attribution (immutable; V24). Only set here,
+        // on the brand-new-user branch — the existing-identity path returned early above.
+        val user = userRepository.save(
+            User(role = context.toRole(), accountContext = context, registrationProvider = provider),
+        )
         try {
             userAuthIdentityRepository.save(
                 UserAuthIdentity(

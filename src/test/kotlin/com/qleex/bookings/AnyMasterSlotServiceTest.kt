@@ -210,6 +210,44 @@ class AnyMasterSlotServiceTest {
     }
 
     @Test
+    fun `moderation gate — non-APPROVED masters (PENDING REJECTED BLOCKED) excluded from any-master slots`() {
+        val approved = testProfile(masterId1, masterUser1)
+            .apply { moderationStatus = com.qleex.masters.enums.MasterModerationStatus.APPROVED }
+        val pending = testProfile(masterId2, masterUser2)
+            .apply { moderationStatus = com.qleex.masters.enums.MasterModerationStatus.PENDING }
+        val rejUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000004"), role = Role.MASTER)
+        val blkUser = testUser(id = UUID.fromString("00000000-0000-0000-0000-000000000005"), role = Role.MASTER)
+        val rejId = UUID.fromString("00000000-0000-0000-0000-000000000012")
+        val blkId = UUID.fromString("00000000-0000-0000-0000-000000000013")
+        val rejected = testProfile(rejId, rejUser)
+            .apply { moderationStatus = com.qleex.masters.enums.MasterModerationStatus.REJECTED }
+        val blocked = testProfile(blkId, blkUser)
+            .apply { moderationStatus = com.qleex.masters.enums.MasterModerationStatus.BLOCKED }
+
+        setupDefaults(
+            masters = listOf(approved, pending, rejected, blocked),
+            services = listOf(
+                testMasterService(serviceId1, approved, ServiceCategory.HAIRCUTS),
+                testMasterService(serviceId2, pending, ServiceCategory.HAIRCUTS),
+                testMasterService(UUID.fromString("00000000-0000-0000-0000-000000000022"), rejected, ServiceCategory.HAIRCUTS),
+                testMasterService(UUID.fromString("00000000-0000-0000-0000-000000000023"), blocked, ServiceCategory.HAIRCUTS),
+            ),
+            schedules = listOf(
+                schedule(approved, DayOfWeek.MONDAY),
+                schedule(pending, DayOfWeek.MONDAY),
+                schedule(rejected, DayOfWeek.MONDAY),
+                schedule(blocked, DayOfWeek.MONDAY),
+            ),
+        )
+
+        val result = service.findSlots(ServiceCategory.HAIRCUTS, testDate, null)
+
+        // Only the APPROVED master's slots surface.
+        assertTrue(result.isNotEmpty())
+        assertEquals(setOf(masterId1), result.map { it.masterId }.toSet())
+    }
+
+    @Test
     fun `filtersByCategory — only services matching requested category included`() {
         val profile1 = testProfile(masterId1, masterUser1)
         val hairService = testMasterService(serviceId1, profile1, ServiceCategory.HAIRCUTS)
