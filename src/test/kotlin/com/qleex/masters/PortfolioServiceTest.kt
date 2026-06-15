@@ -133,6 +133,7 @@ class PortfolioServiceTest {
             bookingOutcomeAggregator,
             mock<com.qleex.salons.repository.SalonRepository>(),
             com.qleex.common.config.CommissionProperties(),
+            com.qleex.masters.MasterModerationFeatureFlag(com.qleex.masters.MasterModerationProperties(enabled = false)),
             fixedClock,
         )
         service = MasterPortfolioService(

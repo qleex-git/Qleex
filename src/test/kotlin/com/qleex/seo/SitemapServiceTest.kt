@@ -48,7 +48,7 @@ class SitemapServiceTest {
             updatedAt = Instant.parse("2025-06-01T10:00:00Z")
             setId(this, mid)
         }
-        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(mp)))
+        whenever(masterProfileRepository.findAllByIsActiveTrueAndModerationStatus(any(), any())).thenReturn(PageImpl(listOf(mp)))
 
         val entries = service.masterEntries()
 
@@ -64,7 +64,7 @@ class SitemapServiceTest {
             slug = null
             setId(this, mid)
         }
-        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(mp)))
+        whenever(masterProfileRepository.findAllByIsActiveTrueAndModerationStatus(any(), any())).thenReturn(PageImpl(listOf(mp)))
 
         val entries = service.masterEntries()
 
@@ -73,7 +73,7 @@ class SitemapServiceTest {
 
     @Test
     fun `masterEntries returns empty when no active masters`() {
-        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(emptyList()))
+        whenever(masterProfileRepository.findAllByIsActiveTrueAndModerationStatus(any(), any())).thenReturn(PageImpl(emptyList()))
 
         assertTrue(service.masterEntries().isEmpty())
     }
@@ -86,7 +86,7 @@ class SitemapServiceTest {
             setId(this, UUID.fromString("00000000-0000-0000-0000-000000000210"))
         }
         assertEquals(com.qleex.masters.enums.TaxStatus.NOT_SET, mp.taxStatus)
-        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(mp)))
+        whenever(masterProfileRepository.findAllByIsActiveTrueAndModerationStatus(any(), any())).thenReturn(PageImpl(listOf(mp)))
 
         assertEquals(1, service.masterEntries().size)
     }
@@ -101,7 +101,7 @@ class SitemapServiceTest {
             slug = "notset" // taxStatus defaults to NOT_SET
             setId(this, UUID.fromString("00000000-0000-0000-0000-000000000212"))
         }
-        whenever(masterProfileRepository.findAllByIsActiveTrue(any())).thenReturn(PageImpl(listOf(taxed, notSet)))
+        whenever(masterProfileRepository.findAllByIsActiveTrueAndModerationStatus(any(), any())).thenReturn(PageImpl(listOf(taxed, notSet)))
         val strict = SitemapService(
             masterProfileRepository, salonRepository,
             com.qleex.masters.MasterCatalogProperties(requireTaxDeclaration = true),

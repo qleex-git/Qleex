@@ -183,8 +183,14 @@ class MasterProfileServiceTest {
             bookingOutcomeAggregator,
             mock<com.qleex.salons.repository.SalonRepository>(),
             com.qleex.common.config.CommissionProperties(promoDays = 90),
+            com.qleex.masters.MasterModerationFeatureFlag(com.qleex.masters.MasterModerationProperties(enabled = false)),
             fixedClock,
         )
+        // V23 — updateProfile re-loads the profile under a pessimistic lock by id.
+        // Delegate the lock query to whatever findByUserId is stubbed to return so
+        // the existing update tests keep working without a per-test stub.
+        whenever(masterProfileRepository.findByIdForUpdate(masterId))
+            .thenAnswer { java.util.Optional.ofNullable(masterProfileRepository.findByUserId(userId)) }
         catalogService = MasterCatalogService(
             masterProfileRepository, masterServiceRepository, serviceVariantRepository,
             nextSlotService, intakeFormRepository, slugHistoryRepository,
@@ -2083,5 +2089,209 @@ class MasterProfileServiceTest {
 
         assertEquals(1, result.size)
         assertEquals(1.5, result[0].distanceKm)
+    }
+
+    // ── V23 master-profile moderation ────────────────────────────────────────
+
+    /** A MasterProfileService whose moderation flag is ON (new profiles → PENDING). */
+    private fun serviceWithModerationOn(): MasterProfileService = MasterProfileService(
+        masterProfileRepository, masterServiceRepository, masterScheduleRepository,
+        masterPortfolioPhotoRepository, serviceVariantRepository, reviewRepository,
+        slugService, slugHistoryRepository, bookingRepository, userAuthIdentityRepository,
+        userRepository, intakeFormRepository, bookingOutcomeAggregator,
+        mock<com.qleex.salons.repository.SalonRepository>(),
+        com.qleex.common.config.CommissionProperties(promoDays = 90),
+        com.qleex.masters.MasterModerationFeatureFlag(com.qleex.masters.MasterModerationProperties(enabled = true)),
+        fixedClock,
+    )
+
+    @Test
+    fun `createProfile enters PENDING when moderation is enabled`() {
+        mockCreateRepos()
+        val user = testUser(id = userId, role = Role.MASTER, accountContext = AccountContext.MASTER)
+        val dto = UpsertMasterProfileDto(displayName = "New Master", city = "Москва")
+
+        serviceWithModerationOn().createProfile(user, dto)
+
+        verify(masterProfileRepository, atLeastOnce()).save(
+            org.mockito.kotlin.argThat<MasterProfile> {
+                moderationStatus == com.qleex.masters.enums.MasterModerationStatus.PENDING && submittedAt != null
+            },
+        )
+    }
+
+    @Test
+    fun `createProfile auto-approves when moderation is disabled`() {
+        mockCreateRepos()
+        val user = testUser(id = userId, role = Role.MASTER, accountContext = AccountContext.MASTER)
+        val dto = UpsertMasterProfileDto(displayName = "New Master", city = "Москва")
+
+        // The class-level `service` is built with the flag OFF.
+        service.createProfile(user, dto)
+
+        verify(masterProfileRepository, atLeastOnce()).save(
+            org.mockito.kotlin.argThat<MasterProfile> {
+                moderationStatus == com.qleex.masters.enums.MasterModerationStatus.APPROVED
+            },
+        )
+    }
+
+    @Test
+    fun `updateProfile auto-resubmits a REJECTED profile back to PENDING`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user).apply {
+            moderationStatus = com.qleex.masters.enums.MasterModerationStatus.REJECTED
+            moderationReasonCategory = com.qleex.masters.enums.ModerationRejectionCategory.PHOTO_QUALITY
+            moderationReasonNote = "blurry"
+        }
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
+
+        service.updateProfile(user, UpsertMasterProfileDto(displayName = "Fixed", city = "Москва"))
+
+        assertEquals(com.qleex.masters.enums.MasterModerationStatus.PENDING, profile.moderationStatus)
+        assertNull(profile.moderationReasonCategory)
+        assertNull(profile.moderationReasonNote)
+        assertNotNull(profile.submittedAt)
+    }
+
+    @Test
+    fun `updateProfile is refused (409) for a BLOCKED profile`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user).apply {
+            moderationStatus = com.qleex.masters.enums.MasterModerationStatus.BLOCKED
+        }
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+
+        assertThrows(BusinessRuleException::class.java) {
+            service.updateProfile(user, UpsertMasterProfileDto(displayName = "X", city = "Москва"))
+        }
+    }
+
+    @Test
+    fun `updateProfile keeps an APPROVED profile APPROVED (no re-moderation)`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user).apply {
+            moderationStatus = com.qleex.masters.enums.MasterModerationStatus.APPROVED
+        }
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
+
+        service.updateProfile(user, UpsertMasterProfileDto(displayName = "Edited", city = "Москва"))
+
+        assertEquals(com.qleex.masters.enums.MasterModerationStatus.APPROVED, profile.moderationStatus)
+    }
+
+    @Test
+    fun `getMasterProfile is 404 for a PENDING profile (negative visibility - detail)`() {
+        val profile = testMasterProfile().apply {
+            moderationStatus = com.qleex.masters.enums.MasterModerationStatus.PENDING
+        }
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(profile))
+
+        assertThrows(NotFoundException::class.java) { catalogService.getMasterProfile(masterId) }
+    }
+
+    @Test
+    fun `getBySlug is 404 for a REJECTED profile (negative visibility - slug)`() {
+        val profile = testMasterProfile().apply {
+            slug = "rejected-master"
+            moderationStatus = com.qleex.masters.enums.MasterModerationStatus.REJECTED
+        }
+        whenever(masterProfileRepository.findBySlug("rejected-master")).thenReturn(profile)
+
+        assertThrows(NotFoundException::class.java) { catalogService.getBySlug("rejected-master") }
+    }
+
+    @Test
+    fun `getMasterProfileEntity is 404 for a BLOCKED profile (negative visibility - by-id)`() {
+        val profile = testMasterProfile().apply {
+            moderationStatus = com.qleex.masters.enums.MasterModerationStatus.BLOCKED
+        }
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(profile))
+
+        assertThrows(NotFoundException::class.java) { service.getMasterProfileEntity(masterId) }
+    }
+
+    @Test
+    fun `countActiveMastersInCity counts only APPROVED masters (negative visibility - count)`() {
+        whenever(
+            masterProfileRepository.countByIsActiveTrueAndCityIgnoreCaseAndModerationStatus(
+                eq("Moscow"),
+                eq(com.qleex.masters.enums.MasterModerationStatus.APPROVED),
+            ),
+        ).thenReturn(7L)
+
+        val count = catalogService.countActiveMastersInCity("Moscow")
+
+        assertEquals(7L, count)
+        // The public count MUST gate on APPROVED — a PENDING/REJECTED/BLOCKED
+        // master must never inflate the public city count.
+        verify(masterProfileRepository).countByIsActiveTrueAndCityIgnoreCaseAndModerationStatus(
+            eq("Moscow"),
+            eq(com.qleex.masters.enums.MasterModerationStatus.APPROVED),
+        )
+    }
+
+    @Test
+    fun `refreshCatalogCount gauge counts only APPROVED masters (negative visibility - list)`() {
+        whenever(
+            masterProfileRepository.countByIsActiveTrueAndModerationStatus(
+                eq(com.qleex.masters.enums.MasterModerationStatus.APPROVED),
+            ),
+        ).thenReturn(3L)
+
+        // requireTaxDeclaration defaults false in the test-wired catalogService,
+        // so this hits the plain APPROVED-only count branch.
+        catalogService.refreshCatalogCount()
+
+        verify(masterProfileRepository).countByIsActiveTrueAndModerationStatus(
+            eq(com.qleex.masters.enums.MasterModerationStatus.APPROVED),
+        )
+    }
+
+    @Test
+    fun `public master DTO omits moderation fields while private getMyProfile includes them`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user).apply {
+            slug = "anna"
+            moderationStatus = com.qleex.masters.enums.MasterModerationStatus.PENDING
+            submittedAt = fixedClock.instant()
+        }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
+
+        // Private path (own cabinet): moderation status visible.
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        val privateDto = service.getMyProfile(user)
+        assertEquals("PENDING", privateDto.moderationStatus)
+
+        // Public path: a non-APPROVED profile 404s, but to assert the masking we
+        // approve it and request the public (generalized) view via getBySlug, which
+        // passes a non-null locationOverride for a GENERALIZED individual.
+        profile.moderationStatus = com.qleex.masters.enums.MasterModerationStatus.APPROVED
+        profile.precisionLevel = com.qleex.masters.enums.PrecisionLevel.GENERALIZED
+        profile.latitude = 55.75
+        profile.longitude = 37.61
+        whenever(masterProfileRepository.findBySlug("anna")).thenReturn(profile)
+        val result = catalogService.getBySlug("anna")
+        assertTrue(result is MasterCatalogService.SlugLookupResult.Found)
+        val publicDto = (result as MasterCatalogService.SlugLookupResult.Found).dto
+        assertNull(publicDto.moderationStatus)
+        assertNull(publicDto.moderationReasonCategory)
+        assertNull(publicDto.moderationReasonNote)
     }
 }

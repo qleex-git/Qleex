@@ -1,6 +1,7 @@
 package com.qleex.users.entity
 
 import com.qleex.auth.AccountContext
+import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.Language
 import com.qleex.users.enums.Role
 import com.qleex.users.enums.UserStatus
@@ -159,6 +160,19 @@ class User(
     @Column(name = "ui_state", columnDefinition = "jsonb", nullable = false)
     @JdbcTypeCode(SqlTypes.JSON)
     var uiState: Map<String, Any?> = emptyMap(),
+
+    /**
+     * Denormalized signup-channel attribution: the [AuthProvider] the user first
+     * authenticated through. Captured ONCE at registration (the only write site is
+     * [com.qleex.auth.registration.RegistrationService.findOrCreateUser]'s new-user
+     * branch) and IMMUTABLE thereafter (`updatable = false`) — registration channel
+     * never changes, mirroring [createdAt]. Nullable for rows created before V24
+     * (backfilled from the earliest linked identity). Powers attribution analytics
+     * without joining `user_auth_identities`.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "registration_provider", updatable = false)
+    val registrationProvider: AuthProvider? = null,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),

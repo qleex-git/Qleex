@@ -1,21 +1,31 @@
 package com.qleex.admin
 
+import com.qleex.admin.dto.AdminMasterModerationDto
 import com.qleex.admin.dto.FeaturedMasterDto
+import com.qleex.admin.dto.ModerateMasterDto
 import com.qleex.admin.dto.ModeratePortfolioDto
 import com.qleex.admin.dto.ToggleFeaturedDto
 import com.qleex.admin.dto.VerifyAddressAction
 import com.qleex.admin.dto.VerifyAddressDto
 import com.qleex.audit.AdminAuditService
+import com.qleex.bookings.BookingLifecycleCommandService
+import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.repository.BookingRepository
+import com.qleex.bot.NotificationService
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.enums.AddressVerificationStatus
 import com.qleex.masters.enums.GeoSource
+import com.qleex.masters.enums.MasterModerationStatus
 import com.qleex.masters.enums.PrecisionLevel
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.users.entity.User
 import jakarta.servlet.http.HttpServletRequest
+import org.slf4j.LoggerFactory
 import org.springframework.cache.annotation.CacheEvict
+import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -25,9 +35,13 @@ import java.util.UUID
 class AdminMasterModerationService(
     private val masterRepository: MasterProfileRepository,
     private val portfolioPhotoRepository: MasterPortfolioPhotoRepository,
+    private val bookingRepository: BookingRepository,
+    private val bookingLifecycleCommandService: BookingLifecycleCommandService,
+    private val notificationService: NotificationService,
     private val adminAuditService: AdminAuditService,
     private val clock: Clock,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
 
     @Transactional
     @CacheEvict(value = ["masters-list"], allEntries = true)
@@ -113,5 +127,158 @@ class AdminMasterModerationService(
             entityType = "MASTER_PROFILE", entityId = masterId.toString(), reason = reason,
             oldValue = oldStatus, newValue = master.addressVerification.name,
         )
+    }
+
+    // ── V23 master-PROFILE moderation ────────────────────────────────────────
+
+    /** Moderation queue, oldest-first (submitted_at ASC). Defaults PENDING at the controller. */
+    @Transactional(readOnly = true)
+    fun listModerationQueue(status: MasterModerationStatus, page: Int, size: Int): List<AdminMasterModerationDto> {
+        val pageable = PageRequest.of(
+            page, size,
+            // Oldest-submitted first (SLA fairness); id as the total-order tiebreaker.
+            Sort.by(Sort.Direction.ASC, "submittedAt").and(Sort.by(Sort.Direction.ASC, "id")),
+        )
+        return masterRepository.findAllByModerationStatus(status, pageable)
+            .content.map { AdminMasterModerationDto.from(it) }
+    }
+
+    /**
+     * PENDING → APPROVED. Idempotent under a row lock: a second concurrent approve
+     * sees APPROVED and 409s (single winner). Clears any prior rejection reason.
+     */
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug", "any-master-slots"], allEntries = true)
+    fun approve(masterId: UUID, actor: User, request: HttpServletRequest): AdminMasterModerationDto {
+        val master = masterRepository.findByIdForUpdate(masterId)
+            .orElseThrow { NotFoundException("Master profile not found") }
+        if (master.moderationStatus != MasterModerationStatus.PENDING) {
+            throw BusinessRuleException("Профиль не находится на модерации (текущий статус: ${master.moderationStatus.name})")
+        }
+        val old = master.moderationStatus.name
+        master.moderationStatus = MasterModerationStatus.APPROVED
+        master.moderationReasonCategory = null
+        master.moderationReasonNote = null
+        master.moderatedAt = clock.instant()
+        master.moderatedBy = actor.id
+        master.updatedAt = clock.instant()
+        masterRepository.save(master)
+
+        adminAuditService.logDangerousAction(
+            action = "APPROVE_MASTER_PROFILE", actor = actor, request = request,
+            entityType = "MASTER_PROFILE", entityId = masterId.toString(),
+            reason = "approved", oldValue = old, newValue = master.moderationStatus.name,
+        )
+        notifyBestEffort { notificationService.notifyMasterProfileApproved(master.user.telegramMasterChatId) }
+        return AdminMasterModerationDto.from(master)
+    }
+
+    /**
+     * PENDING → REJECTED with category + note (shown to the master, who can edit
+     * and resubmit). 409 on any non-PENDING source state.
+     */
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug", "any-master-slots"], allEntries = true)
+    fun reject(masterId: UUID, dto: ModerateMasterDto, actor: User, request: HttpServletRequest): AdminMasterModerationDto {
+        val note = dto.note.trim()
+        if (note.isBlank()) throw BusinessRuleException("Комментарий модератора обязателен")
+        val master = masterRepository.findByIdForUpdate(masterId)
+            .orElseThrow { NotFoundException("Master profile not found") }
+        if (master.moderationStatus != MasterModerationStatus.PENDING) {
+            throw BusinessRuleException("Профиль не находится на модерации (текущий статус: ${master.moderationStatus.name})")
+        }
+        val old = master.moderationStatus.name
+        master.moderationStatus = MasterModerationStatus.REJECTED
+        master.moderationReasonCategory = dto.category
+        master.moderationReasonNote = note
+        master.moderatedAt = clock.instant()
+        master.moderatedBy = actor.id
+        master.updatedAt = clock.instant()
+        masterRepository.save(master)
+
+        adminAuditService.logDangerousAction(
+            action = "REJECT_MASTER_PROFILE", actor = actor, request = request,
+            entityType = "MASTER_PROFILE", entityId = masterId.toString(),
+            reason = "${dto.category.name}: $note", oldValue = old, newValue = master.moderationStatus.name,
+        )
+        notifyBestEffort {
+            notificationService.notifyMasterProfileRejected(master.user.telegramMasterChatId, note)
+        }
+        return AdminMasterModerationDto.from(master)
+    }
+
+    /**
+     * Any non-BLOCKED → BLOCKED (permanent). Cancels the master's future
+     * non-terminal bookings via the standard admin-cancel path (clients get the
+     * normal cancellation notification), then notifies the master. 409 if already
+     * BLOCKED.
+     */
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug", "any-master-slots"], allEntries = true)
+    fun block(masterId: UUID, dto: ModerateMasterDto, actor: User, request: HttpServletRequest): AdminMasterModerationDto {
+        val note = dto.note.trim()
+        if (note.isBlank()) throw BusinessRuleException("Комментарий модератора обязателен")
+        val master = masterRepository.findByIdForUpdate(masterId)
+            .orElseThrow { NotFoundException("Master profile not found") }
+        if (master.moderationStatus == MasterModerationStatus.BLOCKED) {
+            throw BusinessRuleException("Профиль уже заблокирован")
+        }
+        val old = master.moderationStatus.name
+        master.moderationStatus = MasterModerationStatus.BLOCKED
+        master.moderationReasonCategory = dto.category
+        master.moderationReasonNote = note
+        master.moderatedAt = clock.instant()
+        master.moderatedBy = actor.id
+        master.updatedAt = clock.instant()
+        masterRepository.save(master)
+
+        // Cancel future non-terminal bookings so clients get the standard
+        // cancellation notification. Reuses the admin-cancel path (publishes the
+        // BookingCancelled outbox event). Each cancel runs in its OWN
+        // transaction (REQUIRES_NEW) so a single cancel failure rolls back only
+        // that booking — it can NOT mark this @Transactional block()'s shared
+        // transaction rollback-only and abort the BLOCKED save / remaining
+        // cancellations (which a REQUIRED inner tx would, via
+        // UnexpectedRollbackException on commit).
+        val futureBookingIds = bookingRepository.findFutureNonTerminalBookingIdsByMaster(
+            masterId = masterId,
+            now = clock.instant(),
+            statuses = listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED),
+        )
+        var cancelled = 0
+        futureBookingIds.forEach { bookingId ->
+            try {
+                bookingLifecycleCommandService.adminCancelBookingInNewTx(
+                    bookingId = bookingId,
+                    reason = "Профиль мастера заблокирован",
+                    actor = actor,
+                )
+                cancelled++
+            } catch (e: Exception) {
+                // One booking failing to cancel must not abort the block or the
+                // rest of the cancellations.
+                log.warn("block: failed to cancel booking {} for blocked master {}: {}", bookingId, masterId, e.message)
+            }
+        }
+
+        adminAuditService.logDangerousAction(
+            action = "BLOCK_MASTER_PROFILE", actor = actor, request = request,
+            entityType = "MASTER_PROFILE", entityId = masterId.toString(),
+            reason = "${dto.category.name}: $note (cancelled $cancelled future bookings)",
+            oldValue = old, newValue = master.moderationStatus.name,
+        )
+        notifyBestEffort {
+            notificationService.notifyMasterProfileBlocked(master.user.telegramMasterChatId, note)
+        }
+        return AdminMasterModerationDto.from(master)
+    }
+
+    /** A notification failure must never roll back the moderation transaction. */
+    private inline fun notifyBestEffort(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            log.warn("master-moderation notification failed (non-fatal): {}", e.message)
+        }
     }
 }

@@ -72,6 +72,7 @@ class MasterProfileService(
     private val bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator,
     private val salonRepository: com.qleex.salons.repository.SalonRepository,
     private val commissionProperties: CommissionProperties,
+    private val moderationFlag: MasterModerationFeatureFlag,
     private val clock: Clock,
 ) {
     companion object {
@@ -127,7 +128,7 @@ class MasterProfileService(
     }
 
     @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug", "any-master-slots"], allEntries = true)
     fun createProfile(user: User, dto: UpsertMasterProfileDto): MasterProfileDto {
         require(user.accountContext == AccountContext.MASTER) {
             "Для создания профиля мастера требуется контекст аккаунта MASTER"
@@ -140,6 +141,14 @@ class MasterProfileService(
         val resolved = resolveCity(dto)
         val slug = slugService.generateSlug(dto.displayName)
         val effectiveProfileType = dto.profileType ?: com.qleex.masters.enums.MasterProfileType.INDIVIDUAL
+        // V23 — moderation gate. Flag ON → enter the PENDING queue (hidden until an
+        // admin approves). Flag OFF → legacy auto-publish as APPROVED.
+        val now = Instant.now(clock)
+        val initialModerationStatus = if (moderationFlag.isEnabled) {
+            com.qleex.masters.enums.MasterModerationStatus.PENDING
+        } else {
+            com.qleex.masters.enums.MasterModerationStatus.APPROVED
+        }
         val derivedPrecision = dto.precisionLevel ?: run {
             if (dto.latitude == null) com.qleex.masters.enums.PrecisionLevel.NONE
             else if (effectiveProfileType == com.qleex.masters.enums.MasterProfileType.SALON_OWNER)
@@ -183,6 +192,8 @@ class MasterProfileService(
                 profileType = effectiveProfileType,
                 feePromotionEndsAt = Instant.now(clock)
                     .plus(Duration.ofDays(commissionProperties.promoDays)),
+                moderationStatus = initialModerationStatus,
+                submittedAt = if (initialModerationStatus == com.qleex.masters.enums.MasterModerationStatus.PENDING) now else null,
             )
         )
 
@@ -202,13 +213,37 @@ class MasterProfileService(
     }
 
     @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug", "any-master-slots"], allEntries = true)
     fun updateProfile(user: User, dto: UpsertMasterProfileDto): MasterProfileDto {
         validateGeoFields(dto)
         validatePolishFields(dto)
         val resolved = resolveCity(dto)
-        val profile = masterProfileRepository.findByUserId(user.id!!)
+        // Resolve the master's profile id, then re-load it under a pessimistic lock
+        // so a concurrent admin moderation transition serialises against this edit.
+        val profileId = masterProfileRepository.findByUserId(user.id!!)?.id
             ?: throw NotFoundException("Профиль мастера не найден")
+        val profile = masterProfileRepository.findByIdForUpdate(profileId)
+            .orElseThrow { NotFoundException("Профиль мастера не найден") }
+
+        // V23 moderation state machine on edit:
+        //   BLOCKED  → refuse the edit (permanent block).
+        //   REJECTED → auto-resubmit: flip back to PENDING + restamp submittedAt,
+        //              clear the previous rejection reason.
+        //   APPROVED → stays APPROVED (first-approval-only; edits stay live).
+        //   PENDING  → stays PENDING.
+        when (profile.moderationStatus) {
+            com.qleex.masters.enums.MasterModerationStatus.BLOCKED ->
+                throw BusinessRuleException("Профиль заблокирован и не может быть изменён")
+            com.qleex.masters.enums.MasterModerationStatus.REJECTED -> {
+                profile.moderationStatus = com.qleex.masters.enums.MasterModerationStatus.PENDING
+                profile.submittedAt = Instant.now(clock)
+                profile.moderationReasonCategory = null
+                profile.moderationReasonNote = null
+            }
+            com.qleex.masters.enums.MasterModerationStatus.APPROVED,
+            com.qleex.masters.enums.MasterModerationStatus.PENDING -> { /* unchanged */ }
+        }
+
         syncAccountName(user, dto.displayName)
         profile.displayName = dto.displayName
         profile.avatarUrl = dto.avatarUrl
@@ -262,7 +297,7 @@ class MasterProfileService(
      * schedule page's buffer control must not clobber the rest of the profile.
      */
     @Transactional
-    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug", "any-master-slots"], allEntries = true)
     fun updateBufferMinutes(user: User, bufferMinutes: Int): MasterProfileDto {
         if (bufferMinutes < 0 || bufferMinutes > 120) {
             throw BusinessRuleException("Перерыв должен быть от 0 до 120 минут")
@@ -625,6 +660,11 @@ class MasterProfileService(
         val profile = masterProfileRepository.findById(masterId)
             .orElseThrow { NotFoundException("Мастер не найден") }
         if (!profile.isActive) throw NotFoundException("Мастер не найден")
+        // V23 — a non-APPROVED profile must not be reachable on public paths
+        // (e.g. QR-code endpoint). The master's own cabinet uses getMyProfile.
+        if (profile.moderationStatus != com.qleex.masters.enums.MasterModerationStatus.APPROVED) {
+            throw NotFoundException("Мастер не найден")
+        }
         return profile
     }
 

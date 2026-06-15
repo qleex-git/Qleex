@@ -14,6 +14,11 @@ enum class Permission {
     // implications and falls outside FINANCE's day-to-day responsibilities.
     VIEW_MASTERS_ADMIN, CHANGE_PLATFORM_FEE, CHANGE_FEE_PROMOTION, TOGGLE_FEATURED, MODERATE_PORTFOLIO, MANAGE_SERVICE_CATEGORIES,
 
+    // V23 — master-PROFILE moderation (approve / reject / block a whole profile).
+    // Separable from MODERATE_PORTFOLIO (per-photo) so a future role can be granted
+    // one without the other. Mapped to SUPPORT / ADMIN / SUPER_ADMIN.
+    MODERATE_MASTERS,
+
     // Bookings
     VIEW_BOOKINGS_ADMIN, MANAGE_BOOKINGS,
 

@@ -112,6 +112,16 @@ class RolePermissionsTest {
     }
 
     @Test
+    fun `MODERATE_MASTERS is granted to SUPPORT, ADMIN and SUPER_ADMIN only`() {
+        assertTrue(Permission.MODERATE_MASTERS in RolePermissions.forRole(Role.SUPPORT))
+        assertTrue(Permission.MODERATE_MASTERS in RolePermissions.forRole(Role.ADMIN))
+        assertTrue(Permission.MODERATE_MASTERS in RolePermissions.forRole(Role.SUPER_ADMIN))
+        assertFalse(Permission.MODERATE_MASTERS in RolePermissions.forRole(Role.CLIENT))
+        assertFalse(Permission.MODERATE_MASTERS in RolePermissions.forRole(Role.MASTER))
+        assertFalse(Permission.MODERATE_MASTERS in RolePermissions.forRole(Role.FINANCE))
+    }
+
+    @Test
     fun `isStaff returns correct values`() {
         assertFalse(Role.CLIENT.isStaff)
         assertFalse(Role.MASTER.isStaff)

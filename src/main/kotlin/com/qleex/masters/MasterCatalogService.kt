@@ -78,9 +78,14 @@ class MasterCatalogService(
         try {
             catalogCount.set(
                 if (catalogProperties.requireTaxDeclaration) {
-                    masterProfileRepository.countByIsActiveTrueAndTaxStatusNot(com.qleex.masters.enums.TaxStatus.NOT_SET)
+                    masterProfileRepository.countByIsActiveTrueAndTaxStatusNotAndModerationStatus(
+                        com.qleex.masters.enums.TaxStatus.NOT_SET,
+                        com.qleex.masters.enums.MasterModerationStatus.APPROVED,
+                    )
                 } else {
-                    masterProfileRepository.countByIsActiveTrue()
+                    masterProfileRepository.countByIsActiveTrueAndModerationStatus(
+                        com.qleex.masters.enums.MasterModerationStatus.APPROVED,
+                    )
                 },
             )
         } catch (e: Exception) {
@@ -93,7 +98,10 @@ class MasterCatalogService(
     }
 
     fun countActiveMastersInCity(cityName: String): Long =
-        masterProfileRepository.countByIsActiveTrueAndCityIgnoreCase(cityName)
+        masterProfileRepository.countByIsActiveTrueAndCityIgnoreCaseAndModerationStatus(
+            cityName,
+            com.qleex.masters.enums.MasterModerationStatus.APPROVED,
+        )
 
     /**
      * Public catalog listing. Privacy: per-row, if the viewer is not the
@@ -498,6 +506,9 @@ class MasterCatalogService(
     private fun isMasterPubliclyVisible(profile: MasterProfile): Boolean =
         profile.isActive &&
             profile.user.status == UserStatus.ACTIVE &&
+            // V23 — only APPROVED profiles are publicly visible (hard-required,
+            // independent of the create-time moderation flag).
+            profile.moderationStatus == com.qleex.masters.enums.MasterModerationStatus.APPROVED &&
             (!catalogProperties.requireTaxDeclaration ||
                 profile.taxStatus != com.qleex.masters.enums.TaxStatus.NOT_SET)
 }

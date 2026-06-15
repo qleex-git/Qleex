@@ -171,6 +171,14 @@ app:
     # Length of the per-master 0%-fee promo window granted at signup.
     # Tuneable without DB migration — existing masters keep their own deadline.
     promo-days: ${COMMISSION_PROMO_DAYS:90}
+  masters:
+    moderation:
+      # Master-profile moderation kill-switch. ON by default: new profiles enter
+      # PENDING and are hidden from every public read path until an admin
+      # approves them. Flip to false (MASTERS_MODERATION_ENABLED=false) to revert
+      # to legacy auto-publish-on-create WITHOUT a redeploy. Does not retroactively
+      # change rows already PENDING/REJECTED/BLOCKED. See MasterModerationProperties.
+      enabled: ${MASTERS_MODERATION_ENABLED:true}
   email:
     # ADR 0012 — react-email is the sole template engine (Phase-4 MJML retire + Phase-4b
     # engine-flag retire landed 2026-06). Templates render `.tsx` → classpath:/templates/email/.
