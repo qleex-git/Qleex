@@ -172,6 +172,9 @@ class EmailDeliveryService(
                 headers = original.headers + mapOf(
                     "X-Qleex-Shadow" to "1",
                     "Message-ID" to "<shadow-$shadowDeliveryId@qleex.com>",
+                    // Distinct anti-threading id so the shadow mirror never threads
+                    // with the production copy (own unique id, not the original's).
+                    "X-Entity-Ref-ID" to shadowDeliveryId.toString(),
                 ),
                 tags = original.tags + mapOf("shadow" to "true"),
             )
@@ -283,6 +286,9 @@ class EmailDeliveryService(
             "X-Auto-Response-Suppress" to "All",
             "Precedence" to "bulk",
             "Message-ID" to "<retry-$deliveryId@qleex.com>",
+            // Keep the anti-threading hint on retries too (own unique id) so a
+            // retried email never collapses under the original in Gmail.
+            "X-Entity-Ref-ID" to deliveryId.toString(),
             "X-Qleex-Template" to template,
             "X-Qleex-Locale" to "ru",
         )
