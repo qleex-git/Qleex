@@ -118,10 +118,10 @@ class SmscRuSenderTest {
     }
 
     @Test
-    fun `send fail with error_code 9 throttling`() {
-        // smsc.ru returns this when our concurrent-request rate exceeds
-        // their per-account threshold. Classifier maps to RATE_LIMITED so
-        // retry+backoff (Resilience4j @Retry) handles it.
+    fun `send fail with error_code 9 concurrent throttle still throws`() {
+        // smsc.ru returns error_code 9 when our concurrent-request rate exceeds
+        // their per-account threshold. This is a genuine RATE_LIMITED signal the
+        // notification path (SmsDeliveryService) must still see — so it must throw.
         server.expect(requestTo(Matchers.containsString("/rest/send/")))
             .andRespond(
                 withSuccess(
@@ -134,6 +134,36 @@ class SmscRuSenderTest {
             sender.sendSms("+79991234567", "Qleex: код 123456")
         }
         assertEquals("9", ex.errorCode)
+    }
+
+    @Test
+    fun `send with error_code 9 duplicate request is treated as delivered, not an error`() {
+        // smsc.ru's anti-duplicate guard: error_code 9 with a "duplicate request"
+        // message means an identical message was ALREADY accepted within the last
+        // minute (i.e. the SMS is on its way). This only happens when a slow
+        // response triggers a transport re-send of the same body. Throwing here
+        // would turn a delivered OTP into a user-facing 500 → 409. Treat as success.
+        server.expect(requestTo(Matchers.containsString("/rest/send/")))
+            .andRespond(
+                withSuccess(
+                    """{"error":"duplicate request, wait a minute","error_code":9}""",
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+
+        // Must NOT throw.
+        sender.sendSms("+79991234567", "Qleex: код 123456")
+
+        assertEquals(
+            1.0,
+            meterRegistry.counter("otp.delivery.duplicate", "provider", "smsc_ru").count(),
+        )
+        // It was a delivery, not a failure — the "failed" counter must stay at zero.
+        assertEquals(
+            0.0,
+            meterRegistry.counter("otp.delivery", "provider", "smsc_ru", "status", "failed").count(),
+        )
+        server.verify()
     }
 
     @Test

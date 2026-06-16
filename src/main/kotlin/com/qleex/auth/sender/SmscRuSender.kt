@@ -63,8 +63,8 @@ class SmscRuSender(
         .baseUrl(props.smscRu.baseUrl)
         .requestFactory(
             JdkClientHttpRequestFactory(
-                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build(),
-            ).also { it.setReadTimeout(Duration.ofSeconds(5)) }
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build(),
+            ).also { it.setReadTimeout(Duration.ofSeconds(15)) }
         )
         .build()
 
@@ -117,6 +117,27 @@ class SmscRuSender(
 
                 if (response.error != null) {
                     val code = response.errorCode?.toString()
+                    // error_code 9 is overloaded by smsc.ru into two conditions that
+                    // share a code but NOT a meaning:
+                    //   • "duplicate request, wait a minute" — smsc.ru ALREADY accepted
+                    //     an identical message in the last minute, so the SMS is on its
+                    //     way to the recipient. This only happens because a slow response
+                    //     made a transport-level retry (mirror-failover / @Retry) re-POST
+                    //     the same body. Throwing here turns an OTP that was actually
+                    //     delivered into a user-facing 500 (then a 409 on the cooldown'd
+                    //     retry). Treat it as a soft success.
+                    //   • genuine flood / concurrent-connection throttle — a real
+                    //     RATE_LIMITED signal SmsDeliveryService (notification path) must
+                    //     still see so it can back off and reschedule.
+                    // Distinguish by the message text, not by the code alone.
+                    if (code == "9" && isDuplicateRequest(response.error)) {
+                        log.warn(
+                            "smsc.ru reported a duplicate send (error_code 9): the original " +
+                                "identical message was already accepted — treating as delivered",
+                        )
+                        meterRegistry.counter("otp.delivery.duplicate", "provider", "smsc_ru").increment()
+                        return@record
+                    }
                     throw SenderException(
                         "smsc_ru", code,
                         "smsc.ru error: error=${response.error}, error_code=$code",
@@ -181,6 +202,18 @@ class SmscRuSender(
             "smsc.ru unreachable on all ${urls.size} hosts (primary + mirrors)",
             lastError,
         )
+    }
+
+    /**
+     * True when an `error_code 9` payload is the "duplicate request" variant
+     * (an identical message was already accepted in the last minute) rather
+     * than the genuine flood / concurrent-connection throttle. smsc.ru phrases
+     * this as "duplicate request, wait a minute" (EN) or "дубликат" (RU
+     * cabinets), so match both stems case-insensitively.
+     */
+    private fun isDuplicateRequest(error: String?): Boolean {
+        val e = error?.lowercase() ?: return false
+        return e.contains("dupl") || e.contains("дубл")
     }
 
     companion object {

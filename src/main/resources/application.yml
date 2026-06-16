@@ -870,7 +870,14 @@ resilience4j:
           - software.amazon.awssdk.services.sesv2.model.NotFoundException
           - software.amazon.awssdk.services.sesv2.model.SendingPausedException
       sms:
-        max-attempts: 2
+        # SMS send is NON-IDEMPOTENT: a blind re-send of the same body makes
+        # smsc.ru reject the second copy with error_code 9 ("duplicate request")
+        # while the first copy is already on its way — surfacing to the user as a
+        # spurious 500/409 for an OTP they actually received. Transport resilience
+        # is already covered inside one call by SmscRuSender.postWithMirrorFailover
+        # (www2..www5 mirror failover), and the notification path reschedules via
+        # NotificationDeliveryRetryProcessor. So do not auto-resend here.
+        max-attempts: 1
         wait-duration: 500ms
         enable-exponential-backoff: true
         exponential-backoff-multiplier: 2.0
