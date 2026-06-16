@@ -139,7 +139,7 @@ class TokenIssuanceServiceTest {
         assertNotNull(phoneCounter, "auth.phone.staff_blocked legacy counter must fire for PHONE")
         assertEquals(1.0, phoneCounter!!.count())
 
-        verify(jwtService, never()).generateAccessToken(any(), any())
+        verify(jwtService, never()).generateAccessToken(anyOrNull(), anyOrNull(), anyOrNull())
     }
 
     @Test
@@ -174,14 +174,14 @@ class TokenIssuanceServiceTest {
         val phoneCounter = meterRegistry.find("auth.phone.staff_blocked").counter()
         assertEquals(null, phoneCounter)
 
-        verify(jwtService, never()).generateAccessToken(any(), any())
+        verify(jwtService, never()).generateAccessToken(anyOrNull(), anyOrNull(), anyOrNull())
     }
 
     @Test
     fun `staff role + EMAIL with allowStaffEmail — dedicated flow mints tokens`() {
         val staffUser = testUser(role = com.qleex.users.enums.Role.SUPPORT)
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
-        whenever(jwtService.generateAccessToken(eq(staffUser), any())).thenReturn("access-token")
+        whenever(jwtService.generateAccessToken(eq(staffUser), anyOrNull(), anyOrNull())).thenReturn("access-token")
 
         // Only the StaffAuthService password→OTP flow passes allowStaffEmail=true.
         val result = service.generateTokens(staffUser, deviceId = "dev", provider = AuthProvider.EMAIL, allowStaffEmail = true)
@@ -216,14 +216,14 @@ class TokenIssuanceServiceTest {
         )
         // PHONE-only counter must NOT fire for EMAIL.
         assertEquals(null, meterRegistry.find("auth.phone.staff_blocked").counter())
-        verify(jwtService, never()).generateAccessToken(any(), any())
+        verify(jwtService, never()).generateAccessToken(anyOrNull(), anyOrNull(), anyOrNull())
     }
 
     @Test
     fun `client role + EMAIL — happy path unaffected by the staff-email block`() {
         val clientUser = testUser(role = com.qleex.users.enums.Role.CLIENT)
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
-        whenever(jwtService.generateAccessToken(eq(clientUser), any())).thenReturn("at")
+        whenever(jwtService.generateAccessToken(eq(clientUser), anyOrNull(), anyOrNull())).thenReturn("at")
 
         val result = service.generateTokens(clientUser, deviceId = "dev", provider = AuthProvider.EMAIL)
 
@@ -235,7 +235,7 @@ class TokenIssuanceServiceTest {
         // Sanity check: GOOGLE only blocked for STAFF roles, not clients.
         val clientUser = testUser(role = com.qleex.users.enums.Role.CLIENT)
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
-        whenever(jwtService.generateAccessToken(eq(clientUser), any())).thenReturn("at")
+        whenever(jwtService.generateAccessToken(eq(clientUser), anyOrNull(), anyOrNull())).thenReturn("at")
 
         val result = service.generateTokens(clientUser, deviceId = "dev", provider = AuthProvider.GOOGLE)
 
@@ -249,7 +249,7 @@ class TokenIssuanceServiceTest {
     fun `null deviceId — consent merge skipped (no anonymous link)`() {
         val user = testUser(role = com.qleex.users.enums.Role.CLIENT)
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
-        whenever(jwtService.generateAccessToken(eq(user), any())).thenReturn("at")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
 
         service.generateTokens(user, deviceId = null, provider = AuthProvider.EMAIL)
 
@@ -260,7 +260,7 @@ class TokenIssuanceServiceTest {
     fun `isNewUser flag propagates to TokenResponseDto`() {
         val user = testUser(role = com.qleex.users.enums.Role.CLIENT)
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
-        whenever(jwtService.generateAccessToken(eq(user), any())).thenReturn("at")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
 
         val newUserResult = service.generateTokens(user, "dev", AuthProvider.EMAIL, isNewUser = true)
         val existingResult = service.generateTokens(user, "dev", AuthProvider.EMAIL, isNewUser = false)

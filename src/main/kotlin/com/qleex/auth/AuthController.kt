@@ -59,6 +59,10 @@ class AuthController(
     private val meterRegistry: MeterRegistry,
     private val objectMapper: ObjectMapper,
     private val loginRiskService: LoginRiskService,
+    // Default instance makes @WebMvcTest(AuthController) slices (which don't scan
+    // @Component beans) construct without an explicit bean; the full app context
+    // injects the singleton. RequestSurfaceResolver is stateless, so both are equivalent.
+    private val requestSurfaceResolver: RequestSurfaceResolver = RequestSurfaceResolver(),
     @Value("\${app.auth.otp.pepper:}") private val otpPepper: String,
 ) {
     private val log = LoggerFactory.getLogger(AuthController::class.java)
@@ -342,8 +346,14 @@ class AuthController(
     }
 
     @PostMapping("/refresh")
-    fun refresh(@Valid @RequestBody dto: RefreshRequestDto): ResponseEntity<ApiResponse<TokenResponseDto>> {
-        val tokens = authService.refresh(dto)
+    fun refresh(
+        @Valid @RequestBody dto: RefreshRequestDto,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<TokenResponseDto>> {
+        // Surface is carried by the BFF-forwarded X-Qleex-Surface header (this
+        // server-to-server hop has no Origin) so the rotation can reject a refresh
+        // whose RT was minted for a different surface. See AuthSurface.
+        val tokens = authService.refresh(dto, requestSurfaceResolver.resolveOrNull(request))
         return ResponseEntity.ok(ApiResponse.success(tokens))
     }
 

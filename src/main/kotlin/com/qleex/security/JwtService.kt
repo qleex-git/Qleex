@@ -1,6 +1,7 @@
 package com.qleex.security
 
 import com.qleex.auth.AccountContext
+import com.qleex.auth.AuthSurface
 import com.qleex.users.entity.User
 import io.jsonwebtoken.Claims
 import io.jsonwebtoken.JwtException
@@ -128,7 +129,7 @@ class JwtService(
      * token (e.g. legacy test-data routes); the resulting AT works for
      * normal API calls but cannot be matched against the sessions list.
      */
-    fun generateAccessToken(user: User, sessionId: UUID? = null): String {
+    fun generateAccessToken(user: User, sessionId: UUID? = null, surface: AuthSurface? = null): String {
         val now = System.currentTimeMillis()
         val ttl = if (user.role.isStaff) staffAccessTokenExpiration else accessTokenExpiration
         val builder = Jwts.builder()
@@ -139,6 +140,12 @@ class JwtService(
             .expiration(Date(now + ttl))
         if (sessionId != null) {
             builder.claim("sid", sessionId.toString())
+        }
+        // `srf` binds the token to the surface it was minted for (cross-surface
+        // isolation). Omitted when unknown → legacy / non-browser tokens stay
+        // enforcement-exempt (see JwtAuthFilter). See AuthSurface.
+        if (surface != null) {
+            builder.claim("srf", surface.name)
         }
         return builder
             .signWith(signingKey) // ВСЕГДА primary
@@ -172,6 +179,14 @@ class JwtService(
         return AccountContext.fromHeader(raw)
             ?: throw JwtException("Unrecognized account context: $raw")
     }
+
+    /**
+     * Extract the `srf` (surface) claim — the surface the token was bound to at
+     * issue time. Returns null for legacy tokens minted before surface-binding;
+     * the filter treats null as "unbound → don't enforce". See [AuthSurface].
+     */
+    fun extractSurface(token: String): AuthSurface? =
+        AuthSurface.fromName(extractClaims(token).get("srf", String::class.java))
 
     fun isTokenValid(token: String): Boolean =
         runCatching { extractClaims(token).expiration.after(Date()) }.getOrElse { false }

@@ -161,7 +161,11 @@ class TokenIssuanceService(
             consentService.mergeOnLogin(deviceId, userId)
         }
         return TokenResponseDto(
-            accessToken = jwtService.generateAccessToken(user, savedRt.sessionId),
+            // Bind the AT to the same surface the RT was minted for (resolved from
+            // the login request inside saveRefreshToken) — see AuthSurface.
+            accessToken = jwtService.generateAccessToken(
+                user, savedRt.sessionId, AuthSurface.fromName(savedRt.surface),
+            ),
             refreshToken = rawRefreshToken,
             isNewUser = isNewUser,
         )

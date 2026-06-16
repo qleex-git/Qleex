@@ -113,6 +113,93 @@ class RefreshTokenServiceTest {
     }
 
     @Test
+    fun `refresh from a different surface than the RT is rejected WITHOUT deleting the RT`() {
+        val user = testUser()
+        val storedToken = RefreshToken(
+            user = user,
+            tokenHash = "hash",
+            deviceId = "device-A",
+            expiresAt = Instant.now(clock).plusSeconds(3600),
+            surface = "MASTER",
+            createdAt = Instant.now(),
+        )
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
+
+        assertThrows(BadCredentialsException::class.java) {
+            service.refresh(
+                RefreshRequestDto(refreshToken = "raw", deviceId = "device-A"),
+                requestSurface = AuthSurface.ADMIN,
+            )
+        }
+
+        // The legitimate (master) session must survive — the RT is NOT deleted.
+        verify(refreshTokenRepository, never()).delete(storedToken)
+        verify(refreshTokenReuseService, never()).markAsUsed(any(), any())
+        verify(auditService).log(
+            action = eq("REFRESH_SURFACE_MISMATCH"),
+            actorId = eq(user.id),
+            entityType = eq("AUTH"),
+            entityId = anyOrNull(),
+            metadata = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+    }
+
+    @Test
+    fun `refresh from the same surface rotates and carries the surface forward`() {
+        val user = testUser()
+        val storedToken = RefreshToken(
+            user = user,
+            tokenHash = "hash",
+            deviceId = "device-A",
+            expiresAt = Instant.now(clock).plusSeconds(3600),
+            surface = "MASTER",
+            createdAt = Instant.now(),
+        )
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        service.refresh(
+            RefreshRequestDto(refreshToken = "raw", deviceId = "device-A"),
+            requestSurface = AuthSurface.MASTER,
+        )
+
+        val saved = argumentCaptor<RefreshToken>()
+        verify(refreshTokenRepository).save(saved.capture())
+        assertEquals("MASTER", saved.firstValue.surface)
+        verify(jwtService).generateAccessToken(eq(user), anyOrNull(), eq(AuthSurface.MASTER))
+    }
+
+    @Test
+    fun `legacy RT with null surface is refreshable and stamped with the request surface`() {
+        val user = testUser()
+        val storedToken = RefreshToken(
+            user = user,
+            tokenHash = "hash",
+            deviceId = "device-A",
+            expiresAt = Instant.now(clock).plusSeconds(3600),
+            surface = null, // pre-V27 row
+            createdAt = Instant.now(),
+        )
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        service.refresh(
+            RefreshRequestDto(refreshToken = "raw", deviceId = "device-A"),
+            requestSurface = AuthSurface.ADMIN,
+        )
+
+        val saved = argumentCaptor<RefreshToken>()
+        verify(refreshTokenRepository).save(saved.capture())
+        assertEquals("ADMIN", saved.firstValue.surface) // upgraded on rotation
+    }
+
+    @Test
     fun `sessionId carries forward from old token to new token on rotation`() {
         val user = testUser()
         val originalSid = UUID.fromString("11111111-1111-1111-1111-111111111111")
@@ -125,7 +212,7 @@ class RefreshTokenServiceTest {
             createdAt = Instant.now(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
-        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("at")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
         service.refresh(RefreshRequestDto(refreshToken = "raw", deviceId = "device-A"))
@@ -195,7 +282,7 @@ class RefreshTokenServiceTest {
             createdAt = Instant.now(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
-        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("at")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
         service.refresh(RefreshRequestDto(refreshToken = "raw", deviceId = "device-A"))
@@ -217,7 +304,7 @@ class RefreshTokenServiceTest {
             createdAt = Instant.now(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
-        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("at")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
         val result = service.refresh(RefreshRequestDto(refreshToken = "raw"))
@@ -277,7 +364,7 @@ class RefreshTokenServiceTest {
             createdAt = Instant.now(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
-        whenever(jwtService.generateAccessToken(eq(user), anyOrNull())).thenReturn("at")
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
         service.refresh(RefreshRequestDto(refreshToken = "raw", deviceId = "device-A"))

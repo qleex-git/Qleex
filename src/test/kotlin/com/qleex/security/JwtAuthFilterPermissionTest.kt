@@ -20,7 +20,10 @@ class JwtAuthFilterPermissionTest {
     private val userRepository: UserRepository = mock()
     private val masterActivityService: com.qleex.masters.MasterActivityService = mock()
     private val accessTokenBlocklistService: AccessTokenBlocklistService = mock()
-    private val filter = JwtAuthFilter(jwtService, userRepository, masterActivityService, accessTokenBlocklistService)
+    private val filter = JwtAuthFilter(
+        jwtService, userRepository, masterActivityService, accessTokenBlocklistService,
+        com.qleex.auth.RequestSurfaceResolver(),
+    )
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     private val token = "valid.jwt.token"

@@ -43,6 +43,7 @@ class RefreshTokenIssuer(
     // with the AuthService constructor pattern (PR-10).
     private val sessionMetadataService: SessionMetadataService? = null,
     private val clientIpResolver: ClientIpResolver? = null,
+    private val requestSurfaceResolver: RequestSurfaceResolver? = null,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val secureRandom = SecureRandom()
@@ -85,7 +86,13 @@ class RefreshTokenIssuer(
         rawToken: String,
         deviceId: String?,
         inheritSessionId: UUID? = null,
+        // Surface to bind this RT to. Login paths pass null → resolved from the
+        // current request's Host/Origin. The rotation path passes the validated
+        // surface forward so a session keeps its surface across rotations. Null
+        // result (non-browser / unknown) leaves the column null (legacy-style).
+        surface: AuthSurface? = null,
     ): RefreshToken {
+        val boundSurface = surface ?: requestSurfaceResolver?.resolveCurrentOrNull()
         val saved = refreshTokenRepository.save(
             RefreshToken(
                 user = user,
@@ -93,6 +100,7 @@ class RefreshTokenIssuer(
                 deviceId = deviceId,
                 expiresAt = Instant.now(clock).plusMillis(refreshTokenExpiration),
                 sessionId = inheritSessionId ?: UUID.randomUUID(),
+                surface = boundSurface?.name,
                 createdAt = Instant.now(clock),
             ),
         )

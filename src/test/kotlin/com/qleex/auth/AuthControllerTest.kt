@@ -385,7 +385,7 @@ class AuthControllerTest {
     @Test
     fun `POST refresh returns new tokens`() {
         val tokens = TokenResponseDto(accessToken = "new-access", refreshToken = "new-refresh")
-        whenever(authService.refresh(any())).thenReturn(tokens)
+        whenever(authService.refresh(any(), anyOrNull())).thenReturn(tokens)
 
         val dto = RefreshRequestDto(refreshToken = "old-refresh")
         mockMvc.perform(
@@ -400,7 +400,7 @@ class AuthControllerTest {
 
     @Test
     fun `POST refresh returns 401 on invalid token`() {
-        whenever(authService.refresh(any()))
+        whenever(authService.refresh(any(), anyOrNull()))
             .thenThrow(BadCredentialsException("Invalid refresh token"))
 
         val dto = RefreshRequestDto(refreshToken = "invalid")
@@ -418,7 +418,7 @@ class AuthControllerTest {
         // A just-rotated RT replayed by the same device inside the leeway window
         // surfaces as 409 + REFRESH_GRACE_RETRY (NOT 401) so the BFF preserves the
         // already-rotated cookie and the client retry recovers.
-        whenever(authService.refresh(any()))
+        whenever(authService.refresh(any(), anyOrNull()))
             .thenThrow(RefreshGraceConflictException())
 
         val dto = RefreshRequestDto(refreshToken = "racing")

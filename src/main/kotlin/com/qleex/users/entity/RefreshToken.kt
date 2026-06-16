@@ -56,6 +56,15 @@ class RefreshToken(
     @Column(name = "ip_prefix", length = 48)
     var ipPrefix: String? = null,
 
+    /**
+     * Surface the session was minted for (CLIENT/MASTER/ADMIN/SUPPORT) — the
+     * refresh endpoint rejects a rotation whose request surface differs, so a
+     * session can't migrate across subdomains. NULL = legacy row from before
+     * surface-binding (V27): refreshable once, then stamped on rotation.
+     */
+    @Column(name = "surface", length = 16)
+    var surface: String? = null,
+
     // No Instant.now() default — callers pass a Clock-derived value (testable).
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant,

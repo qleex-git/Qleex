@@ -550,7 +550,8 @@ class AuthService(
     // inner @Transactional is silently skipped. THIS annotation is the
     // authoritative transactional boundary for that path.
     @Transactional(noRollbackFor = [BadCredentialsException::class, RefreshGraceConflictException::class])
-    fun refresh(dto: RefreshRequestDto): TokenResponseDto = rotation.refresh(dto)
+    fun refresh(dto: RefreshRequestDto, requestSurface: AuthSurface? = null): TokenResponseDto =
+        rotation.refresh(dto, requestSurface)
 
     // Phase C1.6 — user-creation + registration flow lives in
     // RegistrationService. Lazy fallback synthesises an instance from the

@@ -57,7 +57,7 @@ class RefreshTokenService(
      * - Token was bound to device X but request presents device Y → reject.
      */
     @Transactional(noRollbackFor = [BadCredentialsException::class, RefreshGraceConflictException::class])
-    fun refresh(dto: RefreshRequestDto): TokenResponseDto {
+    fun refresh(dto: RefreshRequestDto, requestSurface: AuthSurface? = null): TokenResponseDto {
         val tokenHash = issuer.hashToken(dto.refreshToken)
         val refreshToken = refreshTokenRepository.findByTokenHash(tokenHash)
 
@@ -124,6 +124,28 @@ class RefreshTokenService(
             }
         }
 
+        // Cross-surface isolation: a refresh whose request surface differs from the
+        // surface the RT was minted for is rejected WITHOUT deleting the RT (the
+        // legitimate surface's session must survive). Enforced only when BOTH are
+        // known — a legacy RT (NULL surface) or an unresolvable request surface
+        // (non-browser) is allowed and stamped/kept below. The BFF forwards the
+        // surface as X-Qleex-Surface (the BFF→backend hop carries no Origin).
+        val tokenSurface = AuthSurface.fromName(refreshToken.surface)
+        if (tokenSurface != null && requestSurface != null && tokenSurface != requestSurface) {
+            auditService.log(
+                action = "REFRESH_SURFACE_MISMATCH",
+                actorId = user.id,
+                entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(
+                    mapOf("expected" to tokenSurface.name, "received" to requestSurface.name),
+                ),
+            )
+            throw BadCredentialsException("Surface mismatch")
+        }
+        // Carry the surface forward across rotation; upgrade a legacy NULL RT to the
+        // request surface once it can be determined.
+        val nextSurface = tokenSurface ?: requestSurface
+
         val deviceId = refreshToken.deviceId ?: dto.deviceId
         val userId = requireNotNull(user.id) { "refreshed user must have a DB-assigned id" }
         refreshTokenReuseService.markAsUsed(tokenHash, userId)
@@ -145,11 +167,15 @@ class RefreshTokenService(
         val rawRefreshToken = issuer.generateRawToken()
         // Carry sessionId forward — logical session identity must be stable
         // across rotations so `isCurrent` + `revoke-other` work correctly
-        // (see saveRefreshToken KDoc).
-        val savedRt = issuer.saveRefreshToken(user, rawRefreshToken, deviceId, inheritedSid)
+        // (see saveRefreshToken KDoc). Surface is carried forward too so the
+        // rotated session keeps its surface binding (don't re-derive — the
+        // BFF→backend hop has no Origin).
+        val savedRt = issuer.saveRefreshToken(user, rawRefreshToken, deviceId, inheritedSid, nextSurface)
 
         return TokenResponseDto(
-            accessToken = jwtService.generateAccessToken(user, savedRt.sessionId),
+            accessToken = jwtService.generateAccessToken(
+                user, savedRt.sessionId, AuthSurface.fromName(savedRt.surface),
+            ),
             refreshToken = rawRefreshToken,
         )
     }

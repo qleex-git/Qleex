@@ -25,7 +25,10 @@ class JwtAuthFilterTest {
 
     @BeforeEach
     fun setUp() {
-        filter = JwtAuthFilter(jwtService, userRepository, masterActivityService, accessTokenBlocklistService)
+        filter = JwtAuthFilter(
+            jwtService, userRepository, masterActivityService, accessTokenBlocklistService,
+            com.qleex.auth.RequestSurfaceResolver(),
+        )
         SecurityContextHolder.clearContext()
         MDC.clear()
     }
@@ -108,6 +111,48 @@ class JwtAuthFilterTest {
         assertNotNull(auth)
         assertEquals(user, auth!!.principal)
         assertTrue(auth.authorities.any { it.authority == "ROLE_CLIENT" })
+    }
+
+    @Test
+    fun `token surface mismatch with request origin passes through without authentication`() {
+        val userId = UUID.randomUUID()
+        val user = testUser(id = userId, role = Role.MASTER)
+        val req = MockHttpServletRequest()
+        req.addHeader("Authorization", "Bearer valid-token")
+        req.addHeader("Origin", "https://admin.qleex.com") // request surface = ADMIN
+        val res = MockHttpServletResponse()
+        val chain = MockFilterChain()
+
+        whenever(jwtService.isTokenValid("valid-token")).thenReturn(true)
+        whenever(jwtService.extractUserId("valid-token")).thenReturn(userId)
+        whenever(jwtService.extractSurface("valid-token")).thenReturn(com.qleex.auth.AuthSurface.MASTER)
+        whenever(userRepository.findById(userId)).thenReturn(Optional.of(user))
+
+        filter.doFilter(req, res, chain)
+
+        // MASTER token replayed from the admin surface → rejected (no auth set).
+        assertNull(SecurityContextHolder.getContext().authentication)
+    }
+
+    @Test
+    fun `token surface matching request origin authenticates`() {
+        val userId = UUID.randomUUID()
+        val user = testUser(id = userId, role = Role.MASTER)
+        val req = MockHttpServletRequest()
+        req.addHeader("Authorization", "Bearer valid-token")
+        req.addHeader("Origin", "https://master.qleex.com") // request surface = MASTER
+        val res = MockHttpServletResponse()
+        val chain = MockFilterChain()
+
+        whenever(jwtService.isTokenValid("valid-token")).thenReturn(true)
+        whenever(jwtService.extractUserId("valid-token")).thenReturn(userId)
+        whenever(jwtService.extractSurface("valid-token")).thenReturn(com.qleex.auth.AuthSurface.MASTER)
+        whenever(jwtService.extractRole("valid-token")).thenReturn("MASTER")
+        whenever(userRepository.findById(userId)).thenReturn(Optional.of(user))
+
+        filter.doFilter(req, res, chain)
+
+        assertNotNull(SecurityContextHolder.getContext().authentication)
     }
 
     @Test
