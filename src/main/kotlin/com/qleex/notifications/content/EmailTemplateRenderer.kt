@@ -79,13 +79,11 @@ class EmailTemplateRenderer(
         // rendered HTML and the hand-written plain-text companion live under
         // `templates/email/`.
         val rawHtmlBody = emailTemplateEngine.process("email/$template", ctx)
-        // Gmail collapses an email's trailing block behind a "•••" (trimmed content)
-        // button when it's identical to the previous threaded message — our shared
-        // compliance footer is exactly that repeated block. A per-send hidden marker
-        // (the already-unique deliveryId) makes every message's tail unique, so Gmail
-        // finds no repeated block to collapse. display:none keeps it invisible and is a
-        // standard preheader idiom (not the spam-flagged transparent-text trick).
-        // Injected post-render so the SHA-pinned shared react-email Layout stays untouched.
+        // Secondary defence against Gmail's "•••" collapse — the PRIMARY fix is the
+        // unique X-Entity-Ref-ID header (set below), which stops Gmail threading the
+        // messages in the first place. This per-send hidden marker just makes the body
+        // bytes unique too (display:none, a standard preheader idiom). Injected
+        // post-render so the SHA-pinned shared react-email Layout stays untouched.
         val htmlBody = injectAntiTrimMarker(rawHtmlBody, input.deliveryId)
         val plainBody = emailTemplateEngine.process("email/$template.txt", ctx)
 
@@ -107,6 +105,13 @@ class EmailTemplateRenderer(
             // our delivery row even if Postbox's own MessageID column drifts. Format follows
             // RFC 5322 angle-bracket convention.
             "Message-ID" to "<${input.deliveryId}@qleex.com>",
+            // Gmail threads our near-identical transactional mail together and then
+            // collapses the repeated body behind the "•••" (trimmed content) button.
+            // A unique-per-message X-Entity-Ref-ID makes Gmail treat each as a distinct
+            // entity and NOT thread them — the documented fix. (A hidden HTML marker
+            // alone doesn't help: Gmail's quote-detection ignores invisible nodes.)
+            // Intentionally NOT a compliance header → not in REQUIRED_HEADERS.
+            "X-Entity-Ref-ID" to input.deliveryId.toString(),
             "X-Qleex-Template" to template,
             "X-Qleex-Locale" to locale.toLanguageTag(),
         )
