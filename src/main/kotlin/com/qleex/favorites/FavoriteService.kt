@@ -12,6 +12,7 @@ import com.qleex.favorites.entity.Favorite
 import com.qleex.masters.dto.MasterProfileSummaryDto
 import com.qleex.masters.dto.MasterServiceDto
 import com.qleex.masters.entity.MasterProfile
+import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.users.entity.User
@@ -27,6 +28,7 @@ class FavoriteService(
     private val favoriteRepository: FavoriteRepository,
     private val masterProfileRepository: MasterProfileRepository,
     private val masterServiceRepository: MasterServiceRepository,
+    private val masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository,
     private val bookingRepository: BookingRepository,
     private val auditService: AuditService,
     private val outboxService: OutboxService,
@@ -93,6 +95,7 @@ class FavoriteService(
     fun getFavoriteIds(userId: UUID): Set<UUID> =
         favoriteRepository.findMasterIdsByUserId(userId)
 
+    @Transactional(readOnly = true)
     fun getFavoriteMasters(user: User): List<MasterProfileSummaryDto> {
         val favorites = favoriteRepository.findAllByUserIdOrderByCreatedAtDesc(user.id!!)
         if (favorites.isEmpty()) return emptyList()
@@ -103,6 +106,7 @@ class FavoriteService(
         val servicesByMaster = masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(masterIds)
             .groupBy { it.master.id!! }
             .mapValues { (_, services) -> services.map { MasterServiceDto.from(it) } }
+        val portfolioByMaster = portfolioPreviewsFor(masterIds)
 
         return favorites.mapNotNull { fav ->
             val profile = profiles[fav.master.id!!] ?: return@mapNotNull null
@@ -110,8 +114,20 @@ class FavoriteService(
                 profile,
                 servicesByMaster[profile.id!!] ?: emptyList(),
                 favoritesCount = profile.favoritesCount,
+                portfolioPreview = portfolioByMaster[profile.id!!] ?: emptyList(),
             )
         }
+    }
+
+    /** Batch portfolio card previews for a set of masters (same shape + cap as
+     *  the catalog card). One query for the whole favorites list — no N+1. */
+    private fun portfolioPreviewsFor(masterIds: List<UUID>): Map<UUID, List<String>> {
+        if (masterIds.isEmpty()) return emptyMap()
+        return masterPortfolioPhotoRepository.findPublicPreviewsByMasterIdIn(masterIds)
+            .groupBy { it.masterId }
+            .mapValues { (_, rows) ->
+                rows.take(MasterProfileSummaryDto.CARD_PORTFOLIO_PREVIEW_LIMIT).map { it.displayUrl }
+            }
     }
 
     @Transactional(readOnly = true)
@@ -125,6 +141,7 @@ class FavoriteService(
         val servicesByMaster = masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(masterIds)
             .groupBy { it.master.id!! }
             .mapValues { (_, services) -> services.map { MasterServiceDto.from(it) } }
+        val portfolioByMaster = portfolioPreviewsFor(masterIds)
 
         // Batch-load last completed bookings. M14 — cap at 500 most recent
         // per client (across all favorite masters). 500 ≈ ~3 visits/week ×
@@ -160,6 +177,7 @@ class FavoriteService(
                     profile,
                     servicesByMaster[mid] ?: emptyList(),
                     favoritesCount = profile.favoritesCount,
+                    portfolioPreview = portfolioByMaster[mid] ?: emptyList(),
                 ),
                 lastBookedServiceTitle = lastBooking?.service?.name,
                 lastBookedServiceId = lastServiceId,

@@ -9,6 +9,7 @@ import com.qleex.common.outbox.OutboxService
 import com.qleex.favorites.entity.Favorite
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.testUser
 import com.qleex.users.enums.Role
@@ -29,6 +30,8 @@ class FavoriteServiceTest {
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
 
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
+    @Mock lateinit var masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository
 
     @Mock lateinit var bookingRepository: BookingRepository
 
@@ -62,7 +65,7 @@ class FavoriteServiceTest {
     fun setUp() {
         favoriteService = FavoriteService(
             favoriteRepository, masterProfileRepository, masterServiceRepository,
-            bookingRepository, auditService, outboxService,
+            masterPortfolioPhotoRepository, bookingRepository, auditService, outboxService,
         )
     }
 

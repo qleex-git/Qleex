@@ -53,6 +53,11 @@ data class MasterProfileSummaryDto(
      *  Null outside tiered mode — omitted from JSON, so the plain catalog
      *  payload stays byte-identical. */
     @get:JsonInclude(JsonInclude.Include.NON_NULL) val matchTier: Int? = null,
+    /** Up to a few public portfolio image URLs (display size) for the mobile card
+     *  carousel. Empty — and omitted from JSON (NON_EMPTY) so portfolio-less
+     *  payloads stay byte-identical — when the master has no public photos; the
+     *  card then renders the gradient "Фото скоро появятся" placeholder. */
+    @get:JsonInclude(JsonInclude.Include.NON_EMPTY) val portfolioPreview: List<String> = emptyList(),
 ) {
     companion object {
         fun from(
@@ -64,6 +69,7 @@ data class MasterProfileSummaryDto(
             onVacation: Boolean = false,
             favoritesCount: Int = 0,
             nextSlotAt: Instant? = null,
+            portfolioPreview: List<String> = emptyList(),
         ) = MasterProfileSummaryDto(
             id = profile.id!!,
             displayName = profile.displayName,
@@ -91,6 +97,7 @@ data class MasterProfileSummaryDto(
             profileType = profile.profileType.name,
             workingSince = profile.workingSince,
             bookingsLast30d = profile.bookings30dCount,
+            portfolioPreview = portfolioPreview,
         )
 
         /**
@@ -113,6 +120,7 @@ data class MasterProfileSummaryDto(
             landmarkFromServer: String? = null,
             earliestSlotAt: Instant? = null,
             availableSlotsPreview: List<Instant> = emptyList(),
+            portfolioPreview: List<String> = emptyList(),
         ): MasterProfileSummaryDto {
             val avgRating = if (projection.getAvgRating() == 0.0) null else projection.getAvgRating()
             val reviewCount = projection.getReviewCount()
@@ -161,6 +169,7 @@ data class MasterProfileSummaryDto(
                 workingSince = projection.getWorkingSince(),
                 bookingsLast30d = projection.getBookings30dCount(),
                 matchTier = projection.getMatchTier().takeIf { it > 0 },
+                portfolioPreview = portfolioPreview,
             )
         }
 
@@ -168,5 +177,10 @@ data class MasterProfileSummaryDto(
             if (meters == null) return null
             return Math.round(meters / 100.0) / 10.0
         }
+
+        /** Max portfolio photos surfaced on a catalog/favorites card carousel.
+         *  Lives on the DTO (the artifact both producers build) so the catalog
+         *  and favorites services share one source of truth. */
+        const val CARD_PORTFOLIO_PREVIEW_LIMIT: Int = 8
     }
 }

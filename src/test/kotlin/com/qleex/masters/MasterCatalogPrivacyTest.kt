@@ -11,6 +11,7 @@ import com.qleex.masters.enums.GeoSource
 import com.qleex.masters.enums.PrecisionLevel
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterSearchProjection
+import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.masters.repository.MasterSlugHistoryRepository
 import com.qleex.masters.repository.ServiceVariantRepository
@@ -56,6 +57,8 @@ class MasterCatalogPrivacyTest {
 
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
 
+    @Mock lateinit var masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository
+
     @Mock lateinit var serviceVariantRepository: ServiceVariantRepository
 
     @Mock lateinit var nextSlotService: NextSlotService
@@ -79,6 +82,7 @@ class MasterCatalogPrivacyTest {
         catalogService = MasterCatalogService(
             masterProfileRepository = masterProfileRepository,
             masterServiceRepository = masterServiceRepository,
+            masterPortfolioPhotoRepository = masterPortfolioPhotoRepository,
             serviceVariantRepository = serviceVariantRepository,
             nextSlotService = nextSlotService,
             intakeFormRepository = intakeFormRepository,

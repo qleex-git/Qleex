@@ -27,6 +27,23 @@ interface MasterPortfolioPhotoRepository : JpaRepository<MasterPortfolioPhoto, U
 
     fun findAllByMasterIdAndServiceIdOrderBySortOrderAsc(masterId: UUID, serviceId: UUID): List<MasterPortfolioPhoto>
 
+    /**
+     * Batch-load public-visible portfolio photos for a page of masters (catalog
+     * card previews). One query for the whole page — the caller groups by master
+     * and caps to the first few per card (each master uploads ≤20 photos, so the
+     * worst case is ~20·pageSize light rows). Projects flat [PortfolioPreviewRow]s
+     * (no entity proxy → no hidden N+1 on grouping). Mirrors the public single-
+     * profile read filter: everything except REJECTED, ordered by `sortOrder`.
+     */
+    @Query(
+        "SELECT new com.qleex.masters.dto.PortfolioPreviewRow(p.master.id, p.mediumUrl, p.url) " +
+            "FROM MasterPortfolioPhoto p " +
+            "WHERE p.master.id IN :masterIds " +
+            "AND p.moderationStatus <> com.qleex.masters.enums.ModerationStatus.REJECTED " +
+            "ORDER BY p.master.id ASC, p.sortOrder ASC",
+    )
+    fun findPublicPreviewsByMasterIdIn(@Param("masterIds") masterIds: Collection<UUID>): List<com.qleex.masters.dto.PortfolioPreviewRow>
+
     @Modifying
     @Query("UPDATE MasterPortfolioPhoto p SET p.service = null WHERE p.service.id = :serviceId")
     fun unlinkByServiceId(@Param("serviceId") serviceId: UUID): Int

@@ -19,6 +19,7 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterScheduleExceptionRepository
 import com.qleex.masters.repository.MasterScheduleRepository
 import com.qleex.masters.repository.MasterSearchProjection
+import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.masters.repository.MasterSlugHistoryRepository
 import com.qleex.masters.repository.MasterTimeBlockRepository
@@ -54,6 +55,7 @@ class MasterCatalogAvailabilityTest {
 
     private val masterProfileRepository: MasterProfileRepository = mock()
     private val masterServiceRepository: MasterServiceRepository = mock()
+    private val masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository = mock()
     private val serviceVariantRepository: ServiceVariantRepository = mock()
     private val nextSlotService: NextSlotService = mock()
     private val intakeFormRepository: IntakeFormRepository = mock()
@@ -84,7 +86,7 @@ class MasterCatalogAvailabilityTest {
         )
         val flag = MasterAvailabilityFeatureFlag(MasterAvailabilityProperties(enabled = enabled))
         return MasterCatalogService(
-            masterProfileRepository, masterServiceRepository, serviceVariantRepository,
+            masterProfileRepository, masterServiceRepository, masterPortfolioPhotoRepository, serviceVariantRepository,
             nextSlotService, intakeFormRepository, slugHistoryRepository,
             masterProfileService, landmarkService, batch, slotEngine, flag,
             SimpleMeterRegistry(), MasterCatalogProperties(), fixedClock,

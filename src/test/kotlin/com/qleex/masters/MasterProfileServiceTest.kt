@@ -192,7 +192,7 @@ class MasterProfileServiceTest {
         whenever(masterProfileRepository.findByIdForUpdate(masterId))
             .thenAnswer { java.util.Optional.ofNullable(masterProfileRepository.findByUserId(userId)) }
         catalogService = MasterCatalogService(
-            masterProfileRepository, masterServiceRepository, serviceVariantRepository,
+            masterProfileRepository, masterServiceRepository, masterPortfolioPhotoRepository, serviceVariantRepository,
             nextSlotService, intakeFormRepository, slugHistoryRepository,
             service, landmarkService,
             mock<com.qleex.bookings.BatchSlotAvailabilityService>(),

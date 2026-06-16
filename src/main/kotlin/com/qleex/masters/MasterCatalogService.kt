@@ -16,6 +16,7 @@ import com.qleex.masters.dto.MasterServiceDto
 import com.qleex.masters.dto.ServiceVariantDto
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.enums.MasterSort
+import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterSearchProjection
 import com.qleex.masters.repository.MasterServiceRepository
@@ -44,6 +45,7 @@ import java.util.concurrent.TimeoutException
 class MasterCatalogService(
     private val masterProfileRepository: MasterProfileRepository,
     private val masterServiceRepository: MasterServiceRepository,
+    private val masterPortfolioPhotoRepository: MasterPortfolioPhotoRepository,
     private val serviceVariantRepository: ServiceVariantRepository,
     private val nextSlotService: NextSlotService,
     private val intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository,
@@ -395,6 +397,16 @@ class MasterCatalogService(
         val serviceEntitiesByMaster = masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(masterIds)
             .groupBy { it.master.id!! }
 
+        // Portfolio card previews — one batch query for the whole page, capped to
+        // the first few photos per master (the carousel only shows a handful).
+        // REJECTED is excluded by the query (mirrors the public single-profile read).
+        val portfolioByMaster: Map<UUID, List<String>> =
+            masterPortfolioPhotoRepository.findPublicPreviewsByMasterIdIn(masterIds)
+                .groupBy { it.masterId }
+                .mapValues { (_, rows) ->
+                    rows.take(MasterProfileSummaryDto.CARD_PORTFOLIO_PREVIEW_LIMIT).map { it.displayUrl }
+                }
+
         val allServiceIds = serviceEntitiesByMaster.values.flatMap { svcs -> svcs.map { it.id!! } }
         val variantEntitiesByServiceId = if (allServiceIds.isNotEmpty()) {
             serviceVariantRepository.findAllByServiceIdInAndIsActiveTrue(allServiceIds)
@@ -444,6 +456,7 @@ class MasterCatalogService(
                 landmarkFromServer = projection.getLandmark(),
                 earliestSlotAt = earliestByMaster[id],
                 availableSlotsPreview = previewByMaster[id] ?: emptyList(),
+                portfolioPreview = portfolioByMaster[id] ?: emptyList(),
             )
         }
     }

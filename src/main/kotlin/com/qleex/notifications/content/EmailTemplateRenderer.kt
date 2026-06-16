@@ -78,7 +78,15 @@ class EmailTemplateRenderer(
         // Post-Phase-4b (ADR 0012) — react-email is the only engine. Both the
         // rendered HTML and the hand-written plain-text companion live under
         // `templates/email/`.
-        val htmlBody = emailTemplateEngine.process("email/$template", ctx)
+        val rawHtmlBody = emailTemplateEngine.process("email/$template", ctx)
+        // Gmail collapses an email's trailing block behind a "•••" (trimmed content)
+        // button when it's identical to the previous threaded message — our shared
+        // compliance footer is exactly that repeated block. A per-send hidden marker
+        // (the already-unique deliveryId) makes every message's tail unique, so Gmail
+        // finds no repeated block to collapse. display:none keeps it invisible and is a
+        // standard preheader idiom (not the spam-flagged transparent-text trick).
+        // Injected post-render so the SHA-pinned shared react-email Layout stays untouched.
+        val htmlBody = injectAntiTrimMarker(rawHtmlBody, input.deliveryId)
         val plainBody = emailTemplateEngine.process("email/$template.txt", ctx)
 
         val unsubscribeMailto = "mailto:unsubscribe@qleex.com?subject=Unsubscribe%20$template"
@@ -110,6 +118,25 @@ class EmailTemplateRenderer(
             previewText = previewText,
             headers = headers,
         )
+    }
+
+    /**
+     * Append a per-send, invisible uniqueness marker just before `</body>` so two
+     * otherwise-identical Qleex emails (same template + footer) never present a
+     * byte-identical trailing block. Gmail's "trimmed content" (•••) heuristic
+     * collapses a message's tail when it matches the previous threaded message;
+     * the unique [deliveryId] defeats that match. `display:none` (plus belt-and-
+     * braces zero-metrics) keeps it visually absent and is a standard preheader
+     * idiom — deliberately NOT the transparent-text trick that trips spam filters.
+     * Inserted at the LAST `</body>` (case-insensitive) and falls back to append
+     * if the tag is missing, so a malformed template can never lose the marker.
+     */
+    private fun injectAntiTrimMarker(html: String, deliveryId: UUID): String {
+        val marker =
+            "<span style=\"display:none;font-size:0;line-height:0;max-height:0;" +
+                "overflow:hidden;mso-hide:all;\">ref:$deliveryId</span>"
+        val idx = html.lastIndexOf("</body>", ignoreCase = true)
+        return if (idx >= 0) html.substring(0, idx) + marker + html.substring(idx) else html + marker
     }
 
     /**
