@@ -800,7 +800,13 @@ resilience4j:
         sliding-window-size: 10
         failure-rate-threshold: 50
         slow-call-rate-threshold: 50
-        slow-call-duration-threshold: 5s
+        # Aligned with SmscRuSender's 15s read timeout: a slow-but-successful
+        # smsc.ru response (the case the raised timeout deliberately tolerates so
+        # we don't re-send and trip the duplicate guard) must NOT be flagged as a
+        # slow call and trip the breaker. 12s flags only genuinely-near-timeout
+        # latency as degradation worth shedding; hard timeouts/errors still count
+        # via failure-rate. Keep ≤ the 15s read timeout.
+        slow-call-duration-threshold: 12s
         wait-duration-in-open-state: 60s
         permitted-number-of-calls-in-half-open-state: 2
       tg-gateway:
