@@ -6,6 +6,7 @@ import com.qleex.analytics.query.AuditQueries
 import com.qleex.audit.AdminAuditService
 import com.qleex.audit.AuditEvent
 import com.qleex.users.entity.User
+import com.qleex.users.repository.UserRepository
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -16,6 +17,7 @@ import java.util.UUID
 class AdminAuditQueryService(
     private val auditQueries: AuditQueries,
     private val adminAuditService: AdminAuditService,
+    private val userRepository: UserRepository,
 ) {
 
     @Transactional(readOnly = true)
@@ -26,6 +28,7 @@ class AdminAuditQueryService(
         entityId: String?,
         from: LocalDate?,
         to: LocalDate?,
+        q: String?,
         page: Int,
         size: Int,
         actor: User,
@@ -35,14 +38,27 @@ class AdminAuditQueryService(
             action = "VIEW_AUDIT_LOG", actor = actor, request = request,
             entityType = "AUDIT_LOG", entityId = "list",
         )
-        val result = auditQueries.findFiltered(action, actorId, entityType, entityId, from, to, page, size)
+        val result = auditQueries.findFiltered(action, actorId, entityType, entityId, from, to, q, page, size)
+
+        // Resolve actor display name + role in a single batch query (avoids N+1).
+        val actorsById = resolveActors(result.events)
+
         return AuditPageDto(
-            items = result.events.map { AuditEventDto.from(it) },
+            items = result.events.map { AuditEventDto.from(it, it.actorId?.let(actorsById::get)) },
             totalElements = result.totalElements,
             page = result.page,
             size = result.size,
         )
     }
+
+    /**
+     * Distinct action values for the filter dropdown. Intentionally NOT logged as a
+     * sensitive read: it returns only action *names* (no event data), is fetched on
+     * every audit-page mount, and logging it would double the VIEW_AUDIT_LOG noise
+     * alongside the meaningful [listAudit] row. Still behind PERM_VIEW_AUDIT_LOG.
+     */
+    @Transactional(readOnly = true)
+    fun listActions(): List<String> = auditQueries.distinctActions()
 
     @Transactional(readOnly = true)
     fun exportAuditRows(
@@ -52,6 +68,7 @@ class AdminAuditQueryService(
         entityId: String?,
         from: LocalDate?,
         to: LocalDate?,
+        q: String?,
         actor: User,
         request: HttpServletRequest,
     ): List<AuditEvent> {
@@ -59,6 +76,12 @@ class AdminAuditQueryService(
             action = "EXPORT_AUDIT_LOG", actor = actor, request = request,
             entityType = "AUDIT_LOG", entityId = "export",
         )
-        return auditQueries.findForExport(action, actorId, entityType, entityId, from, to)
+        return auditQueries.findForExport(action, actorId, entityType, entityId, from, to, q)
+    }
+
+    private fun resolveActors(events: List<AuditEvent>): Map<UUID, User> {
+        val actorIds = events.mapNotNull { it.actorId }.toSet()
+        if (actorIds.isEmpty()) return emptyMap()
+        return userRepository.findAllById(actorIds).associateBy { requireNotNull(it.id) }
     }
 }

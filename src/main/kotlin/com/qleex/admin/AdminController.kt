@@ -607,11 +607,21 @@ class AdminController(
         @RequestParam(required = false) entityId: String?,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+        @RequestParam(required = false) q: String?,
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<AuditPageDto>> {
-        val dto = adminAuditQueryService.listAudit(action, actorId, entityType, entityId, from, to, page, size, actor, request)
+        // Clamp paging so a crafted ?size= can't trigger a heap-busting result-set load.
+        val safePage = page.coerceAtLeast(0)
+        val safeSize = size.coerceIn(1, 200)
+        val dto = adminAuditQueryService.listAudit(action, actorId, entityType, entityId, from, to, q, safePage, safeSize, actor, request)
         return ResponseEntity.ok(ApiResponse.success(dto))
+    }
+
+    @GetMapping("/audit/actions")
+    @PreAuthorize("hasAuthority('PERM_VIEW_AUDIT_LOG')")
+    fun listAuditActions(): ResponseEntity<ApiResponse<List<String>>> {
+        return ResponseEntity.ok(ApiResponse.success(adminAuditQueryService.listActions()))
     }
 
     @GetMapping("/audit/export")
@@ -623,12 +633,13 @@ class AdminController(
         @RequestParam(required = false) entityId: String?,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+        @RequestParam(required = false) q: String?,
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ByteArray> {
-        val events = adminAuditQueryService.exportAuditRows(action, actorId, entityType, entityId, from, to, actor, request)
+        val events = adminAuditQueryService.exportAuditRows(action, actorId, entityType, entityId, from, to, q, actor, request)
         val csv = buildString {
-            appendLine("id,created_at,action,actor_id,entity_type,entity_id,ip_address,reason,request_id")
+            appendLine("id,created_at,action,actor_id,entity_type,entity_id,ip_address,user_agent,reason,request_id")
             events.forEach { e ->
                 appendLine(listOf(
                     csvSafe(e.id.toString()),
@@ -638,6 +649,7 @@ class AdminController(
                     csvSafe(e.entityType ?: ""),
                     csvSafe(e.entityId ?: ""),
                     csvSafe(e.ipAddress ?: ""),
+                    csvSafe(e.userAgent ?: ""),
                     csvSafe(e.reason ?: ""),
                     csvSafe(e.requestId ?: ""),
                 ).joinToString(","))
