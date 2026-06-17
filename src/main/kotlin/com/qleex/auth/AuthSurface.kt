@@ -26,7 +26,7 @@ enum class AuthSurface {
                 h.startsWith("master.") -> MASTER
                 h.startsWith("admin.") -> ADMIN
                 h.startsWith("support.") -> SUPPORT
-                h == "qleex.com" || h.startsWith("www.") -> CLIENT
+                h == "qleex.com" || h == "www.qleex.com" -> CLIENT
                 else -> null // api.* / localhost / unknown → caller decides
             }
         }

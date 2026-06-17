@@ -158,10 +158,20 @@ class SalonLifecycleService(
         val salons = salonRepository.findAllByDeletionRequestedAtBeforeAndDeletionFinalizedAtIsNull(cutoff)
 
         for (salon in salons) {
-            // Anonymize
+            // Anonymize — wipe the full location identity too, not just name.
+            // Leaving address / geo / FIAS / KLADR would let a deleted salon's
+            // exact location be reconstructed (FIAS/KLADR resolve to a canonical
+            // address via public registries) — a 152-ФЗ retention gap. Mirrors
+            // the master-profile PII wipe.
             salon.name = "Удалённый салон"
             salon.logoUrl = null
             salon.description = null
+            salon.address = null
+            salon.city = null
+            salon.latitude = null
+            salon.longitude = null
+            salon.fiasId = null
+            salon.kladrId = null
             salon.isActive = false
             salon.deletionFinalizedAt = Instant.now(clock)
             salon.updatedAt = Instant.now(clock)

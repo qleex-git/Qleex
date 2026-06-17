@@ -279,16 +279,21 @@ class EmailDeliveryService(
         // inbox-level Unsubscribe button when both forms are present, but on retry we accept
         // the mailto-only fallback.
         val mailto = "<mailto:unsubscribe@qleex.com?subject=Unsubscribe%20$template>"
+        // Fresh id PER retry attempt — `deliveryId` is stable across retries, so
+        // reusing it would make a retry-of-retry collapse under the previous
+        // retry in Gmail (and reuse the same Message-ID, an RFC 5322 violation).
+        // deliveryId stays embedded in Message-ID for traceability.
+        val antiThreadId = UUID.randomUUID()
         return mapOf(
             "List-Unsubscribe" to mailto,
             "List-Unsubscribe-Post" to "List-Unsubscribe=One-Click",
             "Auto-Submitted" to "auto-generated",
             "X-Auto-Response-Suppress" to "All",
             "Precedence" to "bulk",
-            "Message-ID" to "<retry-$deliveryId@qleex.com>",
+            "Message-ID" to "<retry-$deliveryId-$antiThreadId@qleex.com>",
             // Keep the anti-threading hint on retries too (own unique id) so a
             // retried email never collapses under the original in Gmail.
-            "X-Entity-Ref-ID" to deliveryId.toString(),
+            "X-Entity-Ref-ID" to antiThreadId.toString(),
             "X-Qleex-Template" to template,
             "X-Qleex-Locale" to "ru",
         )

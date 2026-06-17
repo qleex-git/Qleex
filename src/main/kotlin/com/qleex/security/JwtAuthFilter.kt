@@ -99,7 +99,12 @@ class JwtAuthFilter(
         val requestSurface = requestSurfaceResolver.resolveOrNull(request)
         if (tokenSurface != null && requestSurface != null && tokenSurface != requestSurface) {
             log.debug("Rejecting token: surface mismatch (token={}, request={})", tokenSurface, requestSurface)
-            filterChain.doFilter(request, response)
+            // Definitive "wrong surface" — return a bare 401 so the BFF triggers
+            // re-login instead of an ambiguous 403 (which it can't distinguish
+            // from a missing-role denial). This never fires for legitimate
+            // same-host traffic; requestSurface is null for api/mobile/legacy
+            // callers, so they are unaffected.
+            response.status = HttpServletResponse.SC_UNAUTHORIZED
             return
         }
 

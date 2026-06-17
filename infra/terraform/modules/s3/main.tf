@@ -87,11 +87,6 @@ resource "yandex_storage_bucket" "this" {
   versioning {
     enabled = var.versioning
   }
-
-  anonymous_access_flags {
-    read = var.public_read
-    list = false
-  }
 }
 
 # Bucket policy (W12.D #11). Even when `public_read = true`, anonymous

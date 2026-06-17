@@ -12,6 +12,7 @@ import com.qleex.favorites.entity.Favorite
 import com.qleex.masters.dto.MasterProfileSummaryDto
 import com.qleex.masters.dto.MasterServiceDto
 import com.qleex.masters.entity.MasterProfile
+import com.qleex.masters.enums.MasterModerationStatus
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
@@ -108,8 +109,13 @@ class FavoriteService(
             .mapValues { (_, services) -> services.map { MasterServiceDto.from(it) } }
         val portfolioByMaster = portfolioPreviewsFor(masterIds)
 
+        // Hide masters that are no longer publicly visible (BLOCKED / reverted
+        // to PENDING after the favorite was added) — same APPROVED gate the
+        // catalog enforces. The Favorite row stays; it just drops out of view.
         return favorites.mapNotNull { fav ->
-            val profile = profiles[fav.master.id!!] ?: return@mapNotNull null
+            val profile = profiles[fav.master.id!!]
+                ?.takeIf { it.moderationStatus == MasterModerationStatus.APPROVED }
+                ?: return@mapNotNull null
             MasterProfileSummaryDto.from(
                 profile,
                 servicesByMaster[profile.id!!] ?: emptyList(),
@@ -165,7 +171,11 @@ class FavoriteService(
 
         return favorites.mapNotNull { fav ->
             val mid = fav.master.id!!
-            val profile = profiles[mid] ?: return@mapNotNull null
+            // Same APPROVED gate as getFavoriteMasters — don't surface
+            // BLOCKED/PENDING masters in the enriched favorites list.
+            val profile = profiles[mid]
+                ?.takeIf { it.moderationStatus == MasterModerationStatus.APPROVED }
+                ?: return@mapNotNull null
             val lastBooking = lastBookingByMaster[mid]
             val lastServiceId = lastBooking?.service?.id
             val canBookAgain = lastServiceId != null &&
