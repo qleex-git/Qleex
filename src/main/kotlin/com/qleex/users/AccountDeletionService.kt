@@ -322,19 +322,8 @@ class AccountDeletionService(
 
     /**
      * Returns the platform S3 key for [url] if [url] points at our own bucket;
-     * null otherwise (CDN-only URLs, social-login avatars, malformed URLs).
-     * Avoids deleting third-party objects the platform never owned.
+     * null otherwise. Delegates to the shared [com.qleex.storage.StorageKeys] so the
+     * admin avatar-delete path and account erasure share one implementation.
      */
-    private fun extractStorageKey(url: String): String? {
-        // Platform avatars are stored under the same bucket as portfolio media.
-        // The full URL form is `https://<host>/<bucket>/<key>` for Yandex Object
-        // Storage, or `<scheme>://<cdn>/<key>` for the CDN; either way the key
-        // begins with a known namespace prefix.
-        val knownPrefixes = listOf("avatars/", "portfolio/")
-        for (prefix in knownPrefixes) {
-            val idx = url.indexOf("/$prefix")
-            if (idx >= 0) return url.substring(idx + 1)
-        }
-        return null
-    }
+    private fun extractStorageKey(url: String): String? = com.qleex.storage.StorageKeys.extractKey(url)
 }

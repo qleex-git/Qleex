@@ -47,6 +47,7 @@ class AdminUserCommandServiceTest {
     private val masterRepository: MasterProfileRepository = mock()
     private val adminAuditService: AdminAuditService = mock()
     private val lifecycleEmailService: com.qleex.notifications.transport.LifecycleEmailService = mock()
+    private val notificationService: com.qleex.bot.NotificationService = mock()
     private val request: HttpServletRequest = mock()
 
     private val now = Instant.parse("2026-05-07T12:00:00Z")
@@ -58,7 +59,7 @@ class AdminUserCommandServiceTest {
 
     private val service = AdminUserCommandService(
         userRepository, identityRepository, refreshTokenRepository, masterRepository, adminAuditService, lifecycleEmailService,
-        staffRoleGrantRequestRepository, staffAuthProperties, restrictionService, clock,
+        notificationService, staffRoleGrantRequestRepository, staffAuthProperties, restrictionService, clock,
     )
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -194,6 +195,51 @@ class AdminUserCommandServiceTest {
     }
 
     @Test
+    fun `changeStatus to SUSPENDED notifies the master (best-effort)`() {
+        val master = mockMaster()
+        master.user.telegramMasterChatId = 123L
+
+        service.changeStatus(
+            userId,
+            com.qleex.admin.dto.ChangeStatusDto(status = com.qleex.users.enums.UserStatus.SUSPENDED, reason = "spam and abuse"),
+            actor, request,
+        )
+
+        verify(notificationService).notifyMasterProfileSuspended(eq(123L), eq("spam and abuse"))
+        verify(notificationService, never()).notifyMasterProfileReactivated(any())
+    }
+
+    @Test
+    fun `changeStatus to BANNED notifies the master with the ban message`() {
+        val master = mockMaster()
+        master.user.telegramMasterChatId = 123L
+
+        service.changeStatus(
+            userId,
+            com.qleex.admin.dto.ChangeStatusDto(status = com.qleex.users.enums.UserStatus.BANNED, reason = "fraudulent activity"),
+            actor, request,
+        )
+
+        verify(notificationService).notifyMasterProfileBanned(eq(123L), eq("fraudulent activity"))
+        verify(notificationService, never()).notifyMasterProfileSuspended(any(), any())
+    }
+
+    @Test
+    fun `changeStatus back to ACTIVE from suspended notifies reactivation`() {
+        val master = mockMaster()
+        master.user.telegramMasterChatId = 123L
+        master.user.status = com.qleex.users.enums.UserStatus.SUSPENDED
+
+        service.changeStatus(
+            userId,
+            com.qleex.admin.dto.ChangeStatusDto(status = com.qleex.users.enums.UserStatus.ACTIVE, reason = "appeal accepted"),
+            actor, request,
+        )
+
+        verify(notificationService).notifyMasterProfileReactivated(eq(123L))
+    }
+
+    @Test
     fun `changeFeePromotion audit metadata includes t7 cleared flag`() {
         mockMaster(feePromotionT7SentAt = now.minus(Duration.ofDays(1)))
 
@@ -288,7 +334,7 @@ class AdminUserCommandServiceTest {
         val superActor = testUser(id = UUID.fromString("00000000-0000-0000-0000-0000000000ff"), role = Role.SUPER_ADMIN)
         val dualControl = AdminUserCommandService(
             userRepository, identityRepository, refreshTokenRepository, masterRepository, adminAuditService, lifecycleEmailService,
-            staffRoleGrantRequestRepository, com.qleex.auth.StaffAuthProperties(dualControlRequired = true), restrictionService, clock,
+            notificationService, staffRoleGrantRequestRepository, com.qleex.auth.StaffAuthProperties(dualControlRequired = true), restrictionService, clock,
         )
         whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(testUser(id = userId, role = Role.SUPPORT)))
         whenever(staffRoleGrantRequestRepository.existsByTargetUserIdAndStatus(eq(userId), eq(StaffRoleGrantStatus.PENDING))).thenReturn(false)
@@ -309,7 +355,7 @@ class AdminUserCommandServiceTest {
         val superActor = testUser(id = UUID.fromString("00000000-0000-0000-0000-0000000000ff"), role = Role.SUPER_ADMIN)
         val dualControl = AdminUserCommandService(
             userRepository, identityRepository, refreshTokenRepository, masterRepository, adminAuditService, lifecycleEmailService,
-            staffRoleGrantRequestRepository, com.qleex.auth.StaffAuthProperties(dualControlRequired = true), restrictionService, clock,
+            notificationService, staffRoleGrantRequestRepository, com.qleex.auth.StaffAuthProperties(dualControlRequired = true), restrictionService, clock,
         )
         whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(testUser(id = userId, role = Role.SUPPORT)))
         whenever(staffRoleGrantRequestRepository.existsByTargetUserIdAndStatus(eq(userId), eq(StaffRoleGrantStatus.PENDING))).thenReturn(false)

@@ -522,6 +522,8 @@ class NotificationService(
             ✅ <b>Ваш профиль одобрен!</b>
 
             Профиль прошёл проверку и теперь виден клиентам. Можно принимать записи.
+
+            ${cta("Открыть профиль", deepLinkBuilder.masterProfileHome())}
         """.trimIndent()
         sendToMaster(masterChatId, text)
         log.debug("Notified master (chatId={}) about profile approval", masterChatId)
@@ -534,6 +536,8 @@ class NotificationService(
             Причина: ${e(reason)}
 
             Исправьте профиль и сохраните — он снова уйдёт на проверку.
+
+            ${cta("Исправить профиль", deepLinkBuilder.masterProfileEdit())} · ${cta("Поддержка", deepLinkBuilder.masterHelp())}
         """.trimIndent()
         sendToMaster(masterChatId, text)
         log.debug("Notified master (chatId={}) about profile rejection", masterChatId)
@@ -545,11 +549,107 @@ class NotificationService(
 
             Причина: ${e(reason)}
 
-            Если вы считаете, что это ошибка, свяжитесь с поддержкой.
+            Будущие записи отменены. Если вы считаете, что это ошибка — свяжитесь с поддержкой.
+
+            ${cta("Связаться с поддержкой", deepLinkBuilder.masterHelp())}
         """.trimIndent()
         sendToMaster(masterChatId, text)
         log.debug("Notified master (chatId={}) about profile block", masterChatId)
     }
+
+    /** Account frozen (status → SUSPENDED): profile hidden, no new bookings, reversible. */
+    fun notifyMasterProfileSuspended(masterChatId: Long?, reason: String) {
+        val text = """
+            🚫 <b>Ваш профиль временно заморожен</b>
+
+            Причина: ${e(reason)}
+
+            Пока действует заморозка, клиенты не видят профиль и не могут записаться. Это обратимо — после снятия ограничения профиль вернётся.
+
+            ${cta("Связаться с поддержкой", deepLinkBuilder.masterHelp())}
+        """.trimIndent()
+        sendToMaster(masterChatId, text)
+        log.debug("Notified master (chatId={}) about suspension", masterChatId)
+    }
+
+    /** Account banned (status → BANNED): access blocked. NOT framed as a reversible freeze. */
+    fun notifyMasterProfileBanned(masterChatId: Long?, reason: String) {
+        val text = """
+            ⛔️ <b>Доступ к аккаунту заблокирован</b>
+
+            Причина: ${e(reason)}
+
+            Профиль скрыт, вход и приём записей недоступны. Если вы считаете, что это ошибка — свяжитесь с поддержкой.
+
+            ${cta("Связаться с поддержкой", deepLinkBuilder.masterHelp())}
+        """.trimIndent()
+        sendToMaster(masterChatId, text)
+        log.debug("Notified master (chatId={}) about ban", masterChatId)
+    }
+
+    /** Account restored (status → ACTIVE after a freeze/ban). */
+    fun notifyMasterProfileReactivated(masterChatId: Long?) {
+        val text = """
+            ✅ <b>Доступ восстановлен</b>
+
+            Ограничение снято — профиль снова виден клиентам, можно принимать записи.
+
+            ${cta("Открыть профиль", deepLinkBuilder.masterProfileHome())}
+        """.trimIndent()
+        sendToMaster(masterChatId, text)
+        log.debug("Notified master (chatId={}) about reactivation", masterChatId)
+    }
+
+    /** Admin removed the master's avatar (with a reason shown to the master). */
+    fun notifyMasterAvatarRemoved(masterChatId: Long?, reason: String) {
+        val text = """
+            🖼️ <b>Аватар удалён модератором</b>
+
+            Причина: ${e(reason)}
+
+            Загрузите новое фото, соответствующее правилам, в редакторе профиля.
+
+            ${cta("Обновить фото", deepLinkBuilder.masterProfileEdit())} · ${cta("Поддержка", deepLinkBuilder.masterHelp())}
+        """.trimIndent()
+        sendToMaster(masterChatId, text)
+        log.debug("Notified master (chatId={}) about avatar removal", masterChatId)
+    }
+
+    /** Admin removed one of the master's portfolio photos (with a reason). */
+    fun notifyMasterPortfolioPhotoRemoved(masterChatId: Long?, reason: String) {
+        val text = """
+            🖼️ <b>Фото из портфолио удалено модератором</b>
+
+            Причина: ${e(reason)}
+
+            Вы можете добавить другие фото, соответствующие правилам, в редакторе профиля.
+
+            ${cta("Открыть портфолио", deepLinkBuilder.masterProfileEdit())} · ${cta("Поддержка", deepLinkBuilder.masterHelp())}
+        """.trimIndent()
+        sendToMaster(masterChatId, text)
+        log.debug("Notified master (chatId={}) about portfolio photo removal", masterChatId)
+    }
+
+    /** Nudge the master to confirm an unverified contact (email/phone). */
+    fun notifyMasterVerifyIdentity(masterChatId: Long?, channelLabel: String) {
+        val text = """
+            📨 <b>Подтвердите ${e(channelLabel)}</b>
+
+            Чтобы не потерять доступ к записям и уведомлениям, подтвердите ${e(channelLabel)} в профиле.
+
+            ${cta("Подтвердить сейчас", deepLinkBuilder.masterProfileEdit())}
+        """.trimIndent()
+        sendToMaster(masterChatId, text)
+        log.debug("Nudged master (chatId={}) to verify {}", masterChatId, channelLabel)
+    }
+
+    /**
+     * Telegram HTML anchor — renders as a tappable link. The URL is a trusted internal
+     * deep-link from [deepLinkBuilder] (validated AppUrlProperties + literal paths), so it
+     * is NOT entity-escaped — escaping `&` would corrupt query separators in the href. Only
+     * the visible [label] is escaped.
+     */
+    private fun cta(label: String, url: String): String = "<a href=\"$url\">${e(label)}</a>"
 
     private fun sendToMaster(chatId: Long?, text: String) {
         if (chatId == null) return

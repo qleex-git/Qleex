@@ -56,6 +56,8 @@ class AdminControllerTest {
 
     @MockitoBean lateinit var adminMasterModerationService: AdminMasterModerationService
 
+    @MockitoBean lateinit var adminMasterContentService: AdminMasterContentService
+
     @MockitoBean lateinit var adminMasterQueryService: AdminMasterQueryService
 
     @MockitoBean lateinit var adminBookingQueryService: AdminBookingQueryService

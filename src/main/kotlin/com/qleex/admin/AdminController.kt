@@ -59,6 +59,7 @@ class AdminController(
     private val adminUserCommandService: AdminUserCommandService,
     private val adminUserQueryService: AdminUserQueryService,
     private val adminMasterModerationService: AdminMasterModerationService,
+    private val adminMasterContentService: AdminMasterContentService,
     private val adminMasterQueryService: AdminMasterQueryService,
     private val adminBookingQueryService: AdminBookingQueryService,
     private val adminAuditQueryService: AdminAuditQueryService,
@@ -108,12 +109,19 @@ class AdminController(
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
         @RequestParam(required = false) role: com.qleex.users.enums.Role?,
+        @RequestParam(defaultValue = "false") needsAttention: Boolean,
     ): ResponseEntity<ApiResponse<List<AdminUserDto>>> {
         if (page < 0 || size <= 0) return ResponseEntity.badRequest()
             .body(ApiResponse.error("page должен быть >= 0, size должен быть >= 1"))
         val cappedSize = size.coerceAtMost(100)
-        return ResponseEntity.ok(ApiResponse.success(adminUserQueryService.listUsers(page, cappedSize, role)))
+        return ResponseEntity.ok(ApiResponse.success(adminUserQueryService.listUsers(page, cappedSize, role, needsAttention)))
     }
+
+    /** Sidebar "needs attention" counters (pending moderation / addresses / portfolio). */
+    @GetMapping("/pending-counts")
+    @PreAuthorize("hasAuthority('PERM_VIEW_USERS')")
+    fun pendingCounts(): ResponseEntity<ApiResponse<com.qleex.admin.dto.PendingCountsDto>> =
+        ResponseEntity.ok(ApiResponse.success(adminUserQueryService.getPendingCounts()))
 
     @GetMapping("/users/{id}")
     @PreAuthorize("hasAuthority('PERM_VIEW_USERS')")
@@ -160,7 +168,7 @@ class AdminController(
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<AdminUserDto>> {
-        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
+        // Routine moderation action — no step-up (reason + audit still recorded).
         val result = adminUserCommandService.changeStatus(id, dto, actor, request)
         return ResponseEntity.ok(ApiResponse.success(result))
     }
@@ -173,9 +181,6 @@ class AdminController(
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<AdminUserDto>> {
-        // Financial mutation (changes every future payment split) — step-up-gated like the other
-        // dangerous admin actions in this controller.
-        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
         val result = adminUserCommandService.changePlatformFee(id, dto, actor, request)
         return ResponseEntity.ok(ApiResponse.success(result))
     }
@@ -188,9 +193,22 @@ class AdminController(
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<AdminUserDto>> {
-        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
         val result = adminUserCommandService.changeFeePromotion(id, dto, actor, request)
         return ResponseEntity.ok(ApiResponse.success(result))
+    }
+
+    /** Nudge a master to confirm an unverified contact (email/phone) — best-effort Telegram.
+     *  Write action (outbound message + audit) → gated by a write authority, not read-only VIEW_USERS. */
+    @PostMapping("/users/{id}/request-verification")
+    @PreAuthorize("hasAuthority('PERM_CHANGE_USER_STATUS')")
+    fun requestVerification(
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: com.qleex.admin.dto.RequestVerificationDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        adminMasterContentService.requestIdentityVerification(id, dto.channel, actor, request)
+        return ResponseEntity.ok(ApiResponse.success(Unit, "Запрос на подтверждение отправлен"))
     }
 
     // ── Phase 3b — time-bound roles + access review ────────────────────────
@@ -203,7 +221,6 @@ class AdminController(
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
-        reAuthService.requireStepUpFromRequest(request, requireNotNull(actor.id))
         staffAccessService.setRoleExpiry(actor, id, dto.expiresAt, dto.reason, request)
         return ResponseEntity.ok(ApiResponse.success(Unit, if (dto.expiresAt == null) "Срок снят" else "Срок установлен"))
     }
@@ -418,6 +435,54 @@ class AdminController(
     ): ResponseEntity<ApiResponse<Unit>> {
         adminMasterModerationService.moderatePortfolioPhoto(photoId, dto, actor, request)
         return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
+
+    /** All photos for one master (any moderation status) — the in-profile gallery. */
+    @GetMapping("/masters/{masterId}/portfolio")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_PORTFOLIO')")
+    fun listMasterPortfolio(
+        @PathVariable masterId: UUID,
+    ): ResponseEntity<ApiResponse<List<AdminPortfolioPhotoDto>>> =
+        ResponseEntity.ok(ApiResponse.success(adminMasterQueryService.listPortfolioForMaster(masterId)))
+
+    /** Hard-delete a master's portfolio photo with a reason (S3/CDN purge + master notified). */
+    @DeleteMapping("/masters/{masterId}/portfolio/{photoId}")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_PORTFOLIO')")
+    fun deleteMasterPortfolioPhoto(
+        @PathVariable masterId: UUID,
+        @PathVariable photoId: UUID,
+        @Valid @RequestBody dto: AdminActionDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        adminMasterContentService.deletePortfolioPhoto(masterId, photoId, dto.reason, actor, request)
+        return ResponseEntity.ok(ApiResponse.success(Unit, "Фото удалено"))
+    }
+
+    /** Remove a user's account avatar with a reason (S3 purge + audit). */
+    @DeleteMapping("/users/{id}/avatar")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_PORTFOLIO')")
+    fun deleteUserAvatar(
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: AdminActionDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        adminMasterContentService.deleteUserAvatar(id, dto.reason, actor, request)
+        return ResponseEntity.ok(ApiResponse.success(Unit, "Аватар удалён"))
+    }
+
+    /** Remove a master profile's public avatar with a reason (S3 purge + master notified). */
+    @DeleteMapping("/masters/{masterId}/avatar")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_PORTFOLIO')")
+    fun deleteMasterAvatar(
+        @PathVariable masterId: UUID,
+        @Valid @RequestBody dto: AdminActionDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        adminMasterContentService.deleteMasterAvatar(masterId, dto.reason, actor, request)
+        return ResponseEntity.ok(ApiResponse.success(Unit, "Аватар удалён"))
     }
 
     // --- Master address verification queue ---

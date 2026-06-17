@@ -36,6 +36,7 @@ class AdminUserCommandService(
     private val masterRepository: MasterProfileRepository,
     private val adminAuditService: AdminAuditService,
     private val lifecycleEmailService: LifecycleEmailService,
+    private val notificationService: com.qleex.bot.NotificationService,
     private val staffRoleGrantRequestRepository: StaffRoleGrantRequestRepository,
     private val staffAuthProperties: com.qleex.auth.StaffAuthProperties,
     private val restrictionService: com.qleex.trust.RestrictionService,
@@ -220,6 +221,30 @@ class AdminUserCommandService(
             .orElseThrow { NotFoundException("Пользователь не найден после обновления статуса") }
         val identities = identityRepository.findAllByUserId(id)
         val master = masterRepository.findByUserId(id)
+
+        // Best-effort master notification on freeze / ban / restore — never rolls back the status change.
+        // SUSPENDED = reversible freeze; BANNED = blocked (distinct copy, not "temporary"); ACTIVE-from-
+        // restricted = reactivation.
+        if (master != null) {
+            val previousStatus = com.qleex.users.enums.UserStatus.valueOf(oldStatus)
+            try {
+                when {
+                    dto.status == com.qleex.users.enums.UserStatus.SUSPENDED ->
+                        notificationService.notifyMasterProfileSuspended(updated.telegramMasterChatId, reason)
+                    dto.status == com.qleex.users.enums.UserStatus.BANNED ->
+                        notificationService.notifyMasterProfileBanned(updated.telegramMasterChatId, reason)
+                    dto.status == com.qleex.users.enums.UserStatus.ACTIVE &&
+                        previousStatus in setOf(
+                            com.qleex.users.enums.UserStatus.SUSPENDED,
+                            com.qleex.users.enums.UserStatus.BANNED,
+                        ) ->
+                        notificationService.notifyMasterProfileReactivated(updated.telegramMasterChatId)
+                    else -> {}
+                }
+            } catch (e: Exception) {
+                log.warn("master status-change notification failed (non-fatal): {}", e.message)
+            }
+        }
         return AdminUserDto.from(updated, identities, master)
     }
 

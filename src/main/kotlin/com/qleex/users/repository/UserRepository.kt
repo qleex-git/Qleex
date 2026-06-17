@@ -50,6 +50,26 @@ interface UserRepository : JpaRepository<User, UUID> {
     // Paged role filter for the admin account-management tabs (Пользователи / Мастера).
     fun findByRoleIn(roles: Collection<Role>, pageable: Pageable): Page<User>
 
+    /**
+     * Admin "needs attention" filter. Matches the per-row `needsAttention` flag in
+     * AdminUserDto exactly: a master awaiting moderation, a master address needing
+     * verification, OR any user with an unverified EMAIL/PHONE identity. Replaces the
+     * dedicated portfolio/address queue tabs (admins discover work-items from the
+     * users list). Rides the moderation_status / address_verification indexes on
+     * master_profiles + the provider/verified columns on user_auth_identities.
+     */
+    @Query(
+        "SELECT u FROM User u WHERE u.id IN (" +
+            "SELECT m.user.id FROM MasterProfile m " +
+            "WHERE m.moderationStatus = com.qleex.masters.enums.MasterModerationStatus.PENDING " +
+            "OR m.addressVerification = com.qleex.masters.enums.AddressVerificationStatus.NEEDS_VERIFICATION" +
+            ") OR u.id IN (" +
+            "SELECT i.user.id FROM UserAuthIdentity i " +
+            "WHERE i.verified = false AND i.provider IN (" +
+            "com.qleex.users.enums.AuthProvider.EMAIL, com.qleex.users.enums.AuthProvider.PHONE))",
+    )
+    fun findNeedingAttention(pageable: Pageable): Page<User>
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM User u WHERE u.id = :id")
     fun findByIdForUpdate(@Param("id") id: UUID): User?

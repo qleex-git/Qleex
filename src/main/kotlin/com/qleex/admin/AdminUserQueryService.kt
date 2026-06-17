@@ -20,6 +20,7 @@ class AdminUserQueryService(
     private val userRepository: UserRepository,
     private val identityRepository: UserAuthIdentityRepository,
     private val masterRepository: MasterProfileRepository,
+    private val portfolioPhotoRepository: com.qleex.masters.repository.MasterPortfolioPhotoRepository,
     private val bookingRepository: BookingRepository,
     private val assembler: AdminUserDtoAssembler,
 ) {
@@ -33,15 +34,36 @@ class AdminUserQueryService(
     )
 
     @Transactional(readOnly = true)
-    fun listUsers(page: Int, size: Int, role: com.qleex.users.enums.Role? = null): List<AdminUserDto> {
+    fun listUsers(
+        page: Int,
+        size: Int,
+        role: com.qleex.users.enums.Role? = null,
+        needsAttention: Boolean = false,
+    ): List<AdminUserDto> {
         val pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"))
-        val usersPage = if (role != null) {
-            userRepository.findByRoleIn(setOf(role), pageable)
-        } else {
-            userRepository.findAll(pageable)
+        val usersPage = when {
+            // needsAttention is a content-moderation queue replacement → master signals only;
+            // ignore the role filter (these are masters by construction).
+            needsAttention -> userRepository.findNeedingAttention(pageable)
+            role != null -> userRepository.findByRoleIn(setOf(role), pageable)
+            else -> userRepository.findAll(pageable)
         }
         return assembler.assemble(usersPage.content)
     }
+
+    /** Sidebar counters — pending moderation / unverified addresses / pending portfolio photos. */
+    @Transactional(readOnly = true)
+    fun getPendingCounts(): com.qleex.admin.dto.PendingCountsDto = com.qleex.admin.dto.PendingCountsDto(
+        moderationPending = masterRepository.countByModerationStatus(
+            com.qleex.masters.enums.MasterModerationStatus.PENDING,
+        ),
+        addressesNeedingVerification = masterRepository.countByAddressVerification(
+            com.qleex.masters.enums.AddressVerificationStatus.NEEDS_VERIFICATION,
+        ),
+        portfolioPending = portfolioPhotoRepository.countByModerationStatus(
+            com.qleex.masters.enums.ModerationStatus.PENDING,
+        ),
+    )
 
     @Transactional(readOnly = true)
     fun getUser(id: UUID): AdminUserDto {

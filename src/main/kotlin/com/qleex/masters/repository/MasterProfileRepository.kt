@@ -480,6 +480,11 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
         moderationStatus: com.qleex.masters.enums.MasterModerationStatus,
     ): Long
 
+    /** Admin "needs attention": count of profiles in a given address-verification status. */
+    fun countByAddressVerification(
+        addressVerification: com.qleex.masters.enums.AddressVerificationStatus,
+    ): Long
+
     /** Observability: the oldest pending submission instant (drives queue-age SLA gauge). */
     @Query(
         "SELECT MIN(m.submittedAt) FROM MasterProfile m WHERE m.moderationStatus = com.qleex.masters.enums.MasterModerationStatus.PENDING",

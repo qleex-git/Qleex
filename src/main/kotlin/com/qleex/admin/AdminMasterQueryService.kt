@@ -28,6 +28,12 @@ class AdminMasterQueryService(
         return photosPage.content.map { AdminPortfolioPhotoDto.from(it) }
     }
 
+    /** All photos for one master (any status), sort order — the in-profile gallery. */
+    @Transactional(readOnly = true)
+    fun listPortfolioForMaster(masterId: java.util.UUID): List<AdminPortfolioPhotoDto> =
+        portfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)
+            .map { AdminPortfolioPhotoDto.from(it) }
+
     /** Address-verification queue — defaults to NEEDS_VERIFICATION at the controller. */
     @Transactional(readOnly = true)
     fun listAddressesForVerification(status: AddressVerificationStatus, page: Int, size: Int): List<AdminMasterAddressDto> {

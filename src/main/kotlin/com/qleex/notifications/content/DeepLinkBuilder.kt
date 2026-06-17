@@ -132,4 +132,18 @@ class DeepLinkBuilder(private val urlProperties: AppUrlProperties) {
      */
     fun masterBookingsForDay(date: LocalDate): String =
         urlProperties.masterUrl("/master/bookings?date=$date")
+
+    // ── Master self-service surfaces (moderation / content notifications) ────
+    /** Master's own profile landing. */
+    fun masterProfileHome(): String = urlProperties.masterUrl("/profile")
+
+    /**
+     * Master's profile page (CTA for "fix your profile" after rejection / content removal).
+     * The master host has no `/profile/edit` route — editing happens on `/profile`
+     * (→ `/master/profile`), so this points there to avoid a 404.
+     */
+    fun masterProfileEdit(): String = urlProperties.masterUrl("/profile")
+
+    /** Master help/support surface (CTA for moderation-decision appeals). */
+    fun masterHelp(): String = urlProperties.masterUrl("/help")
 }

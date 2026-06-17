@@ -9,6 +9,7 @@ import com.qleex.masters.dto.AddPortfolioPhotoDto
 import com.qleex.masters.dto.PortfolioPhotoDto
 import com.qleex.masters.dto.UpdatePortfolioPhotoDto
 import com.qleex.masters.entity.MasterPortfolioPhoto
+import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.enums.ModerationStatus
 import com.qleex.masters.enums.TaxStatus
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
@@ -180,26 +181,45 @@ class MasterPortfolioService(
         val profile = masterProfileService.getMasterProfileByUser(user)
         val photo = masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, profile.id!!)
             ?: throw NotFoundException("Фото не найдено")
-        // Best-effort S3 cleanup for S3-uploaded photos. CDN purge is
-        // best-effort too — stale-cache is not data loss.
-        if (photo.storageKey != null) {
-            runCatching {
-                storageService.deleteObject(photo.storageKey!!)
-                val keyParts = PortfolioKeyParts.parse(photo.storageKey!!)
-                storageService.deleteObject(keyParts.thumbKey)
-                storageService.deleteObject(keyParts.mediumKey)
-            }
-            runCatching {
-                cdnPurgeClient.purge(
-                    listOfNotNull(
-                        photo.storageKey?.let { "/$it" },
-                        PortfolioKeyParts.parse(photo.storageKey!!).thumbKey.let { "/$it" },
-                        PortfolioKeyParts.parse(photo.storageKey!!).mediumKey.let { "/$it" },
-                    )
-                )
-            }
-        }
+        purgePhotoStorage(photo)
         masterPortfolioPhotoRepository.delete(photo)
         masterProfileService.updateCompletenessFor(profile)
+    }
+
+    /**
+     * Admin variant — hard-delete any master's photo without the ownership check.
+     * Same S3/CDN purge as the self-service path. Audit + master notification are
+     * the caller's responsibility (admin layer); returns the owning profile so the
+     * caller can target the notification.
+     */
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug"], allEntries = true)
+    fun deletePortfolioPhotoAsAdmin(masterId: UUID, photoId: UUID): MasterProfile {
+        val profile = masterProfileRepository.findById(masterId)
+            .orElseThrow { NotFoundException("Мастер не найден") }
+        val photo = masterPortfolioPhotoRepository.findByIdAndMasterId(photoId, profile.id!!)
+            ?: throw NotFoundException("Фото не найдено")
+        purgePhotoStorage(photo)
+        masterPortfolioPhotoRepository.delete(photo)
+        masterProfileService.updateCompletenessFor(profile)
+        return profile
+    }
+
+    /**
+     * Best-effort S3 cleanup for S3-uploaded photos (original + thumb + medium),
+     * then a best-effort CDN purge. Both are non-fatal — stale-cache is not data
+     * loss, and a missing object is fine.
+     */
+    private fun purgePhotoStorage(photo: MasterPortfolioPhoto) {
+        val storageKey = photo.storageKey ?: return
+        val keyParts = PortfolioKeyParts.parse(storageKey)
+        runCatching {
+            storageService.deleteObject(storageKey)
+            storageService.deleteObject(keyParts.thumbKey)
+            storageService.deleteObject(keyParts.mediumKey)
+        }
+        runCatching {
+            cdnPurgeClient.purge(listOf("/$storageKey", "/${keyParts.thumbKey}", "/${keyParts.mediumKey}"))
+        }
     }
 }
