@@ -57,6 +57,10 @@ class ErrorStubController {
     @GetMapping("/generic")
     fun generic(): Nothing = throw RuntimeException("Something broke")
 
+    @GetMapping("/sender-failure")
+    fun senderFailure(): Nothing =
+        throw com.qleex.auth.sender.SenderException("smsc_ru", "2", "smsc.ru error: authorise error")
+
     @PostMapping("/validation")
     fun validation(@Valid @RequestBody dto: ValidatedDto): ResponseEntity<ApiResponse<String>> =
         ResponseEntity.ok(ApiResponse.success(dto.name!!))
@@ -137,6 +141,20 @@ class GlobalExceptionHandlerTest {
             .andExpect(jsonPath("$.success").value(false))
             .andExpect(jsonPath("$.error").value("Internal server error"))
             .andExpect(jsonPath("$.errorCode").value("INTERNAL_ERROR"))
+    }
+
+    @Test
+    fun `SenderException returns 503 with PROVIDER_UNAVAILABLE and no raw provider text`() {
+        // A provider-side OTP delivery failure (smsc.ru error_code 2, TG-Gateway
+        // balance, transport timeout) is an upstream outage, not an app bug — it
+        // must NOT surface as the opaque 500 the user reported. 503 lets the
+        // client show "try again later" and alerting flag a dependency outage.
+        mockMvc.perform(get("/test-errors/sender-failure"))
+            .andExpect(status().isServiceUnavailable)
+            .andExpect(jsonPath("$.success").value(false))
+            .andExpect(jsonPath("$.errorCode").value("PROVIDER_UNAVAILABLE"))
+            // Raw provider text ("authorise error") is logged server-side only.
+            .andExpect(jsonPath("$.error").value("Не удалось отправить код — сервис отправки временно недоступен, попробуйте позже"))
     }
 
     @Test

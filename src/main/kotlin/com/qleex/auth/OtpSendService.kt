@@ -10,6 +10,7 @@ import com.qleex.auth.sender.PhoneCodeDeliveryService
 import com.qleex.auth.sender.PhoneNormalizer
 import com.qleex.notifications.transport.OtpEmailService
 import io.micrometer.core.instrument.MeterRegistry
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import tools.jackson.databind.ObjectMapper
@@ -34,6 +35,7 @@ class OtpSendService(
     @Value("\${app.auth.otp.cooldown-seconds:60}") private val otpCooldownSeconds: Int = 60,
     @Value("\${app.auth.otp.ttl-seconds}") private val otpTtlSeconds: Int = 300,
 ) {
+    private val log = LoggerFactory.getLogger(OtpSendService::class.java)
 
     fun requestPhoneOtp(
         phone: String,
@@ -41,7 +43,20 @@ class OtpSendService(
     ): PhoneOtpResponseDto {
         val normalized = PhoneNormalizer.normalize(phone)
         val issue = otpCodeService.generate(normalized, OtpType.PHONE)
-        val result = phoneCodeDeliveryService.send(normalized, issue.code, channel, issue.otpId)
+        // Delivery is the only step that can fail on a provider (smsc.ru auth /
+        // throttle, Telegram-Gateway balance). generate() already committed the
+        // OTP row in REQUIRES_NEW, so if send() throws we must roll that row
+        // back — otherwise its cooldown locks the user out for 60s on a code
+        // they never received (the "500 then 409" the user sees). Best-effort:
+        // a failed rollback must not mask the original delivery error.
+        val result = try {
+            phoneCodeDeliveryService.send(normalized, issue.code, channel, issue.otpId)
+        } catch (e: Exception) {
+            runCatching { otpCodeService.discard(issue.otpId) }.onFailure {
+                log.warn("Failed to roll back OTP {} after delivery failure: {}", issue.otpId, it.message)
+            }
+            throw e
+        }
         meterRegistry.counter(
             "otp.delivery",
             "type", "PHONE",

@@ -3,6 +3,7 @@ package com.qleex.common.exception
 import com.qleex.auth.ReAuthFailure
 import com.qleex.auth.RefreshGraceConflictException
 import com.qleex.auth.oauth.OAuthProviderDisabledException
+import com.qleex.auth.sender.SenderException
 import com.qleex.common.response.ApiResponse
 import com.qleex.common.response.ErrorCode
 import org.slf4j.LoggerFactory
@@ -201,6 +202,33 @@ class GlobalExceptionHandler {
         return ResponseEntity
             .status(HttpStatus.SERVICE_UNAVAILABLE)
             .body(ApiResponse.error("Payment service temporarily unavailable", ErrorCode.PROVIDER_UNAVAILABLE))
+    }
+
+    /**
+     * Provider-side failure while sending an OTP (SMS via smsc.ru, or the
+     * Telegram Gateway) — e.g. smsc.ru auth/throttle/`error_code`, gateway
+     * `BALANCE_NOT_ENOUGH`, or a transport timeout. This is an upstream outage,
+     * NOT an application bug, so it must NOT surface as the opaque 500
+     * "Internal server error" that [handleGeneral] returns (which reads to the
+     * user as "the app is broken" and to uptime probes as an app fault).
+     *
+     * Mapped to 503 + [ErrorCode.PROVIDER_UNAVAILABLE] so the client renders a
+     * transient "try again later" and alerting classifies it as a dependency
+     * outage. The provider's raw error text (`ex.message`, `ex.errorCode`) is
+     * logged server-side only — it can carry provider internals we don't leak
+     * to the caller.
+     */
+    @ExceptionHandler(SenderException::class)
+    fun handleSenderException(ex: SenderException): ResponseEntity<ApiResponse<Nothing>> {
+        log.error("OTP delivery failed (provider={}, code={}): {}", ex.provider, ex.errorCode, ex.message)
+        return ResponseEntity
+            .status(HttpStatus.SERVICE_UNAVAILABLE)
+            .body(
+                ApiResponse.error(
+                    "Не удалось отправить код — сервис отправки временно недоступен, попробуйте позже",
+                    ErrorCode.PROVIDER_UNAVAILABLE,
+                ),
+            )
     }
 
     @ExceptionHandler(Exception::class)

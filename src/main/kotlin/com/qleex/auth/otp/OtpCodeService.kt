@@ -15,6 +15,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Clock
 import java.time.Instant
+import java.util.UUID
 import java.util.Base64
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -127,6 +128,28 @@ class OtpCodeService(
         )
 
         return OtpIssue(otpId = saved.id!!, code = code, expiresAt = expiresAt)
+    }
+
+    /**
+     * Hard-delete a single just-issued OTP row by id. Called by the request
+     * path when *delivery* fails (SMS / Telegram-Gateway provider error):
+     * because [generate] commits in its own REQUIRES_NEW transaction, the row
+     * survives the caller's rollback and its `createdAt` would otherwise keep
+     * the cooldown / rate-limit window armed — locking the user out of an
+     * immediate retry even though no code ever reached them (the user-visible
+     * "500, then 409 on retry"). Removing the row resets both the cooldown and
+     * the request-budget slot, which is the correct accounting for a send that
+     * never happened.
+     *
+     * REQUIRES_NEW so the delete commits independently of the caller's (failed)
+     * transaction, mirroring [generate]. Idempotent — a missing id is a no-op
+     * (a concurrent verify or the retention reaper may have removed it).
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    fun discard(otpId: UUID) {
+        if (otpCodeRepository.existsById(otpId)) {
+            otpCodeRepository.deleteById(otpId)
+        }
     }
 
     /**

@@ -86,13 +86,7 @@ class SmscRuSender(
                 val body = buildMap<String, Any?> {
                     // Auth: login+psw when a login is configured, else apikey.
                     // Mirrors the official smsc.ru client (empty login ⇒ apikey).
-                    val login = props.smscRu.login.trim()
-                    if (login.isNotEmpty()) {
-                        put("login", login)
-                        put("psw", props.smscRu.password.trim())
-                    } else {
-                        put("apikey", props.smscRu.apikey.trim())
-                    }
+                    putAll(authEntries())
                     put("phones", phone)
                     put("mes", message)
                     // Cyrillic OTP bodies ("Qleex: код NNNNNN") — declare UTF-8
@@ -158,6 +152,53 @@ class SmscRuSender(
             meterRegistry.counter("otp.delivery", "provider", "smsc_ru", "status", "failed").increment()
             throw SenderException("smsc_ru", null, "smsc.ru request failed: ${e.message}", e)
         }
+    }
+
+    /**
+     * Auth parameters for an smsc.ru API call: `login`+`psw` when a login is
+     * configured (the verified-working path for the `qleex` account), else
+     * `apikey`. Mirrors the official smsc.ru client (empty login ⇒ apikey).
+     * Trimmed to absorb a paste-with-newline ops footgun. Shared by [sendSms]
+     * and [verifyCredentials] so both authenticate identically.
+     */
+    private fun authEntries(): Map<String, Any?> {
+        val login = props.smscRu.login.trim()
+        return if (login.isNotEmpty()) {
+            mapOf("login" to login, "psw" to props.smscRu.password.trim())
+        } else {
+            mapOf("apikey" to props.smscRu.apikey.trim())
+        }
+    }
+
+    /**
+     * Zero-cost credential preflight — query the smsc.ru *balance* endpoint with
+     * the configured auth. Sends NO SMS and costs nothing, but exercises the
+     * exact auth path [sendSms] uses, so an auth/IP problem (`error_code 1`/`2`)
+     * is caught at deploy time instead of on the first user's OTP.
+     *
+     * Returns `null` on success, otherwise a short machine-readable reason. Never
+     * throws: a transport blip at boot must not be mistaken for bad credentials,
+     * so it is reported as a reason string for the caller to log, not raised.
+     */
+    fun verifyCredentials(): String? = try {
+        val body = buildMap<String, Any?> {
+            putAll(authEntries())
+            put("fmt", FORMAT_JSON)
+        }
+        val base = URI.create(props.smscRu.baseUrl.trimEnd('/'))
+        val resp = restClient.post()
+            .uri("$base/rest/balance/")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(body)
+            .retrieve()
+            .body(SmscRuResponse::class.java)
+        when {
+            resp == null -> "empty response from smsc.ru balance endpoint"
+            resp.error != null -> "error_code=${resp.errorCode} (${resp.error})"
+            else -> null
+        }
+    } catch (e: Exception) {
+        "transport error: ${e.message}"
     }
 
     /**

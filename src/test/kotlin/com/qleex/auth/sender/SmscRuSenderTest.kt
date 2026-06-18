@@ -317,6 +317,43 @@ class SmscRuSenderTest {
     }
 
     @Test
+    fun `verifyCredentials returns null when balance endpoint authenticates`() {
+        // Preflight hits the zero-cost balance endpoint with the same auth path
+        // as a send. A clean balance reply means credentials + IP are good.
+        server.expect(requestTo(Matchers.containsString("/rest/balance/")))
+            .andExpect(method(HttpMethod.POST))
+            .andRespond(withSuccess("""{"balance":"19994.30"}""", MediaType.APPLICATION_JSON))
+
+        assertNull(sender.verifyCredentials())
+        server.verify()
+    }
+
+    @Test
+    fun `verifyCredentials returns the error_code reason on auth rejection`() {
+        // error_code 2 = "authorise error" (wrong API password OR IP not in the
+        // smsc.ru allow-list) — the exact prod failure. The preflight surfaces it
+        // as a reason string the startup log can show, instead of throwing.
+        server.expect(requestTo(Matchers.containsString("/rest/balance/")))
+            .andRespond(withSuccess("""{"error":"authorise error","error_code":2}""", MediaType.APPLICATION_JSON))
+
+        val reason = sender.verifyCredentials()
+        assertNotNull(reason)
+        assertTrue(reason!!.contains("error_code=2"), "reason should carry the smsc code: $reason")
+        assertTrue(reason.contains("authorise error"), "reason should carry the smsc text: $reason")
+    }
+
+    @Test
+    fun `verifyCredentials reports transport failure without throwing`() {
+        // A transient smsc.ru outage at boot must not be mistaken for bad
+        // credentials nor crash startup — it is reported as a reason string.
+        server.expect(requestTo(Matchers.containsString("/rest/balance/")))
+            .andRespond(withServerError())
+
+        val reason = sender.verifyCredentials()
+        assertNotNull(reason)
+    }
+
+    @Test
     fun `metrics track failed sends`() {
         server.expect(requestTo(Matchers.containsString("/rest/send/")))
             .andRespond(

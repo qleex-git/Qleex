@@ -100,6 +100,54 @@ class OtpSendServiceTest {
     }
 
     @Test
+    fun `requestPhoneOtp rolls back the OTP row when delivery fails, then rethrows`() {
+        // Regression: a provider failure (smsc.ru auth/throttle, TG-Gateway
+        // balance) used to leave the generate()-committed OTP row behind, whose
+        // cooldown then 409-locked the user out of an immediate retry — the
+        // user-visible "500, then 409". The request path must discard the row
+        // and propagate the original error.
+        val issue = OtpIssue(UUID.randomUUID(), "246810", Instant.now().plusSeconds(300))
+        whenever(otpCodeService.generate(any(), eq(OtpType.PHONE))).thenReturn(issue)
+        val boom = com.qleex.auth.sender.SenderException("smsc_ru", "2", "smsc.ru error: authorise error")
+        whenever(phoneCodeDeliveryService.send(any(), any(), any(), any())).thenThrow(boom)
+
+        val thrown = org.junit.jupiter.api.assertThrows<com.qleex.auth.sender.SenderException> {
+            service.requestPhoneOtp("+79991234567", DeliveryChannel.SMS)
+        }
+        assertEquals(boom, thrown)
+        // The just-issued row is rolled back so its cooldown can't lock the user.
+        verify(otpCodeService).discard(eq(issue.otpId))
+        // No audit/meter for a send that never reached the user.
+        verify(auditService, org.mockito.kotlin.never()).log(
+            action = any(),
+            actorId = anyOrNull(),
+            entityType = anyOrNull(),
+            entityId = anyOrNull(),
+            metadata = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+    }
+
+    @Test
+    fun `requestPhoneOtp still rethrows the delivery error even if rollback fails`() {
+        // Best-effort rollback: a failed discard() must NOT mask the original
+        // provider error the caller (and GlobalExceptionHandler) needs to see.
+        val issue = OtpIssue(UUID.randomUUID(), "135790", Instant.now().plusSeconds(300))
+        whenever(otpCodeService.generate(any(), eq(OtpType.PHONE))).thenReturn(issue)
+        val boom = com.qleex.auth.sender.SenderException("smsc_ru", null, "smsc.ru unreachable")
+        whenever(phoneCodeDeliveryService.send(any(), any(), any(), any())).thenThrow(boom)
+        whenever(otpCodeService.discard(any())).thenThrow(RuntimeException("db down"))
+
+        val thrown = org.junit.jupiter.api.assertThrows<com.qleex.auth.sender.SenderException> {
+            service.requestPhoneOtp("+79991234567", DeliveryChannel.SMS)
+        }
+        assertEquals(boom, thrown)
+    }
+
+    @Test
     fun `requestEmailOtp emits otp_requests meter with EMAIL tag (client variant)`() {
         val issue = OtpIssue(UUID.randomUUID(), "654321", Instant.now().plusSeconds(300))
         whenever(otpCodeService.generate(any(), eq(OtpType.EMAIL))).thenReturn(issue)
