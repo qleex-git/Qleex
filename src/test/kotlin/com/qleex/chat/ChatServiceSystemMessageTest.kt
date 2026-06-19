@@ -45,6 +45,7 @@ class ChatServiceSystemMessageTest {
     @Mock lateinit var outboxService: OutboxService
     @Mock lateinit var supportTicketService: SupportTicketService
     @Mock lateinit var redisTemplate: StringRedisTemplate
+    @Mock lateinit var storageService: com.qleex.storage.StorageService
 
     private lateinit var chatService: ChatService
     private val chatPolicy = BookingChatPolicy()
@@ -78,7 +79,7 @@ class ChatServiceSystemMessageTest {
     fun setUp() {
         chatService = ChatService(
             threadRepository, messageRepository, cursorRepository, bookingRepository,
-            chatPolicy, outboxService, supportTicketService, redisTemplate, clock,
+            chatPolicy, outboxService, supportTicketService, redisTemplate, storageService, clock,
         )
     }
 

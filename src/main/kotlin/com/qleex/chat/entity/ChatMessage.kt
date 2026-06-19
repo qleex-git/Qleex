@@ -42,6 +42,20 @@ class ChatMessage(
     @Column(nullable = false)
     val message: String,
 
+    // Photo attachment (messageType = IMAGE). The key is an S3 object under chat/original/{userId}/…;
+    // the public URL is built in the DTO layer via StorageService.getPublicUrl.
+    @Column(name = "attachment_object_key")
+    val attachmentObjectKey: String? = null,
+
+    @Column(name = "attachment_content_type")
+    val attachmentContentType: String? = null,
+
+    @Column(name = "attachment_width")
+    val attachmentWidth: Int? = null,
+
+    @Column(name = "attachment_height")
+    val attachmentHeight: Int? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 

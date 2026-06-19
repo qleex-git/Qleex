@@ -52,6 +52,7 @@ class ChatService(
     private val outboxService: OutboxService,
     private val supportTicketService: SupportTicketService,
     private val redisTemplate: StringRedisTemplate,
+    private val storageService: com.qleex.storage.StorageService,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(ChatService::class.java)
@@ -61,6 +62,7 @@ class ChatService(
         val RATE_LIMIT_WINDOW: Duration = Duration.ofHours(1)
         const val DEFAULT_PAGE_SIZE = 50
         const val MAX_PAGE_SIZE = 100
+        val IMAGE_CONTENT_TYPES = setOf("image/jpeg", "image/jpg", "image/png", "image/webp")
     }
 
     @Transactional
@@ -74,11 +76,26 @@ class ChatService(
         }
 
         val trimmed = dto.message.trim()
-        if (trimmed.isBlank()) {
+        val attachmentKey = dto.attachmentObjectKey?.trim()?.takeIf { it.isNotEmpty() }
+        val hasAttachment = attachmentKey != null
+        if (!hasAttachment && trimmed.isBlank()) {
             throw BusinessRuleException("Сообщение не может быть пустым")
         }
         if (trimmed.length > 1000) {
             throw BusinessRuleException("Сообщение слишком длинное")
+        }
+        if (hasAttachment) {
+            // Ownership: the key must be the sender's own chat-scoped object (matches the
+            // prefix UploadController mints for purpose=chat). Prevents referencing another
+            // user's / another namespace's object.
+            val expectedPrefix = "chat/original/${user.id!!}/"
+            if (!attachmentKey!!.startsWith(expectedPrefix)) {
+                throw BusinessRuleException("Недопустимое вложение")
+            }
+            val ct = dto.attachmentContentType?.lowercase()?.trim()
+            if (ct !in IMAGE_CONTENT_TYPES) {
+                throw BusinessRuleException("Допускаются только изображения")
+            }
         }
 
         val thread = getOrCreateThread(booking)
@@ -99,14 +116,19 @@ class ChatService(
                 thread = thread,
                 sender = user,
                 clientMessageId = dto.clientMessageId,
-                messageType = ChatMessageType.TEXT,
+                messageType = if (hasAttachment) ChatMessageType.IMAGE else ChatMessageType.TEXT,
                 message = trimmed,
+                attachmentObjectKey = attachmentKey,
+                attachmentContentType = if (hasAttachment) dto.attachmentContentType?.lowercase()?.trim() else null,
+                attachmentWidth = if (hasAttachment) dto.attachmentWidth else null,
+                attachmentHeight = if (hasAttachment) dto.attachmentHeight else null,
                 createdAt = now,
             )
         )
 
         // Maintain the denormalized inbox cache in the same transaction as the insert.
-        thread.touchLastMessage(now, trimmed, user.id!!, "ALL")
+        val previewText = if (hasAttachment) (trimmed.ifBlank { "📷 Фото" }) else trimmed
+        thread.touchLastMessage(now, previewText, user.id!!, "ALL")
         threadRepository.save(thread)
 
         // Publish domain event
@@ -128,7 +150,7 @@ class ChatService(
                     senderRole = chatPolicy.senderRole(user, booking),
                     recipientId = recipientId,
                     recipientTelegramChatId = recipientTelegramChatId,
-                    messagePreview = trimmed.take(100),
+                    messagePreview = previewText.take(100),
                     serviceName = booking.service.name,
                     createdAt = now,
                 ),
@@ -553,6 +575,9 @@ class ChatService(
             message = message.message,
             messageType = message.messageType.name,
             visibility = message.visibility.name,
+            attachmentUrl = message.attachmentObjectKey?.let { storageService.getPublicUrl(it) },
+            attachmentWidth = message.attachmentWidth,
+            attachmentHeight = message.attachmentHeight,
             createdAt = message.createdAt,
         )
     }

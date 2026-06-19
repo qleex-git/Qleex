@@ -25,13 +25,15 @@ class ChatRetentionSchedulerTest {
 
     @Mock lateinit var executor: ScheduledJobExecutor
 
+    @Mock lateinit var storageService: com.qleex.storage.StorageService
+
     private lateinit var scheduler: ChatRetentionScheduler
     private val fixedNow: Instant = Instant.parse("2026-05-01T12:00:00Z")
     private val clock: Clock = Clock.fixed(fixedNow, ZoneOffset.UTC)
 
     @BeforeEach
     fun setUp() {
-        scheduler = ChatRetentionScheduler(messageRepository, threadRepository, executor, clock, retentionDays = 730)
+        scheduler = ChatRetentionScheduler(messageRepository, threadRepository, executor, storageService, clock, retentionDays = 730)
     }
 
     @Test

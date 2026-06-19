@@ -109,4 +109,15 @@ interface ChatMessageRepository : JpaRepository<ChatMessage, UUID> {
            )"""
     )
     fun deleteOlderThanExcludingReported(cutoff: Instant): Int
+
+    /** Attachment object keys that the retention purge will remove — for S3 cleanup first. */
+    @Query(
+        """SELECT m.attachmentObjectKey FROM ChatMessage m
+           WHERE m.createdAt < :cutoff AND m.attachmentObjectKey IS NOT NULL
+           AND m.thread.id NOT IN (
+               SELECT t.id FROM BookingChatThread t
+               WHERE t.booking.id IN (SELECT st.booking.id FROM SupportTicket st WHERE st.status IN ('OPEN', 'IN_PROGRESS'))
+           )"""
+    )
+    fun findAttachmentKeysOlderThanExcludingReported(cutoff: Instant): List<String>
 }

@@ -51,6 +51,8 @@ class ChatServiceTest {
 
     @Mock lateinit var redisTemplate: StringRedisTemplate
 
+    @Mock lateinit var storageService: com.qleex.storage.StorageService
+
     @Mock lateinit var valueOps: ValueOperations<String, String>
 
     private lateinit var chatService: ChatService
@@ -135,6 +137,7 @@ class ChatServiceTest {
             outboxService,
             supportTicketService,
             redisTemplate,
+            storageService,
             fixedClock,
         )
     }
@@ -314,6 +317,42 @@ class ChatServiceTest {
             chatService.sendMessage(clientUser, bookingId, SendChatMessageDto(message = "Hello"))
         }
         assertTrue(ex.message!!.contains("Слишком много сообщений"))
+    }
+
+    @Test
+    fun `sendMessage with a chat-scoped attachment creates an IMAGE message`() {
+        val booking = testBooking(status = BookingStatus.CONFIRMED)
+        val thread = testThread(booking)
+        val saved = ChatMessage(thread = thread, sender = clientUser, messageType = com.qleex.chat.enums.ChatMessageType.IMAGE,
+            message = "", attachmentObjectKey = "chat/original/$clientId/x.jpg", attachmentContentType = "image/jpeg").also { setId(it, messageId) }
+
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(threadRepository.findByBookingId(bookingId)).thenReturn(thread)
+        whenever(messageRepository.save(any<ChatMessage>())).thenReturn(saved)
+        whenever(storageService.getPublicUrl(any())).thenReturn("https://cdn/x.jpg")
+
+        val result = chatService.sendMessage(clientUser, bookingId, SendChatMessageDto(
+            message = "", attachmentObjectKey = "chat/original/$clientId/x.jpg", attachmentContentType = "image/jpeg",
+        ))
+
+        assertEquals("IMAGE", result.messageType)
+        assertEquals("https://cdn/x.jpg", result.attachmentUrl)
+        verify(messageRepository).save(argThat<ChatMessage> {
+            this.messageType == com.qleex.chat.enums.ChatMessageType.IMAGE &&
+                this.attachmentObjectKey == "chat/original/$clientId/x.jpg"
+        })
+    }
+
+    @Test
+    fun `sendMessage rejects an attachment key not owned by the sender`() {
+        val booking = testBooking(status = BookingStatus.CONFIRMED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+
+        assertThrows(BusinessRuleException::class.java) {
+            chatService.sendMessage(clientUser, bookingId, SendChatMessageDto(
+                attachmentObjectKey = "chat/original/${UUID.randomUUID()}/x.jpg", attachmentContentType = "image/jpeg",
+            ))
+        }
     }
 
     @Test

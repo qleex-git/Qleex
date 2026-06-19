@@ -21,6 +21,7 @@ class ChatRetentionScheduler(
     private val messageRepository: ChatMessageRepository,
     private val threadRepository: BookingChatThreadRepository,
     private val executor: ScheduledJobExecutor,
+    private val storageService: com.qleex.storage.StorageService,
     private val clock: Clock,
     // F87: retention window now configurable instead of a hardcoded 2y
     // constant. Default `730` keeps existing prod behaviour; ops can tune
@@ -47,6 +48,13 @@ class ChatRetentionScheduler(
     @Transactional
     fun doCleanup() {
         val cutoff = Instant.now(clock).minus(retentionDays, ChronoUnit.DAYS)
+        // Delete the S3 attachment objects first (best-effort) so purged photos don't orphan.
+        val keys = messageRepository.findAttachmentKeysOlderThanExcludingReported(cutoff)
+        for (key in keys) {
+            runCatching { storageService.deleteObject(key) }
+                .onFailure { log.warn("Chat retention: failed to delete attachment {}: {}", key, it.message) }
+        }
+        if (keys.isNotEmpty()) log.info("Chat retention: deleted {} attachment objects", keys.size)
         val deletedMessages = messageRepository.deleteOlderThanExcludingReported(cutoff)
         if (deletedMessages > 0) {
             log.info("Chat retention: deleted {} old messages", deletedMessages)

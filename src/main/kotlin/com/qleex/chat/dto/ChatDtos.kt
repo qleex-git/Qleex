@@ -1,15 +1,20 @@
 package com.qleex.chat.dto
 
-import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import java.time.Instant
 import java.util.UUID
 
 data class SendChatMessageDto(
-    @field:NotBlank
+    // Optional now: a message may be a photo with no caption. Non-blank is enforced in the
+    // service only when there is no attachment.
     @field:Size(max = 1000)
-    val message: String,
+    val message: String = "",
     val clientMessageId: UUID? = null,
+    // Photo attachment: a presigned-uploaded S3 object key (purpose=chat) + its metadata.
+    val attachmentObjectKey: String? = null,
+    val attachmentContentType: String? = null,
+    val attachmentWidth: Int? = null,
+    val attachmentHeight: Int? = null,
 )
 
 data class ChatMessageDto(
@@ -21,6 +26,9 @@ data class ChatMessageDto(
     val message: String,
     val messageType: String,
     val visibility: String,
+    val attachmentUrl: String? = null,
+    val attachmentWidth: Int? = null,
+    val attachmentHeight: Int? = null,
     val createdAt: Instant,
 )
 
