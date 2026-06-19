@@ -38,7 +38,7 @@ class AdminGeocodeBackfillController(
     @PostMapping
     fun run(
         @RequestParam(required = false, defaultValue = "ALL") kind: BackfillKind,
-        @RequestParam(required = false, defaultValue = "100") limit: Int,
+        @RequestParam(required = false, defaultValue = "50") limit: Int,
         @RequestParam(required = false, defaultValue = "true") dryRun: Boolean,
     ): ResponseEntity<ApiResponse<GeocodeBackfillResult>> =
         ResponseEntity.ok(ApiResponse.success(service.run(kind, limit, dryRun)))

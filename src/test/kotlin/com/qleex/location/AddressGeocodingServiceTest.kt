@@ -146,15 +146,28 @@ class AddressGeocodingServiceTest {
     }
 
     @Test
-    fun `daily cap reached makes zero HTTP calls`() {
+    fun `daily cap reached makes zero HTTP calls and does not charge`() {
         stub(200, suggestion("55.7", "37.6", "0"))
         val redis = mock<StringRedisTemplate>()
         val ops = mock<ValueOperations<String, String>>()
         whenever(redis.opsForValue()).thenReturn(ops)
-        whenever(ops.increment(any())).thenReturn(11L) // over cap of 10
+        whenever(ops.get(any())).thenReturn("10") // already at cap of 10
         assertNull(service(dailyCap = 10, redis = redis).geocode("any"))
         wireMock.verify(0, postRequestedFor(urlEqualTo("/suggest")))
-        verify(ops).increment(any())
+        verify(ops, never()).increment(any()) // never charged when over budget
+    }
+
+    @Test
+    fun `budget is charged only AFTER a real response — a 5xx never charges`() {
+        stub(500, "boom")
+        val redis = mock<StringRedisTemplate>()
+        val ops = mock<ValueOperations<String, String>>()
+        whenever(redis.opsForValue()).thenReturn(ops)
+        whenever(ops.get(any())).thenReturn(null) // under budget
+        assertNull(service(dailyCap = 10, redis = redis).geocode("any"))
+        // The call hit DaData but failed (5xx) → must NOT burn budget (no lock-out
+        // on an outage). chargeBudget is only reached on a 2xx body.
+        verify(ops, never()).increment(any())
     }
 
     @Test
@@ -163,10 +176,9 @@ class AddressGeocodingServiceTest {
         val redis = mock<StringRedisTemplate>()
         val ops = mock<ValueOperations<String, String>>()
         whenever(redis.opsForValue()).thenReturn(ops)
-        whenever(ops.increment(any())).thenReturn(null) // Redis unavailable
+        whenever(ops.get(any())).thenReturn(null) // Redis unavailable → not over budget
         val r = service(dailyCap = 10, redis = redis).geocode("any")
         assertEquals(PrecisionLevel.EXACT, r?.precisionLevel)
-        verify(redis, never()).expire(any(), any())
     }
 }
 

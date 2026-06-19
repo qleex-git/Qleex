@@ -14,6 +14,7 @@ import com.qleex.salons.dto.UpdateSalonDto
 import com.qleex.salons.entity.Salon
 import com.qleex.salons.repository.SalonRepository
 import com.qleex.users.entity.User
+import org.springframework.cache.annotation.CacheEvict
 import org.springframework.cache.annotation.Cacheable
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
@@ -171,6 +172,11 @@ class SalonService(
         salonRepository.save(salon)
         return true
     }
+
+    /** Evict the public salon-search cache ONCE after a bulk geocode backfill —
+     *  mirrors MasterProfileService.evictCatalogCaches (never call per row). */
+    @CacheEvict(value = ["public-salons"], allEntries = true)
+    fun evictPublicSalonCaches() {}
 
     @Transactional
     fun inviteMaster(owner: User, masterUserId: UUID) {

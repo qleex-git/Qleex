@@ -689,6 +689,9 @@ class MasterProfileServiceTest {
 
         // Must NOT bounce back to NEEDS_VERIFICATION — the admin decision is durable.
         assertEquals("VERIFIED", result.addressVerification)
+        // Token-burn guard: an unrelated (bio) save that re-sends the SAME address
+        // must NEVER call DaData — geocoding only fires when the address changes.
+        verify(addressGeocodingService, never()).geocode(any())
     }
 
     @Test

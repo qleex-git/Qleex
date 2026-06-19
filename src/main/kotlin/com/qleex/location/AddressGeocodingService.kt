@@ -63,7 +63,12 @@ class AddressGeocodingService(
         if (!props.isConfigured()) return null
         val query = rawAddress.trim()
         if (query.isBlank()) return null
-        if (props.dailyCap > 0 && !tryConsumeBudget()) {
+        // Read-only budget peek BEFORE the call. We charge the counter only AFTER
+        // DaData actually serves a 2xx response (below) — never on a 4xx/5xx/
+        // timeout. That way a bad token or a DaData outage can't silently drain
+        // the daily cap on failed calls and lock geocoding out for the rest of
+        // the day; only real, billable lookups count against the budget.
+        if (props.dailyCap > 0 && isOverBudget()) {
             meterRegistry.counter("geocode_total", "result", "cap").increment()
             log.warn("DaData geocode skipped — daily cap {} reached", props.dailyCap)
             return null
@@ -80,7 +85,8 @@ class AddressGeocodingService(
                 .body(objectMapper.writeValueAsString(payload))
                 .retrieve()
                 .body(String::class.java)
-                ?: return miss("empty_body")
+            if (props.dailyCap > 0) chargeBudget() // a real DaData lookup happened
+            if (body == null) return miss("empty_body")
 
             val first = objectMapper.readTree(body)
                 ?.get("suggestions")?.takeIf { it.isArray && !it.isEmpty }
@@ -142,17 +148,23 @@ class AddressGeocodingService(
         return null
     }
 
-    /** INCR a per-MSK-day counter; false when over the daily cap. */
-    private fun tryConsumeBudget(): Boolean {
-        val key = "dadata:geocode:${mskDate()}"
-        val ops = redisTemplate.opsForValue()
-        // Seed the key WITH a TTL atomically (SET key 0 NX EX 26h) before INCR, so
-        // the counter can never leak un-expired — a separate INCR-then-EXPIRE pair
-        // would lose its TTL forever if the EXPIRE failed after the INCR created it.
-        ops.setIfAbsent(key, "0", Duration.ofHours(26))
-        val count = ops.increment(key) ?: return true // Redis down → don't block saves
-        return count <= props.dailyCap
+    /** Read-only: true when today's counter already reached the cap. */
+    private fun isOverBudget(): Boolean {
+        val current = redisTemplate.opsForValue().get(budgetKey())?.toLongOrNull() ?: return false
+        return current >= props.dailyCap
     }
+
+    /** Count one billable DaData lookup against today's budget (called only on a 2xx). */
+    private fun chargeBudget() {
+        val key = budgetKey()
+        val ops = redisTemplate.opsForValue()
+        // Seed with a TTL atomically (SET key 0 NX EX 26h) so the counter can never
+        // leak un-expired, then INCR. Best-effort: a Redis hiccup just skips the charge.
+        ops.setIfAbsent(key, "0", Duration.ofHours(26))
+        ops.increment(key)
+    }
+
+    private fun budgetKey(): String = "dadata:geocode:${mskDate()}"
 
     private fun mskDate(): String =
         ZonedDateTime.now(clock).withZoneSameInstant(MSK).toLocalDate().toString()

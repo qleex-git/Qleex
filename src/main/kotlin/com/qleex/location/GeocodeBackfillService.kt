@@ -102,7 +102,10 @@ class GeocodeBackfillService(
 
         // Single cache eviction AFTER the batch — never per-row (would blow the
         // whole catalog cache N times and trigger a miss storm mid-backfill).
-        if (c.geocoded > 0) masterProfileService.evictCatalogCaches()
+        if (c.geocoded > 0) {
+            if (kind == BackfillKind.MASTER || kind == BackfillKind.ALL) masterProfileService.evictCatalogCaches()
+            if (kind == BackfillKind.SALON || kind == BackfillKind.ALL) salonService.evictPublicSalonCaches()
+        }
 
         val note = if (limit > cap) "limit clamped to $cap (synchronous endpoint — iterate to process more)" else null
         log.info(
