@@ -6,28 +6,38 @@ import org.springframework.messaging.handler.annotation.DestinationVariable
 import org.springframework.messaging.handler.annotation.MessageMapping
 import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.stereotype.Controller
+import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.security.Principal
 import java.util.UUID
 
 /**
- * Relays ephemeral "typing…" signals between the two participants of a booking thread. Inbound
- * STOMP only (never persisted). Loaded only when realtime is enabled (so SimpMessagingTemplate
- * exists). The sender is the authenticated principal (userId, set by the CONNECT interceptor);
- * we verify they actually belong to the booking before relaying, then push to the OTHER party.
+ * Relays ephemeral "typing…" signals between the two participants of a booking thread.
+ * Loaded only when realtime is enabled. The transactional participant lookup lives in
+ * [ChatTypingRelayService] (controllers must stay free of @Transactional + repositories).
  */
 @Controller
 @ConditionalOnProperty(name = ["app.chat.realtime.enabled"], havingValue = "true")
 class ChatTypingController(
+    private val relayService: ChatTypingRelayService,
+) {
+    @MessageMapping("/chat/{bookingId}/typing")
+    fun typing(@DestinationVariable bookingId: UUID, principal: Principal?) {
+        val senderId = principal?.name?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: return
+        relayService.relayTyping(bookingId, senderId)
+    }
+}
+
+@Service
+@ConditionalOnProperty(name = ["app.chat.realtime.enabled"], havingValue = "true")
+class ChatTypingRelayService(
     private val messagingTemplate: SimpMessagingTemplate,
     private val bookingRepository: BookingRepository,
 ) {
-    @MessageMapping("/chat/{bookingId}/typing")
+    /** Verify the sender belongs to the booking, then push a typing signal to the other party. */
     @Transactional(readOnly = true)
-    fun typing(@DestinationVariable bookingId: UUID, principal: Principal?) {
-        val senderId = principal?.name?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: return
+    fun relayTyping(bookingId: UUID, senderId: UUID) {
         val booking = bookingRepository.findById(bookingId).orElse(null) ?: return
-
         val clientId = booking.client.id
         val masterUserId = booking.master.user.id
         val recipientId = when (senderId) {
