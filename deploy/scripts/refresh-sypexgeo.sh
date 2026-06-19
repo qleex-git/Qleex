@@ -73,10 +73,12 @@ if [ "$magic" != "SxG" ]; then
   exit 1
 fi
 
-# Type byte at offset 8: 2 = SxGeoCity, 12 = GeoIP-licensed City. Anything else → reject.
+# Type byte at offset 8: 2 = legacy SxGeoCity, 3 = current free SxGeoCity (id
+# behind region_seek/country_id — handled by the reader's pack-string offset),
+# 12 = GeoIP-licensed City. Anything else → reject.
 type_byte=$(dd if="$new_dat" bs=1 count=1 skip=8 2>/dev/null | od -An -tu1 | tr -d ' ')
-if [ "$type_byte" != "2" ] && [ "$type_byte" != "12" ]; then
-  echo "[refresh] ERROR: unsupported db type byte ${type_byte} (expected 2 or 12)" >&2
+if [ "$type_byte" != "2" ] && [ "$type_byte" != "3" ] && [ "$type_byte" != "12" ]; then
+  echo "[refresh] ERROR: unsupported db type byte ${type_byte} (expected 2, 3, or 12)" >&2
   exit 1
 fi
 
