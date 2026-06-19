@@ -191,6 +191,10 @@ data class RequestVerificationDto(
         message = "channel must be EMAIL or PHONE",
     )
     val channel: String,
+    /** Optional operator note recorded on the dangerous-action audit row
+     *  (why this verification nudge was sent). */
+    @field:jakarta.validation.constraints.Size(max = 500, message = "reason too long")
+    val reason: String? = null,
 )
 
 data class ModeratePortfolioDto(

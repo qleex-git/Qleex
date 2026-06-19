@@ -91,7 +91,7 @@ class AdminMasterContentServiceTest {
         val user = testUser(id = userId, role = Role.MASTER).apply { telegramMasterChatId = 888L }
         whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(user))
 
-        service.requestIdentityVerification(userId, "EMAIL", actor, request)
+        service.requestIdentityVerification(userId, "EMAIL", null, actor, request)
 
         verify(adminAuditService).logDangerousAction(
             eq("ADMIN_REQUEST_VERIFICATION"), eq(actor), eq(request),
@@ -101,12 +101,25 @@ class AdminMasterContentServiceTest {
     }
 
     @Test
+    fun `requestIdentityVerification records the operator-supplied reason on the audit row`() {
+        val user = testUser(id = userId, role = Role.MASTER).apply { telegramMasterChatId = 888L }
+        whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(user))
+
+        service.requestIdentityVerification(userId, "PHONE", "клиент пожаловался на неверный номер", actor, request)
+
+        verify(adminAuditService).logDangerousAction(
+            eq("ADMIN_REQUEST_VERIFICATION"), eq(actor), eq(request),
+            eq("USER"), eq(userId.toString()), eq("клиент пожаловался на неверный номер"), anyOrNull(), anyOrNull(),
+        )
+    }
+
+    @Test
     fun `requestIdentityVerification rejects an unknown channel without auditing or notifying`() {
         val user = testUser(id = userId, role = Role.MASTER)
         whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(user))
 
         assertThrows<BusinessRuleException> {
-            service.requestIdentityVerification(userId, "TELEGRAM", actor, request)
+            service.requestIdentityVerification(userId, "TELEGRAM", null, actor, request)
         }
         verify(adminAuditService, never()).logDangerousAction(any(), any(), any(), any(), any(), any(), anyOrNull(), anyOrNull())
         verify(notificationService, never()).notifyMasterVerifyIdentity(any(), any())

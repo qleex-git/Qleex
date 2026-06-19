@@ -96,7 +96,13 @@ class AdminMasterContentService(
      * (decoupled via the audit event listener); a surrounding transaction would only
      * add a misleading read-only contract over a side-effecting call.
      */
-    fun requestIdentityVerification(userId: UUID, channel: String, actor: User, request: HttpServletRequest) {
+    fun requestIdentityVerification(
+        userId: UUID,
+        channel: String,
+        reason: String?,
+        actor: User,
+        request: HttpServletRequest,
+    ) {
         val target = userRepository.findById(userId).orElseThrow { NotFoundException("User not found") }
         val label = when (channel.uppercase()) {
             "EMAIL" -> "почту"
@@ -105,7 +111,8 @@ class AdminMasterContentService(
         }
         adminAuditService.logDangerousAction(
             action = "ADMIN_REQUEST_VERIFICATION", actor = actor, request = request,
-            entityType = "USER", entityId = userId.toString(), reason = "verify $channel",
+            entityType = "USER", entityId = userId.toString(),
+            reason = reason?.takeIf { it.isNotBlank() } ?: "verify $channel",
         )
         notifyBestEffort { notificationService.notifyMasterVerifyIdentity(target.telegramMasterChatId, label) }
     }

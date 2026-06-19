@@ -207,7 +207,7 @@ class AdminController(
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<Unit>> {
-        adminMasterContentService.requestIdentityVerification(id, dto.channel, actor, request)
+        adminMasterContentService.requestIdentityVerification(id, dto.channel, dto.reason, actor, request)
         return ResponseEntity.ok(ApiResponse.success(Unit, "Запрос на подтверждение отправлен"))
     }
 
