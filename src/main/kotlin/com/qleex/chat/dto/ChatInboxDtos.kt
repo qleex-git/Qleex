@@ -22,6 +22,8 @@ data class ChatInboxRowDto(
     val lastMessageIsMine: Boolean,
     val unreadCount: Int,
     val chatWritable: Boolean,
+    val muted: Boolean = false,
+    val pinned: Boolean = false,
 )
 
 data class ChatInboxPageDto(

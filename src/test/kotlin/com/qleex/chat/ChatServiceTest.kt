@@ -53,6 +53,8 @@ class ChatServiceTest {
 
     @Mock lateinit var storageService: com.qleex.storage.StorageService
 
+    @Mock lateinit var prefRepository: com.qleex.chat.entity.ChatThreadPrefRepository
+
     @Mock lateinit var valueOps: ValueOperations<String, String>
 
     private lateinit var chatService: ChatService
@@ -138,6 +140,7 @@ class ChatServiceTest {
             supportTicketService,
             redisTemplate,
             storageService,
+            prefRepository,
             fixedClock,
         )
     }

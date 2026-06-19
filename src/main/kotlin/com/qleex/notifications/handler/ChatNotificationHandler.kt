@@ -65,6 +65,9 @@ class ChatNotificationHandler(
     // fires for silent MASTER_ONLY system cards (which don't publish CHAT_MESSAGE_SENT).
     // No-op when realtime is disabled; defaulted-last for test fixture compatibility.
     private val realtimePublisher: com.qleex.chat.ws.ChatRealtimePublisher? = null,
+    // M8 — per-thread mute. Suppresses the Telegram + push legs only; the in-app inbox row
+    // and the WS delivery still happen. Defaulted-last for test fixture compatibility.
+    private val threadPrefRepository: com.qleex.chat.entity.ChatThreadPrefRepository? = null,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(ChatNotificationHandler::class.java)
@@ -81,8 +84,13 @@ class ChatNotificationHandler(
         try {
             val data = objectMapper.readValue(payload, ChatMessageEventData::class.java)
             handleInbox(data, outboxEventId)
-            handleTelegram(data, outboxEventId)
-            handlePush(data, outboxEventId)
+            // Mute suppresses the alerting legs (Telegram + push); in-app + WS still deliver.
+            val muted = threadPrefRepository
+                ?.findByThreadIdAndUserId(data.threadId, data.recipientId)?.muted == true
+            if (!muted) {
+                handleTelegram(data, outboxEventId)
+                handlePush(data, outboxEventId)
+            }
             handleRealtime(data)
         } catch (e: Exception) {
             log.error("ChatNotificationHandler failed for {}: {}", outboxEventId, e.message)

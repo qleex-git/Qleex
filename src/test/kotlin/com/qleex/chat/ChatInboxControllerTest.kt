@@ -10,6 +10,7 @@ import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
@@ -53,7 +54,7 @@ class ChatInboxControllerTest {
             unreadCount = 3,
             chatWritable = true,
         )
-        whenever(chatService.listInbox(any(), any(), any())).thenReturn(ChatInboxPageDto(rows = listOf(row), hasMore = false))
+        whenever(chatService.listInbox(any(), any(), any(), anyOrNull(), anyOrNull())).thenReturn(ChatInboxPageDto(rows = listOf(row), hasMore = false))
 
         mockMvc.perform(get("/api/v1/app/chat/threads").with(mockUser()))
             .andExpect(status().isOk)

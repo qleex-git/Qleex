@@ -53,6 +53,7 @@ class ChatService(
     private val supportTicketService: SupportTicketService,
     private val redisTemplate: StringRedisTemplate,
     private val storageService: com.qleex.storage.StorageService,
+    private val prefRepository: com.qleex.chat.entity.ChatThreadPrefRepository,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(ChatService::class.java)
@@ -390,25 +391,26 @@ class ChatService(
      * labelled with peer + service + status so same-peer bookings are unmistakable.
      */
     @Transactional(readOnly = true)
-    fun listInbox(user: User, page: Int, size: Int): ChatInboxPageDto {
+    fun listInbox(user: User, page: Int, size: Int, q: String? = null, filter: String? = null): ChatInboxPageDto {
         val safeSize = size.coerceIn(1, MAX_PAGE_SIZE)
         val safePage = page.coerceAtLeast(0)
-        val threads = threadRepository.findThreadsForUser(user.id!!, PageRequest.of(safePage, safeSize))
-        val hasMore = threads.size == safeSize
-
-        val bookingIds = threads.map { it.booking.id!! }
-        val unreadMap = getUnreadCountForBookings(user.id!!, bookingIds)
+        // Per-user chat volume is booking-scoped (low); fetch a bounded set and apply
+        // search / filter / pref-sort in-service so pagination stays correct across them.
+        val threads = threadRepository.findThreadsForUser(user.id!!, PageRequest.of(0, 500))
+        val prefs = prefRepository.findAllByUserId(user.id!!).associateBy { it.threadId }
+        val unreadMap = getUnreadCountForBookings(user.id!!, threads.map { it.booking.id!! })
         val now = Instant.now(clock)
+        val query = q?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val wantArchived = filter == "archived"
+        val wantUnread = filter == "unread"
 
-        val rows = threads.mapNotNull { thread ->
+        val built = threads.mapNotNull { thread ->
             val booking = thread.booking
             val viewerIsMaster = booking.master.user.id == user.id
             val peer = if (viewerIsMaster) booking.client else booking.master.user
 
-            // Resolve the preview the viewer is actually allowed to see. If the denormalized
-            // last message is scoped away from this viewer (e.g. a MASTER_ONLY booking-request
-            // card on a client's row), fall back to their latest visible message; if there is
-            // none, hide the row entirely (mapNotNull → null).
+            // Resolve the preview the viewer is allowed to see (MASTER_ONLY/CLIENT_ONLY fallback;
+            // hide the row when nothing is visible to this viewer).
             val denormVisible = when (thread.lastMessageVisibility) {
                 null, ChatMessageVisibility.ALL.name -> true
                 ChatMessageVisibility.MASTER_ONLY.name -> viewerIsMaster
@@ -426,13 +428,23 @@ class ChatService(
                 val latest = messageRepository
                     .findLatestVisibleForViewer(thread.id!!, viewerIsMaster, PageRequest.of(0, 1))
                     .firstOrNull()
-                    ?: return@mapNotNull null // nothing this viewer may see → hide the row
+                    ?: return@mapNotNull null
                 preview = latest.message.take(100)
                 previewAt = latest.createdAt
                 previewIsMine = latest.messageType != ChatMessageType.SYSTEM && latest.sender.id == user.id
             }
 
-            ChatInboxRowDto(
+            val pref = prefs[thread.id!!]
+            val archived = pref?.archivedAt != null
+            if (wantArchived != archived) return@mapNotNull null // default view hides archived; archive view shows only archived
+            val unread = unreadMap[booking.id!!] ?: 0
+            if (wantUnread && unread == 0) return@mapNotNull null
+            if (query != null) {
+                val hay = listOfNotNull(peer.name, booking.service.name, preview).joinToString(" ").lowercase()
+                if (!hay.contains(query)) return@mapNotNull null
+            }
+
+            val row = ChatInboxRowDto(
                 threadId = thread.id!!,
                 bookingId = booking.id!!,
                 peerId = peer.id!!,
@@ -444,11 +456,45 @@ class ChatService(
                 lastMessagePreview = preview,
                 lastMessageAt = previewAt,
                 lastMessageIsMine = previewIsMine,
-                unreadCount = unreadMap[booking.id!!] ?: 0,
+                unreadCount = unread,
                 chatWritable = chatPolicy.canWrite(user, booking, now),
+                muted = pref?.muted == true,
+                pinned = pref?.pinnedAt != null,
             )
+            pref to row
         }
-        return ChatInboxPageDto(rows = rows, hasMore = hasMore)
+
+        // Pinned first (most-recently pinned on top), then by last activity.
+        val sorted = built.sortedWith(
+            compareByDescending<Pair<com.qleex.chat.entity.ChatThreadPref?, ChatInboxRowDto>> { it.first?.pinnedAt != null }
+                .thenByDescending { it.first?.pinnedAt ?: Instant.EPOCH }
+                .thenByDescending { it.second.lastMessageAt ?: Instant.EPOCH },
+        ).map { it.second }
+
+        val from = safePage * safeSize
+        val pageRows = if (from >= sorted.size) emptyList() else sorted.subList(from, minOf(from + safeSize, sorted.size))
+        return ChatInboxPageDto(rows = pageRows, hasMore = from + safeSize < sorted.size)
+    }
+
+    /** Toggle a per-thread inbox preference (mute / pin / archive). Returns the resulting flags. */
+    @Transactional
+    fun toggleThreadPref(user: User, bookingId: UUID, action: String): Map<String, Boolean> {
+        val thread = threadRepository.findByBookingId(bookingId) ?: throw NotFoundException("Тема чата не найдена")
+        if (!chatPolicy.canRead(user, thread.booking)) {
+            throw AccessDeniedException("Чат недоступен для этой записи")
+        }
+        val now = Instant.now(clock)
+        val pref = prefRepository.findByThreadIdAndUserId(thread.id!!, user.id!!)
+            ?: com.qleex.chat.entity.ChatThreadPref(threadId = thread.id!!, userId = user.id!!)
+        when (action) {
+            "mute" -> pref.muted = !pref.muted
+            "pin" -> pref.pinnedAt = if (pref.pinnedAt == null) now else null
+            "archive" -> pref.archivedAt = if (pref.archivedAt == null) now else null
+            else -> throw BusinessRuleException("Неизвестное действие")
+        }
+        pref.updatedAt = now
+        prefRepository.save(pref)
+        return mapOf("muted" to pref.muted, "pinned" to (pref.pinnedAt != null), "archived" to (pref.archivedAt != null))
     }
 
     /** Aggregate unread across all the user's threads — for the nav badge. */

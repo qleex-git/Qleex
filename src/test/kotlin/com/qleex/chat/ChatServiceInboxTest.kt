@@ -41,6 +41,7 @@ class ChatServiceInboxTest {
     @Mock lateinit var supportTicketService: SupportTicketService
     @Mock lateinit var redisTemplate: StringRedisTemplate
     @Mock lateinit var storageService: com.qleex.storage.StorageService
+    @Mock lateinit var prefRepository: com.qleex.chat.entity.ChatThreadPrefRepository
 
     private lateinit var chatService: ChatService
     private val chatPolicy = BookingChatPolicy()
@@ -90,7 +91,7 @@ class ChatServiceInboxTest {
     fun setUp() {
         chatService = ChatService(
             threadRepository, messageRepository, cursorRepository, bookingRepository,
-            chatPolicy, outboxService, supportTicketService, redisTemplate, storageService, fixedClock,
+            chatPolicy, outboxService, supportTicketService, redisTemplate, storageService, prefRepository, fixedClock,
         )
     }
 
@@ -137,10 +138,10 @@ class ChatServiceInboxTest {
     }
 
     @Test
-    fun `listInbox hasMore true when a full page returned`() {
-        val threads = (0 until 30).map {
+    fun `listInbox hasMore true when more than a page of threads exist`() {
+        val threads = (0..30).map { // 31 threads
             val bId = UUID.randomUUID()
-            thread(booking(bId), UUID.randomUUID(), fixedInstant, clientId, "m$it")
+            thread(booking(bId), UUID.randomUUID(), fixedInstant.plusSeconds(it.toLong()), clientId, "m$it")
         }
         whenever(threadRepository.findThreadsForUser(eq(clientId), any<Pageable>())).thenReturn(threads)
         whenever(threadRepository.findAllByBookingIdIn(any())).thenReturn(threads)
@@ -158,6 +159,31 @@ class ChatServiceInboxTest {
         val page = chatService.listInbox(clientUser, 0, 30)
         assertTrue(page.rows.isEmpty())
         assertFalse(page.hasMore)
+    }
+
+    @Test
+    fun `listInbox q filters by peer name`() {
+        val t1 = thread(booking(UUID.randomUUID()), UUID.randomUUID(), fixedInstant, clientId, "hi")
+        whenever(threadRepository.findThreadsForUser(eq(masterUserId), any<Pageable>())).thenReturn(listOf(t1))
+        whenever(threadRepository.findAllByBookingIdIn(any())).thenReturn(listOf(t1))
+        whenever(cursorRepository.findAllByThreadIdInAndUserId(any(), eq(masterUserId))).thenReturn(emptyList())
+        whenever(messageRepository.countUnreadAfterCursor(any(), eq(masterUserId), any())).thenReturn(0)
+
+        // peer for a master viewer is "Client Name" → matches "client", not "zzz".
+        assertEquals(1, chatService.listInbox(masterUser, 0, 30, "client", null).rows.size)
+        assertEquals(0, chatService.listInbox(masterUser, 0, 30, "zzz", null).rows.size)
+    }
+
+    @Test
+    fun `toggleThreadPref archive flips archived flag`() {
+        val b = booking(UUID.randomUUID(), BookingStatus.CONFIRMED)
+        val t = thread(b, UUID.randomUUID(), fixedInstant, clientId, "hi")
+        whenever(threadRepository.findByBookingId(b.id!!)).thenReturn(t)
+        whenever(prefRepository.findByThreadIdAndUserId(any(), eq(clientId))).thenReturn(null)
+        whenever(prefRepository.save(any<com.qleex.chat.entity.ChatThreadPref>())).thenAnswer { it.arguments[0] }
+
+        val flags = chatService.toggleThreadPref(clientUser, b.id!!, "archive")
+        assertEquals(true, flags["archived"])
     }
 
     @Test
