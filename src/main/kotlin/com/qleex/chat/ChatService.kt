@@ -250,6 +250,7 @@ class ChatService(
                 chatWritableUntil = chatPolicy.chatWritableUntil(booking),
                 chatClosed = thread.status == ChatThreadStatus.CLOSED,
                 unreadCount = unreadCount,
+                peerLastReadAt = peerLastReadAt(thread.id!!, booking, user),
             ),
         )
     }
@@ -304,6 +305,7 @@ class ChatService(
             chatWritableUntil = chatPolicy.chatWritableUntil(booking),
             chatClosed = thread?.status == ChatThreadStatus.CLOSED,
             unreadCount = if (thread != null) getUnreadCountForThread(thread.id!!, user.id!!) else 0,
+            peerLastReadAt = thread?.let { peerLastReadAt(it.id!!, booking, user) },
         )
     }
 
@@ -505,6 +507,12 @@ class ChatService(
             threadRepository.findByBookingId(booking.id!!)
                 ?: throw e // should not happen: the constraint fired but the row is gone
         }
+    }
+
+    /** The other participant's last-read timestamp — drives the sender's read receipt. */
+    private fun peerLastReadAt(threadId: UUID, booking: com.qleex.bookings.entity.Booking, viewer: User): Instant? {
+        val peerId = if (booking.client.id == viewer.id) booking.master.user.id else booking.client.id
+        return peerId?.let { cursorRepository.findByThreadIdAndUserId(threadId, it)?.lastReadAt }
     }
 
     private fun getUnreadCountForThread(threadId: UUID, userId: UUID): Int {

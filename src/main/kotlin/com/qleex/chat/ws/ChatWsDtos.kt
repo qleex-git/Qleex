@@ -19,3 +19,11 @@ data class UnreadTotalWsDto(
     val type: String = "unread-total",
     val count: Int,
 )
+
+/** Ephemeral typing indicator relayed to the other participant (never persisted). */
+data class TypingWsDto(
+    val type: String = "typing",
+    val bookingId: UUID,
+    val userId: UUID,
+    val typing: Boolean,
+)

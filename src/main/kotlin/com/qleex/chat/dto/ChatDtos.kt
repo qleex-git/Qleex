@@ -43,6 +43,9 @@ data class ChatThreadInfoDto(
     val chatWritableUntil: Instant?,
     val chatClosed: Boolean,
     val unreadCount: Int,
+    // Read-receipt signal: the other participant's last-read timestamp. A message of mine
+    // with createdAt <= peerLastReadAt has been read (✓✓). Null until the peer reads anything.
+    val peerLastReadAt: Instant? = null,
 )
 
 data class ChatMessagesResponseDto(
