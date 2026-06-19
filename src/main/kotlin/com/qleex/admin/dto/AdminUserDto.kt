@@ -18,6 +18,8 @@ data class AdminUserDto(
     val id: UUID,
     val role: Role,
     val status: UserStatus,
+    /** Account display name (User.name) — admin lists show it left, email right. Null for legacy/no-name rows. */
+    val name: String? = null,
     val telegramClientChatId: Long?,
     val telegramMasterChatId: Long?,
     val accountContext: String,
@@ -56,6 +58,7 @@ data class AdminUserDto(
                 id = user.id!!,
                 role = user.role,
                 status = user.status,
+                name = user.name,
                 telegramClientChatId = user.telegramClientChatId,
                 telegramMasterChatId = user.telegramMasterChatId,
                 accountContext = user.accountContext.name,
