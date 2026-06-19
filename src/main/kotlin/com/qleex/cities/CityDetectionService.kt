@@ -101,8 +101,18 @@ class CityDetectionService(
             Unpacked(city, "header", if (city == null) "unknown_geoname_${resolution.geonameId}" else "")
         }
         is GeoIpResolver.Resolution.FromSypexGeo -> {
-            val city = CityRegistry.findByGeonameId(resolution.geonameId)
-            Unpacked(city, "sypexgeo", if (city == null) "unknown_geoname_${resolution.geonameId}" else "")
+            // The free SxGeoCity edition's geoname ids are a different vintage than
+            // our registry's GEONAME_ID_MAP, so resolve by NAME (SxGeo name_ru)
+            // first; fall back to id for legacy/type-2 dbs that carry real geonames.
+            val byName = resolution.nameRu?.takeIf { it.isNotBlank() }?.let { nm ->
+                when (val res = CityRegistry.resolve(nm)) {
+                    is com.qleex.common.config.CityResolution.Exact -> res.city
+                    is com.qleex.common.config.CityResolution.AliasMatch -> res.city
+                    else -> null
+                }
+            }
+            val city = byName ?: CityRegistry.findByGeonameId(resolution.geonameId)
+            Unpacked(city, "sypexgeo", if (city == null) "unknown_sypexgeo_${resolution.nameRu ?: resolution.geonameId}" else "")
         }
         is GeoIpResolver.Resolution.Missed -> Unpacked(null, "none", resolution.reason)
     }

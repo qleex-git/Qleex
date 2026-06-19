@@ -33,8 +33,10 @@ class GeoIpResolver(
         /** GeoIP succeeded via the nginx header path. */
         data class FromHeader(val geonameId: Long) : Resolution()
 
-        /** GeoIP succeeded via the backend SypexGeo lookup. */
-        data class FromSypexGeo(val geonameId: Long) : Resolution()
+        /** GeoIP succeeded via the backend SypexGeo lookup. [nameRu] is the SxGeo
+         *  Russian city name (preferred for resolution — the free SxGeoCity geoname
+         *  ids are a different vintage than our registry map). */
+        data class FromSypexGeo(val geonameId: Long, val nameRu: String? = null) : Resolution()
 
         /** No GeoIP source produced a hit. [reason] is a metric-safe label. */
         data class Missed(val reason: String) : Resolution()
@@ -78,7 +80,7 @@ class GeoIpResolver(
         val sxgeo = sypexGeoProvider.ifAvailable
             ?: return Resolution.Missed("sypexgeo_unavailable")
         return when (val r = sxgeo.lookup(ip)) {
-            is SypexGeoDatabase.LookupResult.Hit -> Resolution.FromSypexGeo(r.geonameId)
+            is SypexGeoDatabase.LookupResult.Hit -> Resolution.FromSypexGeo(r.geonameId, r.nameRu)
             SypexGeoDatabase.LookupResult.Miss -> Resolution.Missed("sypexgeo_miss")
             SypexGeoDatabase.LookupResult.InvalidIp -> Resolution.Missed("invalid_ip")
             SypexGeoDatabase.LookupResult.ReservedIp -> Resolution.Missed("reserved_ip")
