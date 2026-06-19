@@ -1,10 +1,57 @@
 package com.qleex.chat.repository
 
 import com.qleex.chat.entity.BookingChatThread
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
+import org.springframework.data.jpa.repository.Query
 import java.util.UUID
 
 interface BookingChatThreadRepository : JpaRepository<BookingChatThread, UUID> {
     fun findByBookingId(bookingId: UUID): BookingChatThread?
     fun findAllByBookingIdIn(bookingIds: List<UUID>): List<BookingChatThread>
+
+    /**
+     * Inbox query: every thread the user participates in (as booking client OR booking master),
+     * newest activity first. All joined associations are to-one, so JOIN FETCH composes safely
+     * with Pageable (no in-memory pagination). Threads with no message yet sort last.
+     */
+    @Query(
+        """SELECT t FROM BookingChatThread t
+           JOIN FETCH t.booking b
+           JOIN FETCH b.client
+           JOIN FETCH b.master mp
+           JOIN FETCH mp.user
+           JOIN FETCH b.service
+           WHERE b.client.id = :userId OR mp.user.id = :userId
+           ORDER BY t.lastMessageAt DESC NULLS LAST, t.openedAt DESC""",
+    )
+    fun findThreadsForUser(userId: UUID, pageable: Pageable): List<BookingChatThread>
+
+    /**
+     * Self-heal the denormalized last-message cache: recompute from the chronologically-latest
+     * message per thread and update only the rows that have drifted. Returns the number of rows
+     * corrected — exposed as a drift metric. Threads with no messages are left as NULL (correct).
+     */
+    @Modifying
+    @Query(
+        nativeQuery = true,
+        value = """
+            UPDATE booking_chat_threads t
+            SET last_message_at = m.created_at,
+                last_message_preview = left(m.message, 100),
+                last_message_sender_id = m.sender_id,
+                last_message_visibility = 'ALL'
+            FROM (
+                SELECT DISTINCT ON (thread_id) thread_id, created_at, message, sender_id
+                FROM chat_messages
+                ORDER BY thread_id, created_at DESC, id DESC
+            ) m
+            WHERE m.thread_id = t.id
+              AND (t.last_message_at IS DISTINCT FROM m.created_at
+                   OR t.last_message_sender_id IS DISTINCT FROM m.sender_id
+                   OR t.last_message_preview IS DISTINCT FROM left(m.message, 100))
+        """,
+    )
+    fun reconcileLastMessage(): Int
 }

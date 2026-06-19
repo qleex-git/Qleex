@@ -60,6 +60,11 @@ class ChatNotificationHandler(
     // here, but routing through dispatch emits passed/dropped counters.
     // Defaulted-last for test fixture compatibility.
     private val notificationDispatchService: com.qleex.notifications.dispatch.NotificationDispatchService? = null,
+    // M4 — real-time WebSocket push. Triggered HERE (outbox consumer) rather than inline in
+    // ChatService.sendMessage so it inherits the at-least-once → dedup reliability and never
+    // fires for silent MASTER_ONLY system cards (which don't publish CHAT_MESSAGE_SENT).
+    // No-op when realtime is disabled; defaulted-last for test fixture compatibility.
+    private val realtimePublisher: com.qleex.chat.ws.ChatRealtimePublisher? = null,
 ) : DomainEventHandler {
 
     private val log = LoggerFactory.getLogger(ChatNotificationHandler::class.java)
@@ -78,9 +83,28 @@ class ChatNotificationHandler(
             handleInbox(data, outboxEventId)
             handleTelegram(data, outboxEventId)
             handlePush(data, outboxEventId)
+            handleRealtime(data)
         } catch (e: Exception) {
             log.error("ChatNotificationHandler failed for {}: {}", outboxEventId, e.message)
         }
+    }
+
+    private fun handleRealtime(data: ChatMessageEventData) {
+        val publisher = realtimePublisher ?: return
+        publisher.sendChatMessage(
+            data.recipientId,
+            com.qleex.chat.ws.ChatMessageWsDto(
+                bookingId = data.bookingId,
+                threadId = data.threadId,
+                messageId = data.messageId,
+                senderId = data.senderId,
+                preview = data.messagePreview,
+                createdAt = data.createdAt,
+            ),
+        )
+        // Recompute the recipient's aggregate unread so the nav badge updates live.
+        val total = messageRepository.countUnreadTotalForUser(data.recipientId, Instant.EPOCH)
+        publisher.sendUnreadTotal(data.recipientId, total)
     }
 
     private fun handleInbox(data: ChatMessageEventData, outboxEventId: UUID) {

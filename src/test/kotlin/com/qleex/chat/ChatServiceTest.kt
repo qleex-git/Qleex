@@ -349,7 +349,7 @@ class ChatServiceTest {
 
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(threadRepository.findByBookingId(bookingId)).thenReturn(thread)
-        whenever(messageRepository.findByThreadIdOrderByCreatedAtAscIdAsc(eq(threadId), any<PageRequest>())).thenReturn(listOf(msg1, msg2))
+        whenever(messageRepository.findVisibleByThread(eq(threadId), any(), any<PageRequest>())).thenReturn(listOf(msg1, msg2))
         whenever(cursorRepository.findByThreadIdAndUserId(threadId, clientId)).thenReturn(null)
         whenever(messageRepository.countUnreadAfterCursor(eq(threadId), eq(clientId), any())).thenReturn(1)
 
@@ -371,7 +371,7 @@ class ChatServiceTest {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(threadRepository.findByBookingId(bookingId)).thenReturn(thread)
         whenever(messageRepository.findById(messageId)).thenReturn(Optional.of(cursorMsg))
-        whenever(messageRepository.findAfterCursor(eq(threadId), any(), eq(messageId), any<PageRequest>())).thenReturn(listOf(newMsg))
+        whenever(messageRepository.findVisibleAfterCursor(eq(threadId), any(), eq(messageId), any(), any<PageRequest>())).thenReturn(listOf(newMsg))
         whenever(cursorRepository.findByThreadIdAndUserId(threadId, clientId)).thenReturn(null)
         whenever(messageRepository.countUnreadAfterCursor(eq(threadId), eq(clientId), any())).thenReturn(0)
 

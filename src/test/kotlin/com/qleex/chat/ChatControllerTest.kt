@@ -44,7 +44,7 @@ class ChatControllerTest {
         val dto = ChatMessageDto(
             id = messageId, senderId = UUID.randomUUID(), senderName = "Client",
             senderRole = "CLIENT", isMe = true, message = "Hello",
-            messageType = "TEXT", createdAt = Instant.now(),
+            messageType = "TEXT", visibility = "ALL", createdAt = Instant.now(),
         )
         whenever(chatService.sendMessage(any(), eq(bookingId), any())).thenReturn(dto)
 

@@ -121,6 +121,9 @@ class SecurityConfig(
                     .requestMatchers("/api/v1/auth/**").permitAll()
                     .requestMatchers("/api/v1/public/**").permitAll()
                     .requestMatchers("/api/v1/webhooks/**").permitAll()
+                    // WS upgrade handshake carries no usable browser auth — the STOMP CONNECT
+                    // frame does, enforced by JwtStompChannelInterceptor (the only gate).
+                    .requestMatchers("/ws/**").permitAll()
                 val swaggerOpen = environment.acceptsProfiles(Profiles.of("local", "e2e", "staging"))
                 if (swaggerOpen) {
                     auth.requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-ui/**", "/swagger-ui.html").permitAll()

@@ -36,7 +36,29 @@ class BookingChatThread(
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 
+    // Denormalized "last message" cache for the inbox list (V28). Maintained in the same
+    // transaction as each message insert; reconciled nightly. Null until the first message.
+    @Column(name = "last_message_at")
+    var lastMessageAt: Instant? = null,
+
+    @Column(name = "last_message_preview")
+    var lastMessagePreview: String? = null,
+
+    @Column(name = "last_message_sender_id")
+    var lastMessageSenderId: UUID? = null,
+
+    @Column(name = "last_message_visibility")
+    var lastMessageVisibility: String? = null,
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     val id: UUID? = null,
-)
+) {
+    /** Refresh the denormalized last-message cache. Call within the insert transaction. */
+    fun touchLastMessage(at: Instant, preview: String, senderId: UUID, visibility: String) {
+        lastMessageAt = at
+        lastMessagePreview = preview.take(100)
+        lastMessageSenderId = senderId
+        lastMessageVisibility = visibility
+    }
+}

@@ -20,6 +20,7 @@ data class ChatMessageDto(
     val isMe: Boolean,
     val message: String,
     val messageType: String,
+    val visibility: String,
     val createdAt: Instant,
 )
 

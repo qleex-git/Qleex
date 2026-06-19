@@ -171,6 +171,13 @@ app:
     # Length of the per-master 0%-fee promo window granted at signup.
     # Tuneable without DB migration — existing masters keep their own deadline.
     promo-days: ${COMMISSION_PROMO_DAYS:90}
+  chat:
+    realtime:
+      # Real-time chat over WebSocket/STOMP (M4). OFF by default — the inbox works on
+      # polling. Enable in prod (CHAT_REALTIME_ENABLED=true) only AFTER the nginx /ws
+      # upgrade block is verified with wscat. When false, WebSocketConfig doesn't load
+      # and ChatRealtimePublisher is a no-op (polling fallback).
+      enabled: ${CHAT_REALTIME_ENABLED:false}
   masters:
     moderation:
       # Master-profile moderation kill-switch. ON by default: new profiles enter

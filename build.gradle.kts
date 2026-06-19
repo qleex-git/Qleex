@@ -29,6 +29,9 @@ repositories {
 
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-web")
+    // STOMP-over-WebSocket for real-time chat delivery (M4). Simple in-memory broker — fine on
+    // the single prod VM; a future multi-node deploy would need a broker relay / Redis Pub/Sub.
+    implementation("org.springframework.boot:spring-boot-starter-websocket")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-data-redis")

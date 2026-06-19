@@ -19,6 +19,44 @@ interface ChatMessageRepository : JpaRepository<ChatMessage, UUID> {
 
     fun findByThreadIdOrderByCreatedAtAscIdAsc(threadId: UUID, pageable: Pageable): List<ChatMessage>
 
+    /**
+     * Visibility-filtered message list (M3). MASTER_ONLY rows are returned only when
+     * :isMaster is true, CLIENT_ONLY only when false — so a client can never receive a
+     * master-only system card, even across cursor pages. Filtering at the query layer (not
+     * in-memory) keeps keyset pagination correct.
+     */
+    @Query(
+        """SELECT m FROM ChatMessage m WHERE m.thread.id = :threadId
+           AND (m.visibility = com.qleex.chat.enums.ChatMessageVisibility.ALL
+                OR (:isMaster = true AND m.visibility = com.qleex.chat.enums.ChatMessageVisibility.MASTER_ONLY)
+                OR (:isMaster = false AND m.visibility = com.qleex.chat.enums.ChatMessageVisibility.CLIENT_ONLY))
+           ORDER BY m.createdAt ASC, m.id ASC"""
+    )
+    fun findVisibleByThread(threadId: UUID, isMaster: Boolean, pageable: Pageable): List<ChatMessage>
+
+    @Query(
+        """SELECT m FROM ChatMessage m WHERE m.thread.id = :threadId
+           AND (m.createdAt > :afterAt OR (m.createdAt = :afterAt AND m.id > :afterId))
+           AND (m.visibility = com.qleex.chat.enums.ChatMessageVisibility.ALL
+                OR (:isMaster = true AND m.visibility = com.qleex.chat.enums.ChatMessageVisibility.MASTER_ONLY)
+                OR (:isMaster = false AND m.visibility = com.qleex.chat.enums.ChatMessageVisibility.CLIENT_ONLY))
+           ORDER BY m.createdAt ASC, m.id ASC"""
+    )
+    fun findVisibleAfterCursor(threadId: UUID, afterAt: Instant, afterId: UUID, isMaster: Boolean, pageable: Pageable): List<ChatMessage>
+
+    /**
+     * Latest message visible to the viewer — used by the inbox preview fallback for rows
+     * whose denormalized last message is scoped away from this viewer.
+     */
+    @Query(
+        """SELECT m FROM ChatMessage m WHERE m.thread.id = :threadId
+           AND (m.visibility = com.qleex.chat.enums.ChatMessageVisibility.ALL
+                OR (:isMaster = true AND m.visibility = com.qleex.chat.enums.ChatMessageVisibility.MASTER_ONLY)
+                OR (:isMaster = false AND m.visibility = com.qleex.chat.enums.ChatMessageVisibility.CLIENT_ONLY))
+           ORDER BY m.createdAt DESC, m.id DESC"""
+    )
+    fun findLatestVisibleForViewer(threadId: UUID, isMaster: Boolean, pageable: Pageable): List<ChatMessage>
+
     /** Admin moderation read — fetch-joins sender to avoid N+1 across up to 500 messages. */
     @Query(
         """SELECT m FROM ChatMessage m JOIN FETCH m.sender
@@ -28,19 +66,39 @@ interface ChatMessageRepository : JpaRepository<ChatMessage, UUID> {
 
     fun findByThreadIdAndClientMessageId(threadId: UUID, clientMessageId: UUID): ChatMessage?
 
+    // Unread excludes SYSTEM cards: they are sent by the master, so for the client
+    // `sender.id != userId` is true and they would otherwise phantom-count as unread.
     @Query(
         """SELECT COUNT(m) FROM ChatMessage m
-           WHERE m.thread.id = :threadId AND m.sender.id != :userId AND m.createdAt > :lastReadAt"""
+           WHERE m.thread.id = :threadId AND m.sender.id != :userId AND m.createdAt > :lastReadAt
+             AND m.messageType <> com.qleex.chat.enums.ChatMessageType.SYSTEM"""
     )
     fun countUnreadAfterCursor(threadId: UUID, userId: UUID, lastReadAt: Instant): Int
 
     @Query(
         """SELECT COUNT(m) FROM ChatMessage m
-           WHERE m.thread.id IN :threadIds AND m.sender.id != :userId AND m.createdAt > :lastReadAt"""
+           WHERE m.thread.id IN :threadIds AND m.sender.id != :userId AND m.createdAt > :lastReadAt
+             AND m.messageType <> com.qleex.chat.enums.ChatMessageType.SYSTEM"""
     )
     fun countUnreadAfterCursorBatch(threadIds: List<UUID>, userId: UUID, lastReadAt: Instant): Int
 
     fun countByThreadId(threadId: UUID): Int
+
+    /**
+     * Aggregate unread across every thread the user participates in — for the nav badge.
+     * Excludes own messages and SYSTEM messages (system cards are sent by the master and
+     * must never count as unread for either party). Honors each thread's read cursor.
+     */
+    @Query(
+        """SELECT COUNT(m) FROM ChatMessage m
+           WHERE (m.thread.booking.client.id = :userId OR m.thread.booking.master.user.id = :userId)
+             AND m.sender.id <> :userId
+             AND m.messageType <> com.qleex.chat.enums.ChatMessageType.SYSTEM
+             AND m.createdAt > COALESCE(
+                 (SELECT c.lastReadAt FROM ChatReadCursor c WHERE c.threadId = m.thread.id AND c.userId = :userId),
+                 :epoch)""",
+    )
+    fun countUnreadTotalForUser(userId: UUID, epoch: Instant): Int
 
     @Modifying
     @Query(

@@ -2,6 +2,9 @@ package com.qleex.chat
 
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.chat.dto.AdminBookingChatMessageDto
+import com.qleex.chat.dto.ChatInboxPageDto
+import com.qleex.chat.dto.ChatInboxRowDto
+import com.qleex.chat.dto.ChatUnreadTotalDto
 import com.qleex.chat.dto.ChatMessageDto
 import com.qleex.chat.dto.ChatMessagesResponseDto
 import com.qleex.chat.dto.ChatThreadInfoDto
@@ -12,6 +15,7 @@ import com.qleex.chat.entity.BookingChatThread
 import com.qleex.chat.entity.ChatMessage
 import com.qleex.chat.entity.ChatReadCursor
 import com.qleex.chat.enums.ChatMessageType
+import com.qleex.chat.enums.ChatMessageVisibility
 import com.qleex.chat.enums.ChatThreadStatus
 import com.qleex.chat.repository.BookingChatThreadRepository
 import com.qleex.chat.repository.ChatMessageRepository
@@ -101,6 +105,10 @@ class ChatService(
             )
         )
 
+        // Maintain the denormalized inbox cache in the same transaction as the insert.
+        thread.touchLastMessage(now, trimmed, user.id!!, "ALL")
+        threadRepository.save(thread)
+
         // Publish domain event
         val recipientId = if (booking.client.id == user.id) booking.master.user.id!! else booking.client.id!!
         val recipientTelegramChatId = if (booking.client.id == user.id) {
@@ -128,6 +136,62 @@ class ChatService(
         )
 
         return toDto(message, user)
+    }
+
+    /**
+     * Post a system card into a booking's thread (e.g. "new booking request"). Origin is the
+     * system, so it bypasses the write policy + rate limit. Sender is set to the master (the
+     * thread's owning side) to keep ChatMessage.sender non-null; messageType=SYSTEM and
+     * [visibility] disambiguate it. Idempotent under outbox retry via [clientMessageId] (a
+     * deterministic per-event id backed by the (thread_id, client_message_id) unique
+     * constraint). It deliberately does NOT publish DomainEvent.ChatMessageSent — scoped cards
+     * must stay silent so the client's inbox/push/Telegram fan-out never fires.
+     */
+    @Transactional
+    fun postSystemMessage(
+        booking: com.qleex.bookings.entity.Booking,
+        text: String,
+        visibility: ChatMessageVisibility,
+        clientMessageId: UUID,
+    ): ChatMessage {
+        val thread = getOrCreateThread(booking)
+
+        messageRepository.findByThreadIdAndClientMessageId(thread.id!!, clientMessageId)?.let { return it }
+
+        val now = Instant.now(clock)
+        val saved = try {
+            messageRepository.save(
+                ChatMessage(
+                    thread = thread,
+                    sender = booking.master.user,
+                    clientMessageId = clientMessageId,
+                    messageType = ChatMessageType.SYSTEM,
+                    visibility = visibility,
+                    message = text,
+                    createdAt = now,
+                )
+            )
+        } catch (e: org.springframework.dao.DataIntegrityViolationException) {
+            // Lost an idempotency race — the winning row is now visible.
+            return messageRepository.findByThreadIdAndClientMessageId(thread.id!!, clientMessageId) ?: throw e
+        }
+
+        thread.touchLastMessage(now, text, booking.master.user.id!!, visibility.name)
+        threadRepository.save(thread)
+        return saved
+    }
+
+    /** Load the booking and post a system card in one transaction. Returns false if the booking is gone. */
+    @Transactional
+    fun postSystemMessageByBookingId(
+        bookingId: UUID,
+        text: String,
+        visibility: ChatMessageVisibility,
+        clientMessageId: UUID,
+    ): Boolean {
+        val booking = bookingRepository.findById(bookingId).orElse(null) ?: return false
+        postSystemMessage(booking, text, visibility, clientMessageId)
+        return true
     }
 
     @Transactional(readOnly = true)
@@ -158,16 +222,19 @@ class ChatService(
 
         val safeLimit = (limit ?: DEFAULT_PAGE_SIZE).coerceIn(1, MAX_PAGE_SIZE)
         val pageable = PageRequest.of(0, safeLimit)
+        val isMaster = booking.master.user.id == user.id
 
+        // Visibility-filtered at the query layer so a client never receives a MASTER_ONLY
+        // system card, even across cursor pages (keyset pagination stays correct).
         val messages = if (afterMessageId != null) {
             val cursorMsg = messageRepository.findById(afterMessageId).orElse(null)
             if (cursorMsg != null) {
-                messageRepository.findAfterCursor(thread.id!!, cursorMsg.createdAt, cursorMsg.id!!, pageable)
+                messageRepository.findVisibleAfterCursor(thread.id!!, cursorMsg.createdAt, cursorMsg.id!!, isMaster, pageable)
             } else {
-                messageRepository.findByThreadIdOrderByCreatedAtAscIdAsc(thread.id!!, pageable)
+                messageRepository.findVisibleByThread(thread.id!!, isMaster, pageable)
             }
         } else {
-            messageRepository.findByThreadIdOrderByCreatedAtAscIdAsc(thread.id!!, pageable)
+            messageRepository.findVisibleByThread(thread.id!!, isMaster, pageable)
         }
 
         val now = Instant.now(clock)
@@ -292,6 +359,79 @@ class ChatService(
         return UnreadCountDto(count = getUnreadCountForThread(thread.id!!, user.id!!))
     }
 
+    /**
+     * Unified inbox: page through every thread the user participates in (as client OR master),
+     * newest activity first. Conversations are per-booking and never merged by peer — two
+     * bookings with the same master are two distinct rows. Unread is batched; the row is
+     * labelled with peer + service + status so same-peer bookings are unmistakable.
+     */
+    @Transactional(readOnly = true)
+    fun listInbox(user: User, page: Int, size: Int): ChatInboxPageDto {
+        val safeSize = size.coerceIn(1, MAX_PAGE_SIZE)
+        val safePage = page.coerceAtLeast(0)
+        val threads = threadRepository.findThreadsForUser(user.id!!, PageRequest.of(safePage, safeSize))
+        val hasMore = threads.size == safeSize
+
+        val bookingIds = threads.map { it.booking.id!! }
+        val unreadMap = getUnreadCountForBookings(user.id!!, bookingIds)
+        val now = Instant.now(clock)
+
+        val rows = threads.mapNotNull { thread ->
+            val booking = thread.booking
+            val viewerIsMaster = booking.master.user.id == user.id
+            val peer = if (viewerIsMaster) booking.client else booking.master.user
+
+            // Resolve the preview the viewer is actually allowed to see. If the denormalized
+            // last message is scoped away from this viewer (e.g. a MASTER_ONLY booking-request
+            // card on a client's row), fall back to their latest visible message; if there is
+            // none, hide the row entirely (mapNotNull → null).
+            val denormVisible = when (thread.lastMessageVisibility) {
+                null, ChatMessageVisibility.ALL.name -> true
+                ChatMessageVisibility.MASTER_ONLY.name -> viewerIsMaster
+                ChatMessageVisibility.CLIENT_ONLY.name -> !viewerIsMaster
+                else -> true
+            }
+            val preview: String?
+            val previewAt: Instant?
+            val previewIsMine: Boolean
+            if (denormVisible) {
+                preview = thread.lastMessagePreview
+                previewAt = thread.lastMessageAt
+                previewIsMine = thread.lastMessageSenderId == user.id
+            } else {
+                val latest = messageRepository
+                    .findLatestVisibleForViewer(thread.id!!, viewerIsMaster, PageRequest.of(0, 1))
+                    .firstOrNull()
+                    ?: return@mapNotNull null // nothing this viewer may see → hide the row
+                preview = latest.message.take(100)
+                previewAt = latest.createdAt
+                previewIsMine = latest.messageType != ChatMessageType.SYSTEM && latest.sender.id == user.id
+            }
+
+            ChatInboxRowDto(
+                threadId = thread.id!!,
+                bookingId = booking.id!!,
+                peerId = peer.id!!,
+                peerName = peer.name,
+                peerAvatarUrl = peer.avatarUrl,
+                serviceName = booking.service.name,
+                bookingStatus = booking.status.name,
+                startsAt = booking.startsAt,
+                lastMessagePreview = preview,
+                lastMessageAt = previewAt,
+                lastMessageIsMine = previewIsMine,
+                unreadCount = unreadMap[booking.id!!] ?: 0,
+                chatWritable = chatPolicy.canWrite(user, booking, now),
+            )
+        }
+        return ChatInboxPageDto(rows = rows, hasMore = hasMore)
+    }
+
+    /** Aggregate unread across all the user's threads — for the nav badge. */
+    @Transactional(readOnly = true)
+    fun getUnreadTotal(user: User): ChatUnreadTotalDto =
+        ChatUnreadTotalDto(count = messageRepository.countUnreadTotalForUser(user.id!!, Instant.EPOCH))
+
     fun getUnreadCountForBookings(userId: UUID, bookingIds: List<UUID>): Map<UUID, Int> {
         if (bookingIds.isEmpty()) return emptyMap()
         val threads = threadRepository.findAllByBookingIdIn(bookingIds)
@@ -391,15 +531,20 @@ class ChatService(
     }
 
     private fun toDto(message: ChatMessage, viewer: User): ChatMessageDto {
-        val senderRole = if (message.thread.booking.client.id == message.sender.id) "CLIENT" else "MASTER"
+        val senderRole = when {
+            message.messageType == ChatMessageType.SYSTEM -> "SYSTEM"
+            message.thread.booking.client.id == message.sender.id -> "CLIENT"
+            else -> "MASTER"
+        }
         return ChatMessageDto(
             id = message.id!!,
             senderId = message.sender.id!!,
             senderName = message.sender.name,
             senderRole = senderRole,
-            isMe = message.sender.id == viewer.id,
+            isMe = message.messageType != ChatMessageType.SYSTEM && message.sender.id == viewer.id,
             message = message.message,
             messageType = message.messageType.name,
+            visibility = message.visibility.name,
             createdAt = message.createdAt,
         )
     }

@@ -1,6 +1,7 @@
 package com.qleex.chat.entity
 
 import com.qleex.chat.enums.ChatMessageType
+import com.qleex.chat.enums.ChatMessageVisibility
 import com.qleex.users.entity.User
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
@@ -33,6 +34,10 @@ class ChatMessage(
     @Enumerated(EnumType.STRING)
     @Column(name = "message_type", nullable = false)
     val messageType: ChatMessageType = ChatMessageType.TEXT,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "visibility", nullable = false)
+    val visibility: ChatMessageVisibility = ChatMessageVisibility.ALL,
 
     @Column(nullable = false)
     val message: String,
