@@ -22,6 +22,27 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
         pageable: Pageable,
     ): Page<MasterProfile>
 
+    /** Geocode-backfill candidates: a typed address but no coordinates yet. */
+    @Query(
+        """
+        SELECT m FROM MasterProfile m
+        WHERE m.latitude IS NULL
+          AND m.address IS NOT NULL AND length(trim(m.address)) > 0
+          AND m.isActive = true
+        """,
+    )
+    fun findCoordlessWithAddress(pageable: Pageable): List<MasterProfile>
+
+    @Query(
+        """
+        SELECT count(m) FROM MasterProfile m
+        WHERE m.latitude IS NULL
+          AND m.address IS NOT NULL AND length(trim(m.address)) > 0
+          AND m.isActive = true
+        """,
+    )
+    fun countCoordlessWithAddress(): Long
+
     /**
      * T-7 promo expiry reminder window: masters whose 0%-fee promo ends in the
      * provided `[from, to]` interval and who haven't yet been reminded

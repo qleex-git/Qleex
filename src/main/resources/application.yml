@@ -325,6 +325,15 @@ app:
       # Health DOWN when DB age > maxAgeDays. Cron refreshes monthly so 90
       # days = 3-month grace window across two missed cron cycles.
       max-age-days: ${SYPEXGEO_MAX_AGE_DAYS:90}
+    # Server-side address→coords geocoding via DaData free-tier suggest/address.
+    # Uses its OWN token + daily budget so a backfill can't starve the frontend's
+    # shared 10k/day pool. Disabled until a backend DADATA_TOKEN is provisioned →
+    # graceful no-op (saves proceed without coordinates). See AddressGeocodingService.
+    dadata:
+      enabled: ${DADATA_GEOCODE_ENABLED:false}
+      token: ${DADATA_TOKEN:}
+      daily-cap: ${DADATA_GEOCODE_DAILY_CAP:5000}
+      backfill-enabled: ${DADATA_GEOCODE_BACKFILL_ENABLED:false}
   analytics:
     query:
       max-range-days: 90

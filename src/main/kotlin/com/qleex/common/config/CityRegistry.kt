@@ -47,6 +47,10 @@ sealed class CityResolution {
 // - runtime activation/deactivation without deploy becomes necessary.
 object CityRegistry {
 
+    /** Cities with priority ≤ this are the "popular" set (shown first / starred).
+     *  Single source so /cities and /cities/manifest can't diverge. */
+    const val POPULAR_PRIORITY_THRESHOLD = 15
+
     /**
      * Overlay map: city.id → MaxMind geonames.org numeric ID.
      *

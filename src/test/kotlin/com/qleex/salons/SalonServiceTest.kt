@@ -58,7 +58,7 @@ class SalonServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = SalonService(salonRepository, masterProfileRepository, reviewRepository, salonCatalogSearchService, Clock.systemUTC())
+        service = SalonService(salonRepository, masterProfileRepository, reviewRepository, salonCatalogSearchService, mock<com.qleex.location.AddressGeocodingService>(), Clock.systemUTC())
     }
 
     // --- getSalon ---

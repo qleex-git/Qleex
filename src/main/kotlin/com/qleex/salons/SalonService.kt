@@ -28,6 +28,7 @@ class SalonService(
     private val masterProfileRepository: MasterProfileRepository,
     private val reviewRepository: ReviewRepository,
     private val salonCatalogSearchService: SalonCatalogSearchService,
+    private val addressGeocodingService: com.qleex.location.AddressGeocodingService,
     private val clock: Clock,
 ) {
 
@@ -111,6 +112,7 @@ class SalonService(
             )
         }
 
+        val addressBeforeGeo = salon.address
         dto.name?.let { salon.name = it }
         dto.logoUrl?.let { salon.logoUrl = it }
         dto.primaryColor?.let { salon.primaryColor = it }
@@ -130,10 +132,44 @@ class SalonService(
         if (dtoTouchesGeo && (dto.latitude != null || dto.longitude != null || dto.geoSource != null)) {
             salon.geoUpdatedAt = Instant.now(clock)
         }
+        // Best-effort geocode: typed address with no pin → resolve coords via DaData.
+        // Only when the address actually CHANGED this save, so unrelated edits
+        // (name/logo/description) never trigger a DaData call or re-spend budget.
+        val salonAddr = salon.address?.takeIf { it.isNotBlank() }
+        if (salon.latitude == null && salonAddr != null && salon.address != addressBeforeGeo) {
+            addressGeocodingService.geocode(salonAddr)?.let { r -> applyGeocodeResult(salon, r) }
+        }
         salon.updatedAt = Instant.now(clock)
         salonRepository.save(salon)
         val count = masterProfileRepository.countBySalonId(salon.id!!)
         return SalonDto.from(salon, count)
+    }
+
+    /** Stamp a geocode result onto a salon (shared by live save + backfill). */
+    private fun applyGeocodeResult(salon: Salon, r: com.qleex.location.GeocodeResult) {
+        salon.latitude = r.latitude
+        salon.longitude = r.longitude
+        salon.geoSource = com.qleex.masters.enums.GeoSource.GEOCODER
+        salon.geoUpdatedAt = Instant.now(clock)
+        salon.precisionLevel = r.precisionLevel
+        r.fiasId?.let { salon.fiasId = it }
+        r.kladrId?.let { salon.kladrId = it }
+        r.confidence?.let { salon.confidence = it }
+    }
+
+    /**
+     * Persist a pre-computed geocode result for one salon in its OWN short
+     * transaction (DaData HTTP already done OUTSIDE — see GeocodeBackfillService).
+     * Idempotent: no-op if coords were set meanwhile. @return true if written.
+     */
+    @Transactional
+    fun applyBackfilledGeocode(salonId: UUID, r: com.qleex.location.GeocodeResult): Boolean {
+        val salon = salonRepository.findById(salonId).orElse(null) ?: return false
+        if (salon.latitude != null) return false
+        applyGeocodeResult(salon, r)
+        salon.updatedAt = Instant.now(clock)
+        salonRepository.save(salon)
+        return true
     }
 
     @Transactional

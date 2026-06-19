@@ -184,6 +184,7 @@ class MasterProfileServiceTest {
             mock<com.qleex.salons.repository.SalonRepository>(),
             com.qleex.common.config.CommissionProperties(promoDays = 90),
             com.qleex.masters.MasterModerationFeatureFlag(com.qleex.masters.MasterModerationProperties(enabled = false)),
+            mock<com.qleex.location.AddressGeocodingService>(),
             fixedClock,
         )
         // V23 — updateProfile re-loads the profile under a pessimistic lock by id.
@@ -2102,6 +2103,7 @@ class MasterProfileServiceTest {
         mock<com.qleex.salons.repository.SalonRepository>(),
         com.qleex.common.config.CommissionProperties(promoDays = 90),
         com.qleex.masters.MasterModerationFeatureFlag(com.qleex.masters.MasterModerationProperties(enabled = true)),
+        mock<com.qleex.location.AddressGeocodingService>(),
         fixedClock,
     )
 

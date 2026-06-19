@@ -14,6 +14,7 @@ import com.qleex.favorites.ViewerContextDto
 import com.qleex.masters.dto.AddPortfolioPhotoDto
 import com.qleex.masters.dto.CityAvailability
 import com.qleex.masters.dto.CityDto
+import com.qleex.masters.dto.CityManifestDto
 import com.qleex.masters.dto.CreateMasterServiceDto
 import com.qleex.masters.dto.CreateScheduleExceptionDto
 import com.qleex.masters.dto.CreateServiceVariantDto
@@ -84,6 +85,19 @@ class MasterController(
 ) {
     // ── Public endpoints ──────────────────────────────────────────────────────
 
+    /**
+     * Canonical city manifest — the single source of truth the frontend seeds
+     * `FALLBACK_CITIES` from (kills the documented code-vs-code drift). DB-free
+     * + cacheable; carries `geonameId` and no supply counts. Sorted by priority.
+     */
+    @GetMapping("/api/v1/public/cities/manifest")
+    fun getCityManifest(): ResponseEntity<ApiResponse<List<CityManifestDto>>> {
+        val dtos = CityRegistry.cities
+            .sortedBy { it.priority }
+            .map { CityManifestDto.from(it) }
+        return ResponseEntity.ok(ApiResponse.success(dtos))
+    }
+
     @GetMapping("/api/v1/public/cities")
     fun getCities(): ResponseEntity<ApiResponse<List<CityDto>>> {
         val dtos = CityRegistry.cities
@@ -91,7 +105,7 @@ class MasterController(
             .map { city ->
                 val count = masterCatalogService.countActiveMastersInCity(city.name)
                 val availability = if (count > 0) CityAvailability.SUPPORTED_WITH_SUPPLY else CityAvailability.SUPPORTED_NO_SUPPLY
-                CityDto(city.id, city.name, city.slug, city.timezone, city.region, city.priority <= 15, count, availability)
+                CityDto(city.id, city.name, city.slug, city.timezone, city.region, city.priority <= CityRegistry.POPULAR_PRIORITY_THRESHOLD, count, availability)
             }
         return ResponseEntity.ok(ApiResponse.success(dtos))
     }

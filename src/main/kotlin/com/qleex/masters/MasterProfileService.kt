@@ -73,6 +73,7 @@ class MasterProfileService(
     private val salonRepository: com.qleex.salons.repository.SalonRepository,
     private val commissionProperties: CommissionProperties,
     private val moderationFlag: MasterModerationFeatureFlag,
+    private val addressGeocodingService: com.qleex.location.AddressGeocodingService,
     private val clock: Clock,
 ) {
     companion object {
@@ -202,6 +203,9 @@ class MasterProfileService(
             profile.address, profile.geoSource, profile.latitude != null, profile.precisionLevel,
         )
 
+        // Backfill coordinates for a typed address with no pin (best-effort).
+        maybeGeocode(profile)
+
         // Auto-create or reactivate salon for SALON_OWNER
         if (profile.profileType == com.qleex.masters.enums.MasterProfileType.SALON_OWNER) {
             ensureSalonForOwner(user, profile.displayName)
@@ -266,7 +270,14 @@ class MasterProfileService(
         profile.specializationTags = dto.tags?.distinct()?.takeIf { it.isNotEmpty() }
         if (dto.minAdvanceMinutes != null) profile.minAdvanceMinutes = dto.minAdvanceMinutes
         if (dto.maxAdvanceDays != null) profile.maxAdvanceDays = dto.maxAdvanceDays
+        val addressBeforeGeo = profile.address
         applyGeoFields(profile, dto)
+        // Geocode only when the address actually CHANGED this save (and no coords
+        // were supplied). Never on unrelated edits (bio/logo) — the edit form
+        // re-submits the same address on every save, so a plain `latitude == null`
+        // check would re-spend DaData and clobber an admin's manual address
+        // approval on each unrelated save.
+        if (profile.address != addressBeforeGeo) maybeGeocode(profile)
 
         // Handle profile type switch
         val newType = dto.profileType
@@ -616,6 +627,66 @@ class MasterProfileService(
             prevVerification
         }
     }
+
+    /**
+     * Best-effort server-side geocode: when a profile has an address but no
+     * coordinates (typed manually, not via the map picker), resolve coords via
+     * DaData so «Маршрут» and the map thumbnail work. No-op when coords already
+     * exist (never re-spends), when geocoding is disabled, or when DaData can't
+     * resolve. Stamps GEOCODER provenance; precision/qc_geo flows into
+     * [deriveAddressVerification], so a low-precision (AREA) result lands in the
+     * admin review queue rather than being auto-trusted as an exact pin.
+     *
+     * The DaData call is synchronous inside this `@Transactional` save, so it can
+     * hold the JDBC connection for up to `timeoutMs`. Acceptable for an
+     * interactive single-profile save (low concurrency); a BULK backfill MUST run
+     * each row in its own short transaction and never under one umbrella tx.
+     */
+    private fun maybeGeocode(profile: MasterProfile) {
+        if (profile.latitude != null) return
+        val addr = profile.address?.takeIf { it.isNotBlank() } ?: return
+        val r = addressGeocodingService.geocode(addr) ?: return
+        applyGeocodeResult(profile, r)
+    }
+
+    /** Stamp a geocode result onto a profile (shared by live save + backfill). */
+    private fun applyGeocodeResult(profile: MasterProfile, r: com.qleex.location.GeocodeResult) {
+        profile.latitude = r.latitude
+        profile.longitude = r.longitude
+        profile.geoSource = GeoSource.GEOCODER
+        profile.geoUpdatedAt = Instant.now(clock)
+        profile.precisionLevel = r.precisionLevel
+        r.fiasId?.let { profile.fiasId = it }
+        r.kladrId?.let { profile.kladrId = it }
+        r.confidence?.let { profile.confidence = it }
+        profile.addressVerification = deriveAddressVerification(
+            profile.address, profile.geoSource, true, profile.precisionLevel,
+        )
+    }
+
+    /**
+     * Persist a pre-computed geocode result for one master in its OWN short
+     * transaction (the DaData HTTP call already happened OUTSIDE this tx — see
+     * GeocodeBackfillService). Idempotent: a no-op if coords were set meanwhile.
+     * @return true if coordinates were written.
+     */
+    @Transactional
+    fun applyBackfilledGeocode(profileId: java.util.UUID, r: com.qleex.location.GeocodeResult): Boolean {
+        val profile = masterProfileRepository.findById(profileId).orElse(null) ?: return false
+        if (profile.latitude != null) return false
+        applyGeocodeResult(profile, r)
+        masterProfileRepository.save(profile)
+        return true
+    }
+
+    /**
+     * Evict the catalog/profile caches ONCE after a bulk geocode backfill. Kept
+     * separate from [applyBackfilledGeocode] so the per-row writes don't each fire
+     * an `allEntries=true` eviction (which would blow the whole catalog cache on
+     * every row and cause a miss storm mid-backfill).
+     */
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug", "any-master-slots"], allEntries = true)
+    fun evictCatalogCaches() {}
 
     /**
      * Trust grade for a saved address. A hand-typed (MANUAL) address, a

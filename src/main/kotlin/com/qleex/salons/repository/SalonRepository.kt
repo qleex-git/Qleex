@@ -16,6 +16,27 @@ interface SalonRepository : JpaRepository<Salon, UUID> {
     fun findAllByDeletionRequestedAtBeforeAndDeletionFinalizedAtIsNull(cutoff: Instant): List<Salon>
     fun findAllByNameContainingIgnoreCase(name: String, pageable: Pageable): Page<Salon>
 
+    /** Geocode-backfill candidates: a typed address but no coordinates yet. */
+    @Query(
+        """
+        SELECT s FROM Salon s
+        WHERE s.latitude IS NULL
+          AND s.address IS NOT NULL AND length(trim(s.address)) > 0
+          AND s.isActive = true
+        """,
+    )
+    fun findCoordlessWithAddress(pageable: Pageable): List<Salon>
+
+    @Query(
+        """
+        SELECT count(s) FROM Salon s
+        WHERE s.latitude IS NULL
+          AND s.address IS NOT NULL AND length(trim(s.address)) > 0
+          AND s.isActive = true
+        """,
+    )
+    fun countCoordlessWithAddress(): Long
+
     /**
      * Spatial-aware salon listing. Mirrors MasterProfileRepository.searchMasters
      * pattern (file:50-189) with fewer tables:

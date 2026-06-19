@@ -102,3 +102,20 @@ data class LocationQualityScore(
     val listingConsistency: ListingConsistency?,
     val suggestions: List<QualitySuggestion>,
 )
+
+/**
+ * Result of geocoding a free-text address via DaData suggest/address.
+ * [precisionLevel] is mapped conservatively from DaData `qc_geo` and is never
+ * overstated — a city-centroid match (`qc_geo` 3/4) yields AREA, which the
+ * caller's `deriveAddressVerification` then routes to the admin review queue
+ * rather than auto-trusting as an exact pin.
+ */
+data class GeocodeResult(
+    val latitude: Double,
+    val longitude: Double,
+    val precisionLevel: PrecisionLevel,
+    val fiasId: String?,
+    val kladrId: String?,
+    /** 0.0..1.0, derived from qc_geo — feeds MasterProfile.confidence. */
+    val confidence: Double?,
+)
