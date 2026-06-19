@@ -86,6 +86,8 @@ class MasterProfileServiceTest {
 
     @Mock lateinit var bookingOutcomeAggregator: com.qleex.analytics.BookingOutcomeAggregator
 
+    @Mock lateinit var addressGeocodingService: com.qleex.location.AddressGeocodingService
+
     private lateinit var service: MasterProfileService
     private lateinit var catalogService: MasterCatalogService
     private lateinit var serviceCrudService: MasterServiceCrudService
@@ -184,7 +186,7 @@ class MasterProfileServiceTest {
             mock<com.qleex.salons.repository.SalonRepository>(),
             com.qleex.common.config.CommissionProperties(promoDays = 90),
             com.qleex.masters.MasterModerationFeatureFlag(com.qleex.masters.MasterModerationProperties(enabled = false)),
-            mock<com.qleex.location.AddressGeocodingService>(),
+            addressGeocodingService,
             fixedClock,
         )
         // V23 — updateProfile re-loads the profile under a pessimistic lock by id.
@@ -484,6 +486,41 @@ class MasterProfileServiceTest {
         val dto = UpsertMasterProfileDto(displayName = "No Address", city = "Москва")
         val result = service.createProfile(testUser(id = userId, role = Role.MASTER), dto)
         assertEquals("VERIFIED", result.addressVerification)
+    }
+
+    @Test
+    fun `createProfile geocodes a coordless typed address and persists the GEOCODER result`() {
+        mockCreateRepos()
+        whenever(addressGeocodingService.geocode(any())).thenReturn(
+            com.qleex.location.GeocodeResult(
+                56.1222, 47.2546, com.qleex.masters.enums.PrecisionLevel.EXACT, "fias-1", "kladr-1", 1.0,
+            ),
+        )
+        val dto = UpsertMasterProfileDto(
+            displayName = "Geo Backfill", city = "Чебоксары",
+            address = "г Чебоксары, ул Ленина, 31", // no coords supplied
+        )
+        val result = service.createProfile(testUser(id = userId, role = Role.MASTER), dto)
+
+        verify(addressGeocodingService).geocode(any())
+        // A typed address with NO coords would be NEEDS_VERIFICATION; VERIFIED at
+        // EXACT precision proves maybeGeocode stamped GEOCODER coords from DaData.
+        assertEquals("EXACT", result.precisionLevel)
+        assertEquals("VERIFIED", result.addressVerification)
+    }
+
+    @Test
+    fun `createProfile does NOT geocode when coordinates are already supplied`() {
+        mockCreateRepos()
+        val dto = UpsertMasterProfileDto(
+            displayName = "Has Coords", city = "Москва",
+            address = "Москва, ул. Тверская, д. 7",
+            latitude = 55.7601, longitude = 37.6089,
+            geoSource = com.qleex.masters.enums.GeoSource.GEOCODER,
+            precisionLevel = com.qleex.masters.enums.PrecisionLevel.EXACT,
+        )
+        service.createProfile(testUser(id = userId, role = Role.MASTER), dto)
+        verify(addressGeocodingService, never()).geocode(any())
     }
 
     @Test
