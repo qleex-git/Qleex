@@ -162,6 +162,8 @@ class MasterCatalogAvailabilityTest {
         override fun getLongitude(): Double? = null
         override fun getDistanceMeters(): Double? = null
         override fun getAvgResponseMinutes(): Double? = null
+        override fun getChatResponseAvgMinutes(): Double? = null
+        override fun getChatResponseCount(): Int? = null
         override fun getLastActiveAt(): Instant? = null
         override fun getCreatedAt(): Instant = Instant.parse("2026-01-01T00:00:00Z")
         override fun getProfileType() = "INDIVIDUAL"

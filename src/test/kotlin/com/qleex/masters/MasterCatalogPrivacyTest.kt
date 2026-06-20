@@ -279,6 +279,8 @@ class MasterCatalogPrivacyTest {
         override fun getLongitude() = lng
         override fun getDistanceMeters() = null
         override fun getAvgResponseMinutes() = null
+        override fun getChatResponseAvgMinutes(): Double? = null
+        override fun getChatResponseCount(): Int? = null
         override fun getLastActiveAt() = null
         override fun getCreatedAt() = Instant.parse("2026-04-01T10:00:00Z")
         override fun getProfileType() = "INDIVIDUAL"

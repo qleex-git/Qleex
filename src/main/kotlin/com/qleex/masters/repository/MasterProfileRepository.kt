@@ -142,6 +142,11 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     @Query("UPDATE MasterProfile m SET m.favoritesCount = GREATEST(m.favoritesCount - 1, 0) WHERE m.id = :masterId")
     fun decrementFavoritesCount(@Param("masterId") masterId: UUID): Int
 
+    /** Scoped 2-column write for the chat-response metric (avoids dirty-flushing the whole profile row). */
+    @Modifying
+    @Query("UPDATE MasterProfile m SET m.chatResponseAvgMinutes = :avg, m.chatResponseCount = :count WHERE m.id = :masterId")
+    fun updateChatResponseStats(@Param("masterId") masterId: UUID, @Param("avg") avg: Double, @Param("count") count: Int): Int
+
     @Modifying
     @Query(
         value = """
@@ -268,6 +273,8 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             mp.timezone AS "timezone",
             mp.buffer_minutes AS "bufferMinutes",
             mp.avg_response_minutes AS "avgResponseMinutes",
+            mp.chat_response_avg_minutes AS "chatResponseAvgMinutes",
+            mp.chat_response_count AS "chatResponseCount",
             mp.last_active_at AS "lastActiveAt",
             mp.created_at AS "createdAt",
             mp.profile_type AS "profileType",

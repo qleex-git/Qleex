@@ -41,6 +41,8 @@ data class MasterProfileSummaryDto(
     val landmark: String? = null,
     val distanceKm: Double? = null,
     val avgResponseMinutes: Double? = null,
+    /** Chat-reply responsiveness — null until enough samples (honest badge). */
+    val chatResponseMinutes: Double? = null,
     val lastActiveAt: Instant? = null,
     val createdAt: Instant? = null,
     val profileType: String = "INDIVIDUAL",
@@ -93,6 +95,7 @@ data class MasterProfileSummaryDto(
             precisionLevel = profile.precisionLevel.name,
             shortAddress = profile.shortAddress,
             landmark = profile.landmark,
+            chatResponseMinutes = gatedChatResponse(profile.chatResponseAvgMinutes, profile.chatResponseCount),
             createdAt = profile.createdAt,
             profileType = profile.profileType.name,
             workingSince = profile.workingSince,
@@ -163,6 +166,7 @@ data class MasterProfileSummaryDto(
                 landmark = landmarkResolved,
                 distanceKm = distanceKm,
                 avgResponseMinutes = projection.getAvgResponseMinutes(),
+                chatResponseMinutes = gatedChatResponse(projection.getChatResponseAvgMinutes(), projection.getChatResponseCount()),
                 lastActiveAt = projection.getLastActiveAt(),
                 createdAt = projection.getCreatedAt(),
                 profileType = projection.getProfileType(),
@@ -182,5 +186,12 @@ data class MasterProfileSummaryDto(
          *  Lives on the DTO (the artifact both producers build) so the catalog
          *  and favorites services share one source of truth. */
         const val CARD_PORTFOLIO_PREVIEW_LIMIT: Int = 8
+
+        /** Min chat replies before the responsiveness badge is honest enough to show. */
+        const val MIN_CHAT_RESPONSE_SAMPLES = 5
+
+        /** Gate the public chat-response value behind a minimum sample size. */
+        fun gatedChatResponse(avg: Double?, count: Int?): Double? =
+            if (avg != null && (count ?: 0) >= MIN_CHAT_RESPONSE_SAMPLES) avg else null
     }
 }

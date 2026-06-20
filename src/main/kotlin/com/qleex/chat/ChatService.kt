@@ -58,6 +58,8 @@ class ChatService(
     // Optional (no-op when realtime is off). Trailing-default so existing constructions/tests
     // don't need to pass it. Used to push a live read-receipt to the message author.
     private val realtimePublisher: com.qleex.chat.ws.ChatRealtimePublisher? = null,
+    // Optional (trailing-default for test fixtures). Records master chat-reply latency (A).
+    private val masterProfileRepository: com.qleex.masters.repository.MasterProfileRepository? = null,
 ) {
     private val log = LoggerFactory.getLogger(ChatService::class.java)
 
@@ -67,6 +69,31 @@ class ChatService(
         const val DEFAULT_PAGE_SIZE = 50
         const val MAX_PAGE_SIZE = 100
         val IMAGE_CONTENT_TYPES = setOf("image/jpeg", "image/jpg", "image/png", "image/webp")
+        // Replies later than this are excluded from the responsiveness signal (night/away ≠ slow).
+        const val MAX_RESPONSE_MINUTES = 1440L
+    }
+
+    /**
+     * Record the master's chat-reply latency: minutes from the client's last message to this reply.
+     * Only counts a master reply directly following a client message; ignores own-follow-ups, the
+     * first message, and replies > 24h (cap). Scoped UPDATE — no full-profile dirty flush.
+     */
+    private fun recordChatResponseTime(
+        booking: com.qleex.bookings.entity.Booking,
+        sender: User,
+        prevSenderId: UUID?,
+        prevAt: Instant?,
+        now: Instant,
+    ) {
+        val repo = masterProfileRepository ?: return
+        if (booking.master.user.id != sender.id) return // only the master's replies
+        if (prevSenderId == null || prevSenderId != booking.client.id || prevAt == null) return
+        val deltaMin = Duration.between(prevAt, now).toMinutes()
+        if (deltaMin < 0 || deltaMin > MAX_RESPONSE_MINUTES) return
+        val master = booking.master
+        val oldCount = master.chatResponseCount
+        val newAvg = ((master.chatResponseAvgMinutes ?: 0.0) * oldCount + deltaMin) / (oldCount + 1)
+        master.id?.let { repo.updateChatResponseStats(it, newAvg, oldCount + 1) }
     }
 
     @Transactional
@@ -129,6 +156,10 @@ class ChatService(
                 createdAt = now,
             )
         )
+
+        // A — chat-response metric: capture the PREVIOUS message's sender/time before touchLastMessage
+        // overwrites them, then record the master's reply latency.
+        recordChatResponseTime(booking, user, thread.lastMessageSenderId, thread.lastMessageAt, now)
 
         // Maintain the denormalized inbox cache in the same transaction as the insert.
         val previewText = if (hasAttachment) (trimmed.ifBlank { "📷 Фото" }) else trimmed

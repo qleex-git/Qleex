@@ -55,6 +55,8 @@ class ChatServiceTest {
 
     @Mock lateinit var prefRepository: com.qleex.chat.entity.ChatThreadPrefRepository
 
+    @Mock lateinit var masterProfileRepository: com.qleex.masters.repository.MasterProfileRepository
+
     @Mock lateinit var valueOps: ValueOperations<String, String>
 
     private lateinit var chatService: ChatService
@@ -142,6 +144,7 @@ class ChatServiceTest {
             storageService,
             prefRepository,
             fixedClock,
+            masterProfileRepository = masterProfileRepository,
         )
     }
 
@@ -320,6 +323,54 @@ class ChatServiceTest {
             chatService.sendMessage(clientUser, bookingId, SendChatMessageDto(message = "Hello"))
         }
         assertTrue(ex.message!!.contains("Слишком много сообщений"))
+    }
+
+    @Test
+    fun `sendMessage records master chat response latency when replying to a client`() {
+        val booking = testBooking(status = BookingStatus.CONFIRMED)
+        val thread = testThread(booking).also {
+            it.lastMessageSenderId = clientId           // previous message was from the client
+            it.lastMessageAt = fixedInstant.minusSeconds(600) // 10 minutes ago
+        }
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(threadRepository.findByBookingId(bookingId)).thenReturn(thread)
+        whenever(messageRepository.save(any<ChatMessage>())).thenReturn(testMessage(thread, masterUser, "уже бегу"))
+
+        chatService.sendMessage(masterUser, bookingId, SendChatMessageDto(message = "уже бегу"))
+
+        verify(masterProfileRepository).updateChatResponseStats(eq(masterId), eq(10.0), eq(1))
+    }
+
+    @Test
+    fun `sendMessage does NOT record response time when the master replies to own message`() {
+        val booking = testBooking(status = BookingStatus.CONFIRMED)
+        val thread = testThread(booking).also {
+            it.lastMessageSenderId = masterUserId       // previous was the master's own message
+            it.lastMessageAt = fixedInstant.minusSeconds(600)
+        }
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(threadRepository.findByBookingId(bookingId)).thenReturn(thread)
+        whenever(messageRepository.save(any<ChatMessage>())).thenReturn(testMessage(thread, masterUser))
+
+        chatService.sendMessage(masterUser, bookingId, SendChatMessageDto(message = "ещё"))
+
+        verify(masterProfileRepository, never()).updateChatResponseStats(any(), any(), any())
+    }
+
+    @Test
+    fun `sendMessage does NOT record response time for replies older than the 24h cap`() {
+        val booking = testBooking(status = BookingStatus.CONFIRMED)
+        val thread = testThread(booking).also {
+            it.lastMessageSenderId = clientId
+            it.lastMessageAt = fixedInstant.minusSeconds(25 * 3600) // 25h ago → over cap
+        }
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(threadRepository.findByBookingId(bookingId)).thenReturn(thread)
+        whenever(messageRepository.save(any<ChatMessage>())).thenReturn(testMessage(thread, masterUser))
+
+        chatService.sendMessage(masterUser, bookingId, SendChatMessageDto(message = "извините за задержку"))
+
+        verify(masterProfileRepository, never()).updateChatResponseStats(any(), any(), any())
     }
 
     @Test

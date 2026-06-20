@@ -25,6 +25,8 @@ interface MasterSearchProjection {
     fun getLongitude(): Double?
     fun getDistanceMeters(): Double?
     fun getAvgResponseMinutes(): Double?
+    fun getChatResponseAvgMinutes(): Double?
+    fun getChatResponseCount(): Int?
     fun getLastActiveAt(): Instant?
     fun getCreatedAt(): Instant
     fun getProfileType(): String

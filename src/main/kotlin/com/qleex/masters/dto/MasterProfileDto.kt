@@ -63,6 +63,7 @@ data class MasterProfileDto(
     val minAdvanceMinutes: Int = 120,
     val maxAdvanceDays: Int = 90,
     val avgResponseMinutes: Double? = null,
+    val chatResponseMinutes: Double? = null,
     val lastActiveAt: Instant? = null,
     val profileType: String = "INDIVIDUAL",
     /**
@@ -167,6 +168,7 @@ data class MasterProfileDto(
             minAdvanceMinutes = profile.minAdvanceMinutes,
             maxAdvanceDays = profile.maxAdvanceDays,
             avgResponseMinutes = profile.avgResponseMinutes,
+            chatResponseMinutes = MasterProfileSummaryDto.gatedChatResponse(profile.chatResponseAvgMinutes, profile.chatResponseCount),
             lastActiveAt = profile.lastActiveAt,
             profileType = profile.profileType.name,
             taxStatus = profile.taxStatus.name,

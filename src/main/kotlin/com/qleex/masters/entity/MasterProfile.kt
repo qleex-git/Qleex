@@ -177,6 +177,14 @@ class MasterProfile(
     @Column(name = "confirm_count", nullable = false)
     var confirmCount: Int = 0,
 
+    // Chat-reply responsiveness (separate from confirm-latency avgResponseMinutes so analytics
+    // stay intact). Running mean of "minutes from the client's last message to the master's reply".
+    @Column(name = "chat_response_avg_minutes")
+    var chatResponseAvgMinutes: Double? = null,
+
+    @Column(name = "chat_response_count", nullable = false)
+    var chatResponseCount: Int = 0,
+
     @Column(name = "last_active_at")
     var lastActiveAt: Instant? = null,
 
