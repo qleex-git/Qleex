@@ -521,18 +521,13 @@ class ChatService(
         if (threads.isEmpty()) return emptyMap()
 
         val threadIdToBookingId = threads.associate { it.id!! to it.booking.id!! }
-        val threadIds = threads.map { it.id!! }
-        val cursors = cursorRepository.findAllByThreadIdInAndUserId(threadIds, userId)
-        val cursorMap = cursors.associateBy { it.threadId }
-
+        // Single grouped query (cursors handled in-SQL) — no per-thread N+1.
+        val rows = messageRepository.countUnreadPerThread(threads.map { it.id!! }, userId, Instant.EPOCH)
         val result = mutableMapOf<UUID, Int>()
-        for (thread in threads) {
-            val cursor = cursorMap[thread.id!!]
-            val lastReadAt = cursor?.lastReadAt ?: Instant.EPOCH
-            val count = messageRepository.countUnreadAfterCursor(thread.id!!, userId, lastReadAt)
-            if (count > 0) {
-                result[threadIdToBookingId[thread.id!!]!!] = count
-            }
+        for (row in rows) {
+            val threadId = row[0] as UUID
+            val count = (row[1] as Long).toInt()
+            if (count > 0) threadIdToBookingId[threadId]?.let { result[it] = count }
         }
         return result
     }

@@ -107,6 +107,23 @@ interface ChatMessageRepository : JpaRepository<ChatMessage, UUID> {
     )
     fun countUnreadTotalForUser(userId: UUID, epoch: Instant): Int
 
+    /**
+     * Per-thread unread counts for a batch of threads in ONE query (replaces an N+1 loop).
+     * Each row is [threadId, count]. Honors each thread's read cursor via the correlated
+     * COALESCE subquery; excludes own + SYSTEM + non-ALL-visibility messages.
+     */
+    @Query(
+        """SELECT m.thread.id, COUNT(m) FROM ChatMessage m
+           WHERE m.thread.id IN :threadIds AND m.sender.id <> :userId
+             AND m.messageType <> com.qleex.chat.enums.ChatMessageType.SYSTEM
+             AND m.visibility = com.qleex.chat.enums.ChatMessageVisibility.ALL
+             AND m.createdAt > COALESCE(
+                 (SELECT c.lastReadAt FROM ChatReadCursor c WHERE c.threadId = m.thread.id AND c.userId = :userId),
+                 :epoch)
+           GROUP BY m.thread.id""",
+    )
+    fun countUnreadPerThread(threadIds: List<UUID>, userId: UUID, epoch: Instant): List<Array<Any>>
+
     @Modifying
     @Query(
         """DELETE FROM ChatMessage m WHERE m.createdAt < :cutoff

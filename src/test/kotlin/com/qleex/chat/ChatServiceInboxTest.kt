@@ -103,8 +103,7 @@ class ChatServiceInboxTest {
 
         whenever(threadRepository.findThreadsForUser(eq(masterUserId), any<Pageable>())).thenReturn(listOf(t))
         whenever(threadRepository.findAllByBookingIdIn(any())).thenReturn(listOf(t))
-        whenever(cursorRepository.findAllByThreadIdInAndUserId(any(), eq(masterUserId))).thenReturn(emptyList())
-        whenever(messageRepository.countUnreadAfterCursor(eq(tId), eq(masterUserId), any())).thenReturn(2)
+        whenever(messageRepository.countUnreadPerThread(any(), eq(masterUserId), any())).thenReturn(listOf(arrayOf<Any>(tId, 2L)))
 
         val page = chatService.listInbox(masterUser, 0, 30)
 
@@ -126,8 +125,6 @@ class ChatServiceInboxTest {
 
         whenever(threadRepository.findThreadsForUser(eq(clientId), any<Pageable>())).thenReturn(listOf(t))
         whenever(threadRepository.findAllByBookingIdIn(any())).thenReturn(listOf(t))
-        whenever(cursorRepository.findAllByThreadIdInAndUserId(any(), eq(clientId))).thenReturn(emptyList())
-        whenever(messageRepository.countUnreadAfterCursor(eq(tId), eq(clientId), any())).thenReturn(0)
 
         val page = chatService.listInbox(clientUser, 0, 30)
 
@@ -145,8 +142,6 @@ class ChatServiceInboxTest {
         }
         whenever(threadRepository.findThreadsForUser(eq(clientId), any<Pageable>())).thenReturn(threads)
         whenever(threadRepository.findAllByBookingIdIn(any())).thenReturn(threads)
-        whenever(cursorRepository.findAllByThreadIdInAndUserId(any(), eq(clientId))).thenReturn(emptyList())
-        whenever(messageRepository.countUnreadAfterCursor(any(), eq(clientId), any())).thenReturn(0)
 
         val page = chatService.listInbox(clientUser, 0, 30)
         assertEquals(30, page.rows.size)
@@ -166,8 +161,6 @@ class ChatServiceInboxTest {
         val t1 = thread(booking(UUID.randomUUID()), UUID.randomUUID(), fixedInstant, clientId, "hi")
         whenever(threadRepository.findThreadsForUser(eq(masterUserId), any<Pageable>())).thenReturn(listOf(t1))
         whenever(threadRepository.findAllByBookingIdIn(any())).thenReturn(listOf(t1))
-        whenever(cursorRepository.findAllByThreadIdInAndUserId(any(), eq(masterUserId))).thenReturn(emptyList())
-        whenever(messageRepository.countUnreadAfterCursor(any(), eq(masterUserId), any())).thenReturn(0)
 
         // peer for a master viewer is "Client Name" → matches "client", not "zzz".
         assertEquals(1, chatService.listInbox(masterUser, 0, 30, "client", null).rows.size)
