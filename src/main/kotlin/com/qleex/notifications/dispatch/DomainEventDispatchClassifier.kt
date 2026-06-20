@@ -35,7 +35,7 @@ object DomainEventDispatchClassifier {
         // ── T1 floor — transactional booking + recurring-series + reassign.
         "BOOKING_CREATED", "BOOKING_CONFIRMED", "BOOKING_CANCELLED",
         "BOOKING_COMPLETED", "BOOKING_NO_SHOW", "BOOKING_RESCHEDULED",
-        "BOOKING_REASSIGNED",
+        "BOOKING_REASSIGNED", "BOOKING_MOVED",
         "AUTO_NO_SHOW", "AUTO_COMPLETED",
         "RECURRING_SERIES_CREATED", "RECURRING_SERIES_CANCELLED" ->
             Classification(false, false, null)

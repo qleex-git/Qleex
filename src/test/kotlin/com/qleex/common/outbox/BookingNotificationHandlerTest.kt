@@ -56,6 +56,22 @@ class BookingNotificationHandlerTest {
         serviceName = "Haircut",
     )
 
+    private val movedData = BookingMovedEventData(
+        bookingId = aggregateId,
+        oldStartsAt = Instant.parse("2026-06-01T10:00:00Z"),
+        oldEndsAt = Instant.parse("2026-06-01T11:00:00Z"),
+        newStartsAt = Instant.parse("2026-06-01T14:00:00Z"),
+        newEndsAt = Instant.parse("2026-06-01T15:00:00Z"),
+        notifyClient = true,
+        clientId = clientId,
+        masterId = masterId,
+        masterDisplayName = "Master",
+        serviceName = "Haircut",
+        masterTimezone = "Europe/Moscow",
+        masterChatId = 123L,
+        clientChatId = 456L,
+    )
+
     private val dispatchService: com.qleex.notifications.dispatch.NotificationDispatchService = mock {
         // Stage 5 — default SEND so existing tests keep passing; per-test
         // overrides cover drop paths (quiet-hours / category opt-out).
@@ -78,11 +94,11 @@ class BookingNotificationHandlerTest {
     }
 
     @Test
-    fun `supportedTypes returns all 17 event types`() {
+    fun `supportedTypes returns all 18 event types`() {
         val types = handler.supportedTypes()
 
-        // 2026-05-22: was 18. Dropped REMINDER_1H (1h reminder cadence retired).
-        assertEquals(17, types.size)
+        // 2026-05-22: was 18 then 17 (dropped REMINDER_1H). 2026-06: +BOOKING_MOVED → 18.
+        assertEquals(18, types.size)
         assertEquals(
             setOf(
                 DomainEventType.BOOKING_CREATED,
@@ -91,6 +107,7 @@ class BookingNotificationHandlerTest {
                 DomainEventType.BOOKING_COMPLETED,
                 DomainEventType.BOOKING_NO_SHOW,
                 DomainEventType.BOOKING_RESCHEDULED,
+                DomainEventType.BOOKING_MOVED,
                 DomainEventType.AUTO_NO_SHOW,
                 DomainEventType.AUTO_COMPLETED,
                 DomainEventType.REMINDER_24H,
@@ -115,6 +132,26 @@ class BookingNotificationHandlerTest {
 
         verify(dedup).onceForUser(eq(aggregateId), eq(masterId), eq("BOOKING_CREATED"), any())
         verify(notificationService).notifyMasterNewBooking(sampleData)
+    }
+
+    @Test
+    fun `handle BOOKING_MOVED notifies the client when notifyClient is true`() {
+        whenever(objectMapper.readValue(eq("{}"), eq(BookingMovedEventData::class.java))).thenReturn(movedData)
+
+        handler.handle(DomainEventType.BOOKING_MOVED, "{}", aggregateId)
+
+        verify(dedup).onceForUser(eq(aggregateId), eq(clientId), eq("BOOKING_MOVED"), any())
+        verify(notificationService).notifyBookingMoved(movedData)
+    }
+
+    @Test
+    fun `handle BOOKING_MOVED skips notification when notifyClient is false`() {
+        whenever(objectMapper.readValue(eq("{}"), eq(BookingMovedEventData::class.java)))
+            .thenReturn(movedData.copy(notifyClient = false))
+
+        handler.handle(DomainEventType.BOOKING_MOVED, "{}", aggregateId)
+
+        verify(notificationService, never()).notifyBookingMoved(any())
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.outbox.AbandonedBookingRecoveryEventData
 import com.qleex.common.outbox.AftercareEventData
 import com.qleex.common.outbox.BirthdayGreetingEventData
+import com.qleex.common.outbox.BookingMovedEventData
 import com.qleex.common.outbox.DailySummaryEventData
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.notifications.dedup.TelegramDeliveryDedup
@@ -45,6 +46,7 @@ class BookingNotificationHandler(
         DomainEventType.BOOKING_COMPLETED,
         DomainEventType.BOOKING_NO_SHOW,
         DomainEventType.BOOKING_RESCHEDULED,
+        DomainEventType.BOOKING_MOVED,
         DomainEventType.AUTO_NO_SHOW,
         DomainEventType.AUTO_COMPLETED,
         DomainEventType.REMINDER_24H,
@@ -84,6 +86,17 @@ class BookingNotificationHandler(
                 if (!shouldSendTelegram(data.clientId, type)) return
                 dedup.onceForUser(outboxEventId, data.clientId, type.name) {
                     notificationService.notifyBookingRescheduled(data)
+                }
+            }
+            DomainEventType.BOOKING_MOVED -> {
+                val data = objectMapper.readValue(payload, BookingMovedEventData::class.java)
+                val clientId = data.clientId
+                // Master-initiated → only the client is notified, and only if the master
+                // chose to (notifyClient). Without a clientId there is no recipient.
+                if (!data.notifyClient || clientId == null) return
+                if (!shouldSendTelegram(clientId, type)) return
+                dedup.onceForUser(outboxEventId, clientId, type.name) {
+                    notificationService.notifyBookingMoved(data)
                 }
             }
             DomainEventType.TIP_RECEIVED -> {

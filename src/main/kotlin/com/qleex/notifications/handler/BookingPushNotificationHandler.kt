@@ -2,6 +2,7 @@ package com.qleex.notifications.handler
 
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.common.outbox.BookingMovedEventData
 import com.qleex.common.outbox.DomainEventHandler
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.RescheduleEventData
@@ -55,6 +56,7 @@ class BookingPushNotificationHandler(
         DomainEventType.BOOKING_CANCELLED,
         DomainEventType.BOOKING_COMPLETED,
         DomainEventType.BOOKING_RESCHEDULED,
+        DomainEventType.BOOKING_MOVED,
         DomainEventType.AUTO_COMPLETED,
         DomainEventType.REMINDER_24H,
         DomainEventType.REVIEW_CREATED,
@@ -70,6 +72,10 @@ class BookingPushNotificationHandler(
         try {
             if (type == DomainEventType.BOOKING_RESCHEDULED) {
                 handleReschedule(payload, outboxEventId)
+                return
+            }
+            if (type == DomainEventType.BOOKING_MOVED) {
+                handleMove(payload, outboxEventId)
                 return
             }
             val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
@@ -103,6 +109,16 @@ class BookingPushNotificationHandler(
             deliverPush(outboxEventId, userId, DomainEventType.BOOKING_RESCHEDULED.name) {
                 pushContentBuilder.buildReschedulePush(data, role)
             }
+        }
+    }
+
+    // MASTER in-place move — push only to the CLIENT (the master did it), gated by notifyClient.
+    private fun handleMove(payload: String, outboxEventId: UUID) {
+        val data = objectMapper.readValue(payload, BookingMovedEventData::class.java)
+        val clientId = data.clientId
+        if (!data.notifyClient || clientId == null) return
+        deliverPush(outboxEventId, clientId, DomainEventType.BOOKING_MOVED.name) {
+            pushContentBuilder.buildMovePush(data)
         }
     }
 

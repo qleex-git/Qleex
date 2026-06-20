@@ -13,6 +13,9 @@ enum class DomainEventType(val aggregateType: String) {
     // future subscribers). See the rationale comment at the publish call site.
     BOOKING_CLIENT_ARRIVED("BOOKING"),
     BOOKING_REASSIGNED("BOOKING"),
+    // In-place master "move" (drag-to-reschedule). Distinct from BOOKING_RESCHEDULED
+    // (client cancel+recreate) — same booking row, new time, no payment reconciliation.
+    BOOKING_MOVED("BOOKING"),
     AUTO_NO_SHOW("BOOKING"),
     AUTO_COMPLETED("BOOKING"),
     REMINDER_24H("BOOKING"),

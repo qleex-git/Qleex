@@ -71,9 +71,9 @@ class NotificationInboxHandlerTest {
     )
 
     @Test
-    fun `supportedTypes returns all 15 types`() {
-        // 2026-05-22: was 16. Dropped REMINDER_1H (1h reminder cadence retired).
-        assertEquals(15, handler.supportedTypes().size)
+    fun `supportedTypes returns all 16 types`() {
+        // 2026-05-22: was 16 then 15 (dropped REMINDER_1H). 2026-06: +BOOKING_MOVED → 16.
+        assertEquals(16, handler.supportedTypes().size)
     }
 
     @Test

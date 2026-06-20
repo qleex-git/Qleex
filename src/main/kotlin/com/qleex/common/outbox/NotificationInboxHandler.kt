@@ -2,6 +2,7 @@ package com.qleex.common.outbox
 
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.common.outbox.BookingMovedEventData
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.notifications.InboxNotificationService
 import com.qleex.notifications.enums.NotificationEntityType
@@ -31,6 +32,7 @@ class NotificationInboxHandler(
         DomainEventType.BOOKING_COMPLETED,
         DomainEventType.BOOKING_NO_SHOW,
         DomainEventType.BOOKING_RESCHEDULED,
+        DomainEventType.BOOKING_MOVED,
         DomainEventType.AUTO_NO_SHOW,
         DomainEventType.AUTO_COMPLETED,
         DomainEventType.REMINDER_24H,
@@ -60,6 +62,8 @@ class NotificationInboxHandler(
                 DomainEventType.REVIEW_CREATED -> handleBookingEvent(type, payload, aggregateId)
 
                 DomainEventType.BOOKING_RESCHEDULED -> handleRescheduleEvent(payload, aggregateId)
+
+                DomainEventType.BOOKING_MOVED -> handleMoveEvent(payload, aggregateId)
 
                 DomainEventType.REVIEW_REPLY -> handleReviewEvent(payload, aggregateId)
 
@@ -186,6 +190,26 @@ class NotificationInboxHandler(
         )
         inboxService.create(
             recipientId = data.clientId,
+            type = NotificationType.BOOKING_RESCHEDULED,
+            title = "Запись перенесена",
+            body = "${data.serviceName} у ${data.masterDisplayName} — $newTime",
+            entityId = aggregateId,
+            entityType = NotificationEntityType.BOOKING,
+        )
+    }
+
+    /**
+     * MASTER in-place move — only the CLIENT gets an inbox entry (the master did it), and only
+     * if notifyClient. Reuses the BOOKING_RESCHEDULED user-facing type (same "time changed" copy).
+     */
+    private fun handleMoveEvent(payload: String, aggregateId: UUID) {
+        val data = objectMapper.readValue(payload, BookingMovedEventData::class.java)
+        val clientId = data.clientId
+        if (!data.notifyClient || clientId == null) return
+        val zone = try { ZoneId.of(data.masterTimezone ?: "UTC") } catch (_: Exception) { ZoneId.of("UTC") }
+        val newTime = data.newStartsAt.atZone(zone).format(TIME_FORMATTER)
+        inboxService.create(
+            recipientId = clientId,
             type = NotificationType.BOOKING_RESCHEDULED,
             title = "Запись перенесена",
             body = "${data.serviceName} у ${data.masterDisplayName} — $newTime",

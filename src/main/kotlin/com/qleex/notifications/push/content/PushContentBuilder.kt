@@ -2,6 +2,7 @@ package com.qleex.notifications.push.content
 
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bot.dto.BookingNotificationData
+import com.qleex.common.outbox.BookingMovedEventData
 import com.qleex.common.outbox.DomainEventType
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.notifications.content.DeepLinkBuilder
@@ -108,6 +109,24 @@ class PushContentBuilder(private val deepLinkBuilder: DeepLinkBuilder) {
             navigation = PushNavigation(
                 entityType = "BOOKING",
                 entityId = data.newBookingId.toString(),
+                webUrl = webUrl,
+            ),
+        )
+    }
+
+    /** MASTER in-place move — client-only push (the master initiated it). */
+    fun buildMovePush(data: BookingMovedEventData): PushPayload {
+        val newTime = formatDateTime(data.newStartsAt, data.masterTimezone ?: "UTC")
+        val webUrl = deepLinkBuilder.bookingNotificationLink(RecipientRole.CLIENT, data.bookingId)
+
+        return PushPayload(
+            title = "Запись перенесена",
+            body = "${data.serviceName} → $newTime",
+            collapseKey = "booking-${data.bookingId}",
+            priority = PushPriority.HIGH,
+            navigation = PushNavigation(
+                entityType = "BOOKING",
+                entityId = data.bookingId.toString(),
                 webUrl = webUrl,
             ),
         )

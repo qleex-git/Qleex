@@ -45,11 +45,15 @@ class Booking(
     @JoinColumn(name = "service_id", nullable = false)
     val service: MasterService,
 
+    // var (not val): the MASTER in-place "move" (BookingMoveService) mutates these
+    // directly under a pessimistic lock. Client reschedule still uses cancel+recreate
+    // (RescheduleCommandService) for its payment/rescheduleCount semantics — it never
+    // mutates these. The gist EXCLUDE constraint re-evaluates on UPDATE.
     @Column(name = "starts_at", nullable = false)
-    val startsAt: Instant,
+    var startsAt: Instant,
 
     @Column(name = "ends_at", nullable = false)
-    val endsAt: Instant,
+    var endsAt: Instant,
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)

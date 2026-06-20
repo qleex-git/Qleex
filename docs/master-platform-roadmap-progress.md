@@ -39,16 +39,33 @@ reschedule (пара к solo-drag); фильтр «с фото» на reviews-д
 
 ## Батч 2 — Соло-календарь до топ-уровня (FE + BE, ~неделя)
 
-`[░░░░░░░░░░] 0% (0/N)` — детализировать перед стартом
+`[░░░░░░░░░░] 0% (0/13)` — full scope, 4 инкремента. План+ревью: `~/.claude/plans/glittery-sleeping-lemon.md`.
 
-- [ ] BE `POST /app/bookings/{id}/move` (in-place, MASTER-only, dry-run)
-- [ ] Соло walk-in create (master-initiated + client-ref + lead-time bypass) + соло QuickAdd + onSlotClick
-- [ ] Порт drag в соло-вью (createSnapModifier + DragOverlay + overlap-ghost)
-- [ ] Жесты (@use-gesture: swipe/long-press/pinch/density)
-- [ ] Idle-gap highlight + tap-to-fill; строка «Сейчас/Далее»; refetchInterval
-- [ ] Quick-add chrono-node(ru) + preview-чип
-- [ ] Прокинуть SlotScoring.computeGapScore в slot-DTO
-- [ ] Портфолио-превью в меню услуг
+**Инкремент 1 — Drag-ядро:**
+- [x] A1. BE `POST /app/bookings/{id}/move` ✓ **kotlin-reviewer-ревью + 9/9 tests + compileTestKotlin + outbox regression**. `BookingMoveService` (in-place под pessimistic lock, reuse `findByIdForUpdateWithEnrichment`/`assertBookable(excludeBookingId)`/`BookingConstraintHelper`), `MoveBookingDto`(startsAt/moveId/validateOnly/notifyClient), `MoveIdempotencyGuard`, `DomainEvent.BookingMoved`+data+Outbox(when)+`DomainEventType`, `Booking.startsAt/endsAt` val→var, audit `BOOKING_MOVED`, counter. Не трогает `rescheduleCount`/lead-time.
+  - **Review-pass 1 (kotlin-reviewer, применено+тесты):** CRITICAL — idempotency **commit-only** (`isCommitted`-probe + `markCommitted` после flush; rollback не «отравляет» moveId → ретрай переисполняется); HIGH — CAS-гонка убрана редизайном; HIGH — `requireNotNull` client/master id; `@JsonIgnoreProperties` → `BookingReassignedEventData`; dry-run **non-locking** (findById); companion-const.
+  - **Review-pass 2 (kotlin + database reviewer, применено+тесты):** 🔴 HIGH(DB-blocking) — **сброс `reminder24hSentAt`/`arrivedReminderSentAt`/`completeReminderSentAt` на move** (иначе scheduler partial-index `*_sent_at IS NULL` никогда не пере-напомнит на новое время) +тест; 🟠 HIGH(kotlin) — `isCommitted`-echo **до** `assertBookable` (schedule-change не превращает replay в 409); 🟠 MEDIUM — `markCommitted` через **afterCommit**-synchronization (post-flush rollback не отравляет); `requireNotNull` в computeDuration; audit +oldEndsAt/newEndsAt; TTL-expiry тест. *Verified: gist EXCLUDE корректно ре-оценивается на UPDATE, audit-hash-chain не затрагивается (триггер на audit_events, не bookings), single-row lock → нет deadlock.* Отложено (pre-existing, не move-specific): async-audit-loss-on-crash, master.user N+1 под локом, buffer-gap.
+  - **Notify-handler ✓ ДОДЕЛАНО (Telegram+push+inbox, client-only, gated `notifyClient`):** `BOOKING_MOVED` → `DomainEventDispatchClassifier` (T1-floor) + `NotificationService.notifyBookingMoved` (Telegram) + `BookingPushNotificationHandler`/`PushContentBuilder.buildMovePush` (push) + `NotificationInboxHandler.handleMoveEvent` (in-app, reuse `NotificationType.BOOKING_RESCHEDULED`). +2 теста (notify-when-true / skip-when-false) + обновлены 2 count-assert; compileTestKotlin + notification-regression green. *Email-on-move отложен (нужен новый i18n-шаблон в обеих локалях + plain-text — email-contract caution).*  ✅ Resolved review-Critical: auth = **Bearer-header** → B2 flush через `fetch(keepalive)`, не sendBeacon.
+- [ ] B1. Порт drag в соло-вью (тултип + ghost; → move-эндпоинт)
+- [ ] B3. Real-time overlap-ghost (green/red, dry-run)
+- [ ] B2. Deferred-Undo (drag-only, flush-on-background через fetch keepalive, pendingPatch)
+
+**Инкремент 2 — Календарь-polish:**
+- [ ] B4. Жесты + density (@use-gesture, derived snap-grid)
+- [ ] B5. Idle-gap + «Сейчас/Далее» + refetchInterval
+- [ ] A4. Gap-score в slot-DTO
+- [ ] C2. Портфолио-превью в меню услуг (FE)
+- [ ] C3. Reviews «с фото» фильтр (FE)
+
+**Инкремент 3 — Walk-in (отд. гейт):**
+- [ ] A2. Walk-in create + find-or-create User + dup-lookup(scoped) + auto-promote + lastServiceId
+- [ ] B6. Соло QuickAdd + tap-create + NL quick-add (chrono) + client-picker
+
+**Инкремент 4 — Pair-chat (отд. дизайн+ревью):**
+- [ ] A3. DirectChatThread + consent-гейт + inbox + quick-replies
+- [ ] C1. «Записать»/«Написать» на карточке клиента
+
+⚠️ Ревью-Critical (фиксить по ходу): auth-транспорт flush'а (cookie vs header), реальная moveId-идемпотентность, walk-in cross-account safety.
 
 ---
 

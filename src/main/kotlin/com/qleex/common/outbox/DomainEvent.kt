@@ -244,6 +244,13 @@ sealed class DomainEvent {
         override val type = DomainEventType.ABANDONED_BOOKING_RECOVERY
     }
 
+    data class BookingMoved(
+        override val aggregateId: UUID,
+        val data: BookingMovedEventData,
+    ) : DomainEvent() {
+        override val type = DomainEventType.BOOKING_MOVED
+    }
+
     data class BookingReassigned(
         override val aggregateId: UUID,
         val data: BookingReassignedEventData,
@@ -395,4 +402,32 @@ data class BookingReassignedEventData(
     val startsAt: Instant? = null,
     val oldSalonMasterName: String? = null,
     val newSalonMasterName: String? = null,
+)
+
+/**
+ * In-place master move (drag-to-reschedule). Single booking row, time changed.
+ * `notifyClient` gates the (future) client notification handler — the time is
+ * already updated regardless, so reminders use the new time. Enriched display
+ * fields + chat ids let a notify handler render without re-loading lazily.
+ *
+ * `@JsonIgnoreProperties(ignoreUnknown = true)` — same forward-compat rationale as
+ * BookingReassignedEventData: a future producer may add fields without breaking
+ * deserialization through non-Spring ObjectMapper beans.
+ */
+@com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
+data class BookingMovedEventData(
+    val bookingId: UUID,
+    val oldStartsAt: Instant,
+    val oldEndsAt: Instant,
+    val newStartsAt: Instant,
+    val newEndsAt: Instant,
+    val notifyClient: Boolean,
+    val clientId: UUID? = null,
+    val masterId: UUID? = null,
+    val masterDisplayName: String? = null,
+    val serviceName: String? = null,
+    val masterTimezone: String? = null,
+    val masterChatId: Long? = null,
+    val clientChatId: Long? = null,
+    val bookingNumber: String? = null,
 )

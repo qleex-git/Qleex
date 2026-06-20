@@ -7,6 +7,7 @@ import com.qleex.bot.dto.BookingNotificationData
 import com.qleex.common.outbox.AbandonedBookingRecoveryEventData
 import com.qleex.common.outbox.AftercareEventData
 import com.qleex.common.outbox.BirthdayGreetingEventData
+import com.qleex.common.outbox.BookingMovedEventData
 import com.qleex.common.outbox.DailySummaryEventData
 import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.favorites.dto.FavoriteMilestoneData
@@ -305,6 +306,24 @@ class NotificationService(
         """.trimIndent()
         sendToClientWithLink(data.clientChatId, clientText, data.newBookingId)
         log.debug("Notified about reschedule (old={}, new={})", data.oldBookingId, data.newBookingId)
+    }
+
+    /**
+     * MASTER in-place move (drag-to-reschedule). The master initiated it, so only the CLIENT
+     * is notified (the master sees the result in their calendar). Copy mirrors the client side
+     * of [notifyBookingRescheduled]. Gated upstream by the event's `notifyClient` flag.
+     */
+    fun notifyBookingMoved(data: BookingMovedEventData) {
+        val newTime = formatDateTime(data.newStartsAt, data.masterTimezone ?: "UTC")
+        val numTag = data.bookingNumber?.let { "№$it · " } ?: ""
+        val clientText = """
+            <b>Запись перенесена ✓</b>
+
+            ${numTag}${e(data.serviceName ?: "")} у ${e(data.masterDisplayName ?: "")}
+            Новое время: $newTime
+        """.trimIndent()
+        sendToClientWithLink(data.clientChatId, clientText, data.bookingId)
+        log.debug("Notified client about move (booking={})", data.bookingId)
     }
 
     fun notifyMasterTipReceived(data: TipEventData) {
