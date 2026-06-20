@@ -48,6 +48,8 @@ class ReviewRequestSchedulerTest {
 
     @Mock lateinit var publisher: ReviewRequestPublisher
 
+    @Mock lateinit var chatAutoCardService: com.qleex.chat.ChatAutoCardService
+
     @Mock lateinit var executor: ScheduledJobExecutor
 
     private val meterRegistry = SimpleMeterRegistry()
@@ -96,7 +98,7 @@ class ReviewRequestSchedulerTest {
             JobResult.Completed(Unit, 0)
         }
         scheduler = ReviewRequestScheduler(
-            bookingRepository, notificationService, dispatchService, publisher, executor, meterRegistry, clock,
+            bookingRepository, notificationService, dispatchService, publisher, chatAutoCardService, executor, meterRegistry, clock,
         )
     }
 
@@ -110,6 +112,8 @@ class ReviewRequestSchedulerTest {
 
         verify(notificationService).notifyClientReviewRequest(any())
         verify(publisher).markHandled(eq(bookingId), eq(now))
+        // C2: the in-app review card is posted with the same decision (gating lives in the service).
+        verify(chatAutoCardService).postReviewCard(eq(bookingId), eq(clientUserId), eq(Decision.SEND))
     }
 
     @Test

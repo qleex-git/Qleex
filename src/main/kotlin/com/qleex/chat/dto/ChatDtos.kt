@@ -26,6 +26,8 @@ data class ChatMessageDto(
     val message: String,
     val messageType: String,
     val visibility: String,
+    /** C2: inline-action discriminator for SYSTEM auto-cards ("REVIEW_REQUEST"/"REBOOK"); null otherwise. */
+    val systemAction: String? = null,
     // Echoed back so the client can reconcile its optimistic message with the persisted one
     // (and de-dup a WS echo of its own send). Null for messages it didn't originate.
     val clientMessageId: UUID? = null,

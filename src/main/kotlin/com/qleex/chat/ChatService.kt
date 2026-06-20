@@ -216,6 +216,7 @@ class ChatService(
         text: String,
         visibility: ChatMessageVisibility,
         clientMessageId: UUID,
+        systemAction: com.qleex.chat.enums.ChatSystemAction? = null,
     ): ChatMessage? {
         if (isPairBlocked(booking)) return null // don't post cards into a blocked pair
         val thread = getOrCreateThread(booking)
@@ -232,6 +233,7 @@ class ChatService(
                     messageType = ChatMessageType.SYSTEM,
                     visibility = visibility,
                     message = text,
+                    systemAction = systemAction,
                     createdAt = now,
                 )
             )
@@ -252,9 +254,10 @@ class ChatService(
         text: String,
         visibility: ChatMessageVisibility,
         clientMessageId: UUID,
+        systemAction: com.qleex.chat.enums.ChatSystemAction? = null,
     ): Boolean {
         val booking = bookingRepository.findById(bookingId).orElse(null) ?: return false
-        return postSystemMessage(booking, text, visibility, clientMessageId) != null
+        return postSystemMessage(booking, text, visibility, clientMessageId, systemAction) != null
     }
 
     /** Block the OTHER participant of this booking's pair (pair-level, applies across all threads). */
@@ -705,6 +708,7 @@ class ChatService(
             message = message.message,
             messageType = message.messageType.name,
             visibility = message.visibility.name,
+            systemAction = message.systemAction?.name,
             clientMessageId = message.clientMessageId,
             attachmentUrl = message.attachmentObjectKey?.let { storageService.getPublicUrl(it) },
             attachmentWidth = message.attachmentWidth,

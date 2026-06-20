@@ -9,7 +9,9 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.isNull
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import tools.jackson.databind.ObjectMapper
@@ -37,22 +39,23 @@ class BookingChatSystemMessageHandlerTest {
     @Test
     fun `BOOKING_CREATED posts a MASTER_ONLY card with a deterministic id`() {
         whenever(objectMapper.readValue(any<String>(), eq(BookingNotificationData::class.java))).thenReturn(data())
-        whenever(chatService.postSystemMessageByBookingId(any(), any(), any(), any())).thenReturn(true)
+        whenever(chatService.postSystemMessageByBookingId(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
 
         handler().handle(DomainEventType.BOOKING_CREATED, "{}", UUID.randomUUID())
 
         val expectedId = UUID.nameUUIDFromBytes("chat-sys:BOOKING_CREATED:$bookingId".toByteArray())
-        verify(chatService).postSystemMessageByBookingId(eq(bookingId), any(), eq(ChatMessageVisibility.MASTER_ONLY), eq(expectedId))
+        // Lifecycle cards carry no inline action → systemAction is null.
+        verify(chatService).postSystemMessageByBookingId(eq(bookingId), any(), eq(ChatMessageVisibility.MASTER_ONLY), eq(expectedId), isNull())
     }
 
     @Test
     fun `BOOKING_CONFIRMED posts an ALL-visible card`() {
         whenever(objectMapper.readValue(any<String>(), eq(BookingNotificationData::class.java))).thenReturn(data())
-        whenever(chatService.postSystemMessageByBookingId(any(), any(), any(), any())).thenReturn(true)
+        whenever(chatService.postSystemMessageByBookingId(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
 
         handler().handle(DomainEventType.BOOKING_CONFIRMED, "{}", UUID.randomUUID())
 
-        verify(chatService).postSystemMessageByBookingId(eq(bookingId), any(), eq(ChatMessageVisibility.ALL), any())
+        verify(chatService).postSystemMessageByBookingId(eq(bookingId), any(), eq(ChatMessageVisibility.ALL), any(), isNull())
     }
 
     @Test

@@ -44,6 +44,7 @@ class ReviewRequestScheduler(
     private val notificationService: NotificationService,
     private val dispatchService: NotificationDispatchService,
     private val publisher: ReviewRequestPublisher,
+    private val chatAutoCardService: com.qleex.chat.ChatAutoCardService,
     private val executor: ScheduledJobExecutor,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
@@ -98,7 +99,8 @@ class ReviewRequestScheduler(
                 // successful markHandled the row stays marked (a rare missed nudge is
                 // preferable to a duplicate prompt). Failures are counted either way.
                 try {
-                    when (dispatchService.shouldDispatch(clientId, NotificationType.REVIEW_REQUEST, NotificationChannel.TELEGRAM)) {
+                    val decision = dispatchService.shouldDispatch(clientId, NotificationType.REVIEW_REQUEST, NotificationChannel.TELEGRAM)
+                    when (decision) {
                         NotificationDispatchService.Decision.SEND -> {
                             // Mark handled BEFORE sending (at-most-once): notifyClientReviewRequest
                             // is a direct Telegram send with no per-delivery dedup, so marking AFTER
@@ -122,6 +124,11 @@ class ReviewRequestScheduler(
                             deferred++
                         }
                     }
+                    // C2: in-app review card, gated on the SAME decision (minus channel-off — an
+                    // in-app card isn't a Telegram message). Idempotent + best-effort: a card
+                    // failure must not fail the (already-delivered) review nudge for this item.
+                    runCatching { chatAutoCardService.postReviewCard(bookingId, clientId, decision) }
+                        .onFailure { log.warn("Review chat card failed for booking {}: {}", bookingId, it.message) }
                 } catch (e: InterruptedException) {
                     // Executor shutdown mid-tick: restore the flag + abort cleanly.
                     Thread.currentThread().interrupt()

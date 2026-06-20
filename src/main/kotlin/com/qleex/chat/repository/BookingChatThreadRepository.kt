@@ -29,6 +29,19 @@ interface BookingChatThreadRepository : JpaRepository<BookingChatThread, UUID> {
     fun findThreadsForUser(userId: UUID, pageable: Pageable): List<BookingChatThread>
 
     /**
+     * C2 (rebook auto-card): the most recent thread for a (client, master-profile) pair. The
+     * rebook reminder carries no bookingId — it targets the relationship — so we post the nudge
+     * into the thread of their last shared booking. Ordered by the booking start; caller takes
+     * the first via PageRequest.of(0, 1). Empty when the pair never had a chat thread.
+     */
+    @Query(
+        """SELECT t FROM BookingChatThread t
+           WHERE t.booking.client.id = :clientId AND t.booking.master.id = :masterProfileId
+           ORDER BY t.booking.startsAt DESC""",
+    )
+    fun findLatestForRelationship(clientId: UUID, masterProfileId: UUID, pageable: Pageable): List<BookingChatThread>
+
+    /**
      * Self-heal the denormalized last-message cache: recompute from the chronologically-latest
      * message per thread and update only the rows that have drifted. Returns the number of rows
      * corrected — exposed as a drift metric. Threads with no messages are left as NULL (correct).

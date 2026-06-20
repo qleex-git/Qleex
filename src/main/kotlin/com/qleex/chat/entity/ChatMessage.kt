@@ -2,6 +2,7 @@ package com.qleex.chat.entity
 
 import com.qleex.chat.enums.ChatMessageType
 import com.qleex.chat.enums.ChatMessageVisibility
+import com.qleex.chat.enums.ChatSystemAction
 import com.qleex.users.entity.User
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
@@ -55,6 +56,11 @@ class ChatMessage(
 
     @Column(name = "attachment_height")
     val attachmentHeight: Int? = null,
+
+    // C2: inline-action discriminator for SYSTEM auto-cards (review / rebook). NULL otherwise.
+    @Enumerated(EnumType.STRING)
+    @Column(name = "system_action")
+    val systemAction: ChatSystemAction? = null,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
