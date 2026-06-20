@@ -31,10 +31,6 @@ class JwtStompChannelInterceptor(
 
     private val log = LoggerFactory.getLogger(JwtStompChannelInterceptor::class.java)
 
-    // Per-session last-typing-frame timestamp (epoch ms) for the flood guard. Bounded by live
-    // sessions; entries are dropped on DISCONNECT.
-    private val lastTypingFrameMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
-
     override fun preSend(message: Message<*>, channel: MessageChannel): Message<*>? {
         val accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor::class.java)
             ?: return message
@@ -43,21 +39,24 @@ class JwtStompChannelInterceptor(
             StompCommand.CONNECT -> authenticate(accessor)
             StompCommand.SUBSCRIBE -> authorizeSubscription(accessor)
             StompCommand.SEND -> if (!allowSend(accessor)) return null // drop flooded typing frames
-            StompCommand.DISCONNECT -> accessor.sessionId?.let { lastTypingFrameMs.remove(it) }
             else -> {}
         }
         return message
     }
 
-    /** Flood guard: typing frames are ephemeral; cap them at one per [TYPING_MIN_INTERVAL_MS] per session. */
+    /**
+     * Flood guard: typing frames are ephemeral; cap them at one per [TYPING_MIN_INTERVAL_MS] per
+     * session. The throttle timestamp lives in the STOMP session attributes, so Spring reclaims it
+     * on session end (no manual cleanup / leak on abrupt disconnect).
+     */
     private fun allowSend(accessor: StompHeaderAccessor): Boolean {
         val dest = accessor.destination ?: return true
         if (!(dest.startsWith("/app/chat/") && dest.endsWith("/typing"))) return true
-        val sid = accessor.sessionId ?: return true
+        val attrs = accessor.sessionAttributes ?: return true // fail-open (best-effort guard)
         val now = clock.millis()
-        val last = lastTypingFrameMs[sid]
+        val last = attrs[TYPING_TS_ATTR] as? Long
         if (last != null && now - last < TYPING_MIN_INTERVAL_MS) return false
-        lastTypingFrameMs[sid] = now
+        attrs[TYPING_TS_ATTR] = now
         return true
     }
 
@@ -92,6 +91,7 @@ class JwtStompChannelInterceptor(
             "/user/queue/chat", "/user/queue/unread", "/user/queue/typing", "/user/queue/read",
         )
         const val TYPING_MIN_INTERVAL_MS = 1500L
+        const val TYPING_TS_ATTR = "chatLastTypingMs"
     }
 
     private fun authorizeSubscription(accessor: StompHeaderAccessor) {

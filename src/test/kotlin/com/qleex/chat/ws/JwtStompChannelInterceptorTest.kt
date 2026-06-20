@@ -89,11 +89,13 @@ class JwtStompChannelInterceptorTest {
     @Test
     fun `typing flood guard drops a rapid second frame in the same session`() {
         val interceptor = JwtStompChannelInterceptor(jwtService, clock)
+        val sessionAttrs = mutableMapOf<String, Any>() // shared across frames = same session
         fun typingSend(): org.springframework.messaging.Message<*> {
             val a = StompHeaderAccessor.create(StompCommand.SEND)
             a.setLeaveMutable(true)
             a.destination = "/app/chat/00000000-0000-0000-0000-0000000000bb/typing"
             a.sessionId = "sess-1"
+            a.sessionAttributes = sessionAttrs
             return MessageBuilder.createMessage(ByteArray(0), a.messageHeaders)
         }
         // Same fixed clock → second frame is within the throttle window and is dropped (null).
