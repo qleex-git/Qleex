@@ -57,6 +57,8 @@ data class ChatThreadInfoDto(
     // Read-receipt signal: the other participant's last-read timestamp. A message of mine
     // with createdAt <= peerLastReadAt has been read (✓✓). Null until the peer reads anything.
     val peerLastReadAt: Instant? = null,
+    /** Pair-level block active (either side) — input is disabled, a banner is shown. */
+    val blocked: Boolean = false,
 )
 
 data class ChatMessagesResponseDto(

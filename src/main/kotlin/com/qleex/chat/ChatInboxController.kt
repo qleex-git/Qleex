@@ -40,6 +40,25 @@ class ChatInboxController(
     ): ResponseEntity<ApiResponse<ChatUnreadTotalDto>> =
         ResponseEntity.ok(ApiResponse.success(chatService.getUnreadTotal(user)))
 
+    /** Block the other participant (pair-level — across all bookings with them). */
+    @PostMapping("/threads/{bookingId}/block")
+    fun block(
+        @AuthenticationPrincipal user: User,
+        @PathVariable bookingId: UUID,
+    ): ResponseEntity<ApiResponse<Nothing>> {
+        chatService.blockPeer(user, bookingId)
+        return ResponseEntity.ok(ApiResponse.success(null))
+    }
+
+    @PostMapping("/threads/{bookingId}/unblock")
+    fun unblock(
+        @AuthenticationPrincipal user: User,
+        @PathVariable bookingId: UUID,
+    ): ResponseEntity<ApiResponse<Nothing>> {
+        chatService.unblockPeer(user, bookingId)
+        return ResponseEntity.ok(ApiResponse.success(null))
+    }
+
     /** Toggle a per-thread inbox preference. action ∈ {mute, pin, archive}. */
     @PostMapping("/threads/{bookingId}/{action}")
     fun toggle(

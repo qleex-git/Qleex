@@ -24,6 +24,7 @@ data class ChatInboxRowDto(
     val chatWritable: Boolean,
     val muted: Boolean = false,
     val pinned: Boolean = false,
+    val blocked: Boolean = false,
 )
 
 data class ChatInboxPageDto(

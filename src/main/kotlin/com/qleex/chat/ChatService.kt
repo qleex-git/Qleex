@@ -60,6 +60,8 @@ class ChatService(
     private val realtimePublisher: com.qleex.chat.ws.ChatRealtimePublisher? = null,
     // Optional (trailing-default for test fixtures). Records master chat-reply latency (A).
     private val masterProfileRepository: com.qleex.masters.repository.MasterProfileRepository? = null,
+    // Optional (trailing-default). Pair-level block gate (D).
+    private val chatBlockService: com.qleex.chat.block.ChatBlockService? = null,
 ) {
     private val log = LoggerFactory.getLogger(ChatService::class.java)
 
@@ -104,6 +106,10 @@ class ChatService(
 
         if (!chatPolicy.canWrite(user, booking, now)) {
             throw AccessDeniedException("Чат недоступен для этой записи")
+        }
+        // D — pair-level block: neither side can send once either has blocked the other.
+        if (isPairBlocked(booking)) {
+            throw BusinessRuleException("Сообщения в этом чате заблокированы")
         }
 
         val trimmed = dto.message.trim()
@@ -210,7 +216,8 @@ class ChatService(
         text: String,
         visibility: ChatMessageVisibility,
         clientMessageId: UUID,
-    ): ChatMessage {
+    ): ChatMessage? {
+        if (isPairBlocked(booking)) return null // don't post cards into a blocked pair
         val thread = getOrCreateThread(booking)
 
         messageRepository.findByThreadIdAndClientMessageId(thread.id!!, clientMessageId)?.let { return it }
@@ -247,8 +254,24 @@ class ChatService(
         clientMessageId: UUID,
     ): Boolean {
         val booking = bookingRepository.findById(bookingId).orElse(null) ?: return false
-        postSystemMessage(booking, text, visibility, clientMessageId)
-        return true
+        return postSystemMessage(booking, text, visibility, clientMessageId) != null
+    }
+
+    /** Block the OTHER participant of this booking's pair (pair-level, applies across all threads). */
+    @Transactional
+    fun blockPeer(user: User, bookingId: UUID) {
+        val booking = bookingRepository.findById(bookingId).orElseThrow { NotFoundException("Запись не найдена") }
+        if (!chatPolicy.canRead(user, booking)) throw AccessDeniedException("Чат недоступен для этой записи")
+        val targetId = if (booking.client.id == user.id) booking.master.user.id else booking.client.id
+        targetId?.let { chatBlockService?.block(user.id!!, it) }
+    }
+
+    @Transactional
+    fun unblockPeer(user: User, bookingId: UUID) {
+        val booking = bookingRepository.findById(bookingId).orElseThrow { NotFoundException("Запись не найдена") }
+        if (!chatPolicy.canRead(user, booking)) throw AccessDeniedException("Чат недоступен для этой записи")
+        val targetId = if (booking.client.id == user.id) booking.master.user.id else booking.client.id
+        targetId?.let { chatBlockService?.unblock(user.id!!, it) }
     }
 
     @Transactional(readOnly = true)
@@ -273,6 +296,7 @@ class ChatService(
                     chatWritableUntil = chatPolicy.chatWritableUntil(booking),
                     chatClosed = false,
                     unreadCount = 0,
+                    blocked = isPairBlocked(booking),
                 ),
             )
         }
@@ -310,6 +334,7 @@ class ChatService(
                 chatClosed = thread.status == ChatThreadStatus.CLOSED,
                 unreadCount = unreadCount,
                 peerLastReadAt = peerLastReadAt(thread.id!!, booking, user),
+                blocked = isPairBlocked(booking),
             ),
         )
     }
@@ -365,6 +390,7 @@ class ChatService(
             chatClosed = thread?.status == ChatThreadStatus.CLOSED,
             unreadCount = if (thread != null) getUnreadCountForThread(thread.id!!, user.id!!) else 0,
             peerLastReadAt = thread?.let { peerLastReadAt(it.id!!, booking, user) },
+            blocked = isPairBlocked(booking),
         )
     }
 
@@ -442,6 +468,7 @@ class ChatService(
         val threads = threadRepository.findThreadsForUser(user.id!!, PageRequest.of(0, 500))
         val prefs = prefRepository.findAllByUserId(user.id!!).associateBy { it.threadId }
         val unreadMap = getUnreadCountForBookings(user.id!!, threads.map { it.booking.id!! })
+        val blockedPeers = chatBlockService?.blockedPeerIds(user.id!!) ?: emptySet()
         val now = Instant.now(clock)
         val query = q?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         val wantArchived = filter == "archived"
@@ -506,6 +533,7 @@ class ChatService(
                 chatWritable = chatPolicy.canWrite(user, booking, now),
                 muted = pref?.muted == true,
                 pinned = pref?.pinnedAt != null,
+                blocked = peer.id in blockedPeers,
             )
             pref to row
         }
@@ -624,6 +652,13 @@ class ChatService(
             threadRepository.findByBookingId(booking.id!!)
                 ?: throw e // should not happen: the constraint fired but the row is gone
         }
+    }
+
+    private fun isPairBlocked(booking: com.qleex.bookings.entity.Booking): Boolean {
+        val svc = chatBlockService ?: return false
+        val clientId = booking.client.id ?: return false
+        val masterUserId = booking.master.user.id ?: return false
+        return svc.isBlockedBetween(clientId, masterUserId)
     }
 
     /** The other participant's last-read timestamp — drives the sender's read receipt. */

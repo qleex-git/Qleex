@@ -57,6 +57,8 @@ class ChatServiceTest {
 
     @Mock lateinit var masterProfileRepository: com.qleex.masters.repository.MasterProfileRepository
 
+    @Mock lateinit var chatBlockService: com.qleex.chat.block.ChatBlockService
+
     @Mock lateinit var valueOps: ValueOperations<String, String>
 
     private lateinit var chatService: ChatService
@@ -145,6 +147,7 @@ class ChatServiceTest {
             prefRepository,
             fixedClock,
             masterProfileRepository = masterProfileRepository,
+            chatBlockService = chatBlockService,
         )
     }
 
@@ -308,6 +311,19 @@ class ChatServiceTest {
         chatService.sendMessage(clientUser, bookingId, SendChatMessageDto(message = "Hello", clientMessageId = clientMsgId))
         verify(messageRepository, never()).save(any<ChatMessage>())
         verify(outboxService, never()).publish(any())
+    }
+
+    @Test
+    fun `sendMessage rejected when the client-master pair is blocked (pair-level, any booking)`() {
+        val booking = testBooking(status = BookingStatus.CONFIRMED)
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(chatBlockService.isBlockedBetween(clientId, masterUserId)).thenReturn(true)
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            chatService.sendMessage(clientUser, bookingId, SendChatMessageDto(message = "Привет"))
+        }
+        assertTrue(ex.message!!.contains("заблокированы"))
+        verify(messageRepository, never()).save(any<ChatMessage>())
     }
 
     @Test
