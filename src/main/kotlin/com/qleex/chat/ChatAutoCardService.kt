@@ -72,6 +72,9 @@ class ChatAutoCardService(
         val thread = threadRepository
             .findLatestForRelationship(event.clientId, event.masterProfileId, PageRequest.of(0, 1))
             .firstOrNull()
+        // Safe without an enclosing @Transactional: booking_id FK is on booking_chat_threads (the
+        // owning side), so Hibernate populates the proxy identifier at row hydration — reading
+        // `.id` returns the FK value without triggering a SELECT (no LazyInitializationException).
         val bookingId = thread?.booking?.id
         if (bookingId == null) {
             suppressed("no_thread")

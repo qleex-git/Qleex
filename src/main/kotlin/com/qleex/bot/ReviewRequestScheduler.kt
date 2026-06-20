@@ -100,6 +100,12 @@ class ReviewRequestScheduler(
                 // preferable to a duplicate prompt). Failures are counted either way.
                 try {
                     val decision = dispatchService.shouldDispatch(clientId, NotificationType.REVIEW_REQUEST, NotificationChannel.TELEGRAM)
+                    // C2: post the in-app review card FIRST — before the Telegram send, which can
+                    // throw and abort the item. The card is idempotent + gated internally on the
+                    // SAME decision (minus channel-off), so doing it up front never double-posts and
+                    // a Telegram failure no longer silently drops the card.
+                    runCatching { chatAutoCardService.postReviewCard(bookingId, clientId, decision) }
+                        .onFailure { log.warn("Review chat card failed for booking {}: {}", bookingId, it.message) }
                     when (decision) {
                         NotificationDispatchService.Decision.SEND -> {
                             // Mark handled BEFORE sending (at-most-once): notifyClientReviewRequest
@@ -124,11 +130,6 @@ class ReviewRequestScheduler(
                             deferred++
                         }
                     }
-                    // C2: in-app review card, gated on the SAME decision (minus channel-off — an
-                    // in-app card isn't a Telegram message). Idempotent + best-effort: a card
-                    // failure must not fail the (already-delivered) review nudge for this item.
-                    runCatching { chatAutoCardService.postReviewCard(bookingId, clientId, decision) }
-                        .onFailure { log.warn("Review chat card failed for booking {}: {}", bookingId, it.message) }
                 } catch (e: InterruptedException) {
                     // Executor shutdown mid-tick: restore the flag + abort cleanly.
                     Thread.currentThread().interrupt()
