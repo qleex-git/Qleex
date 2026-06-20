@@ -197,6 +197,11 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     ): Boolean
     fun existsByMasterIdAndClientId(masterId: UUID, clientId: UUID): Boolean
 
+    // Walk-in dup-lookup (A2): most-recent booking with this master (any status) for "last visit",
+    // and the most-recent COMPLETED one to pre-select the last service.
+    fun findFirstByMasterIdAndClientIdOrderByStartsAtDesc(masterId: UUID, clientId: UUID): Booking?
+    fun findFirstByMasterIdAndClientIdAndStatusOrderByStartsAtDesc(masterId: UUID, clientId: UUID, status: BookingStatus): Booking?
+
     fun countByMasterId(masterId: UUID): Long
 
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.status = :status")

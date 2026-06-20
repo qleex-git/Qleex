@@ -1,0 +1,187 @@
+package com.qleex.bookings
+
+import com.qleex.auth.AccountContext
+import com.qleex.auth.registration.RegistrationService
+import com.qleex.auth.sender.PhoneNormalizer
+import com.qleex.audit.AuditService
+import com.qleex.bookings.dto.BookingDto
+import com.qleex.bookings.dto.WalkInBookingDto
+import com.qleex.bookings.entity.Booking
+import com.qleex.bookings.entity.BookingServiceItem
+import com.qleex.bookings.enums.BookingSource
+import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.repository.BookingRepository
+import com.qleex.common.TextNormalizer
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
+import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.users.entity.User
+import com.qleex.users.enums.AuthProvider
+import com.qleex.users.repository.UserRepository
+import io.micrometer.core.instrument.MeterRegistry
+import org.slf4j.LoggerFactory
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import tools.jackson.databind.ObjectMapper
+import java.time.Clock
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+
+/**
+ * MASTER-initiated walk-in booking (the client is physically present).
+ *
+ * Distinct from [BookingService.createBooking] (the client online flow): it bypasses the
+ * email / abuse-counter / lead-time guards (a walk-in is "now", and a phone-stub has no
+ * email), identifies the client by an existing CRM id OR a phone (find-or-create a minimal
+ * stub), and stamps `source = WALK_IN` / `status = CONFIRMED`. It KEEPS the slot-overlap
+ * authority (`assertBookable` + the gist EXCLUDE) so a walk-in can't double-book.
+ *
+ * A phone-stub created here auto-promotes for free: a later real phone-OTP verify matches
+ * the same `UserAuthIdentity(PHONE, +7…)` and reuses the User (the `Existing` branch in the
+ * registration flow), inheriting this booking.
+ */
+@Service
+class WalkInBookingService(
+    private val bookingRepository: BookingRepository,
+    private val masterProfileRepository: MasterProfileRepository,
+    private val serviceBundleResolver: ServiceBundleResolver,
+    private val slotAvailabilityService: SlotAvailabilityService,
+    private val bookingReadEnrichmentService: BookingReadEnrichmentService,
+    private val registrationService: RegistrationService,
+    private val userRepository: UserRepository,
+    private val auditService: AuditService,
+    private val meterRegistry: MeterRegistry,
+    private val objectMapper: ObjectMapper,
+    private val clock: Clock,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    companion object {
+        /** A walk-in may be logged at most this far in the past (e.g. a visit being recorded a
+         *  few hours late). Prevents back-dating bookings to arbitrary historical dates. */
+        const val PAST_WINDOW_HOURS = 12L
+    }
+
+    @Transactional
+    fun createWalkIn(masterUser: User, dto: WalkInBookingDto): BookingDto {
+        val master = masterProfileRepository.findByUserId(requireNotNull(masterUser.id) { "master user not persisted" })
+            ?: throw NotFoundException("Профиль мастера не найден")
+        val masterId = requireNotNull(master.id) { "master profile not persisted" }
+
+        // Past-bound: a walk-in is the present, not history. Allow a short late-logging window
+        // and forward scheduling within the master's normal horizon.
+        val now = Instant.now(clock)
+        if (dto.startsAt.isBefore(now.minus(PAST_WINDOW_HOURS, ChronoUnit.HOURS))) {
+            throw BusinessRuleException("Запись «вживую» нельзя создать задним числом более чем на $PAST_WINDOW_HOURS ч")
+        }
+        if (dto.startsAt.isAfter(now.plus(master.maxAdvanceDays.toLong(), ChronoUnit.DAYS))) {
+            throw BusinessRuleException("Слишком далеко вперёд для записи «вживую»")
+        }
+
+        val (client, stubCreated) = resolveClient(dto, masterId)
+
+        val bundle = serviceBundleResolver.resolve(dto.serviceId, dto.additionalServiceIds, masterId)
+        val service = bundle.services.first()
+        val endsAt = dto.startsAt.plusSeconds(bundle.totalDurationSeconds)
+
+        // Same slot authority as a normal booking — a walk-in cannot double-book the master.
+        slotAvailabilityService.assertBookable(master, dto.startsAt, endsAt)
+
+        val primaryResolved = bundle.resolvedItems.first()
+        val booking = try {
+            bookingRepository.saveAndFlush(
+                Booking(
+                    client = client,
+                    master = master,
+                    service = service,
+                    startsAt = dto.startsAt,
+                    endsAt = endsAt,
+                    // A walk-in is confirmed by the master's action; they complete/no-show it later.
+                    status = BookingStatus.CONFIRMED,
+                    source = BookingSource.WALK_IN,
+                    servicePriceSnapshotKopecks = bundle.totalPriceKopecks,
+                    clientRequest = TextNormalizer.normalizeOrNull(dto.clientRequest, 500),
+                    bookingNumber = bookingRepository.nextBookingNumber(),
+                    variant = primaryResolved.variant,
+                    variantNameSnapshot = primaryResolved.variant?.name,
+                )
+            )
+        } catch (ex: DataIntegrityViolationException) {
+            if (BookingConstraintHelper.isOverlapViolation(ex)) {
+                throw BusinessRuleException("Это время уже занято. Попробуйте другой слот")
+            }
+            throw ex
+        }
+
+        bundle.resolvedItems.forEachIndexed { index, resolved ->
+            booking.serviceItems.add(
+                BookingServiceItem(
+                    booking = booking, service = resolved.service,
+                    serviceName = resolved.service.name,
+                    priceKopecks = resolved.effectivePriceKopecks,
+                    durationMinutes = resolved.effectiveDurationMinutes,
+                    sortOrder = index,
+                    variantId = resolved.variant?.id,
+                    variantName = resolved.variant?.name,
+                )
+            )
+        }
+        bookingRepository.save(booking)
+
+        meterRegistry.counter("bookings.walkin_created", "stub", stubCreated.toString()).increment()
+        val bookingId = requireNotNull(booking.id) { "persisted booking has no id" }
+
+        // Audit the walk-in (and any stub creation) — the cross-account-safety trail. We log the
+        // client id + whether a stub was created, NOT the raw phone (PII minimisation).
+        auditService.log(
+            "BOOKING_WALK_IN_CREATED", masterUser.id, "BOOKING", bookingId.toString(),
+            objectMapper.writeValueAsString(
+                mapOf(
+                    "clientId" to client.id,
+                    "stubCreated" to stubCreated,
+                    "serviceId" to dto.serviceId,
+                    "startsAt" to dto.startsAt,
+                    "source" to BookingSource.WALK_IN.name,
+                ),
+            ),
+        )
+
+        // NOTE: no BookingCreated outbox event is published. A walk-in is the master's own
+        // action (a self "new booking" push would be noise) and the client is typically an
+        // unconsented phone-stub with no channel. `notifyClient` is accepted for forward-compat
+        // but client confirmation (consent-gated, TRANSACTIONAL_UNTRACKED) is a deliberate
+        // fast-follow; the booking surfaces on the calendar via refetch regardless.
+        return bookingReadEnrichmentService.assembleDto(booking)
+    }
+
+    /** Resolve the booking's client: an existing CRM user, or a find-or-create phone-stub. */
+    private fun resolveClient(dto: WalkInBookingDto, masterId: UUID): Pair<User, Boolean> {
+        // Exactly one of clientId / clientPhone — never silently prefer one and drop the other.
+        if (dto.clientId != null && !dto.clientPhone.isNullOrBlank()) {
+            throw BusinessRuleException("Укажите либо клиента из списка, либо телефон — не оба сразу")
+        }
+        dto.clientId?.let { id ->
+            val user = userRepository.findById(id).orElseThrow { NotFoundException("Клиент не найден") }
+            // Ownership gate: a `clientId` may only reference an EXISTING client of this master
+            // (the picker only shows the master's own clients). A genuinely new client comes in via
+            // the phone path. Without this, a master could link an arbitrary user id to their booking.
+            if (!bookingRepository.existsByMasterIdAndClientId(masterId, requireNotNull(user.id))) {
+                throw NotFoundException("Клиент не найден")
+            }
+            return user to false
+        }
+        val rawPhone = dto.clientPhone?.takeIf { it.isNotBlank() }
+            ?: throw BusinessRuleException("Укажите телефон клиента или выберите из списка")
+        val normalized = PhoneNormalizer.normalize(rawPhone) // throws OTP_INVALID_IDENTIFIER on a bad number
+        val (user, isNew) = registrationService.findOrCreateUser(AuthProvider.PHONE, normalized, AccountContext.CLIENT)
+        // Name only a brand-new stub (never overwrite a real registered user's name with a
+        // master-typed label — that would be a cross-account write on a mistyped number).
+        if (isNew && !dto.clientName.isNullOrBlank()) {
+            user.name = dto.clientName.trim()
+            userRepository.save(user)
+        }
+        return user to isNew
+    }
+}

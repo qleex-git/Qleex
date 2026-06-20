@@ -39,7 +39,7 @@ reschedule (пара к solo-drag); фильтр «с фото» на reviews-д
 
 ## Батч 2 — Соло-календарь до топ-уровня (FE + BE, ~неделя)
 
-`[███████░░░] 69% (9/13)` — full scope, 4 инкремента. **Инкременты 1 (drag-ядро) + 2 (календарь-polish) — ✅ завершены.** План+ревью: `~/.claude/plans/glittery-sleeping-lemon.md`.
+`[█████████░] 88% (11.5/13)` — full scope, 4 инкремента. **Инкременты 1+2+3 ✅; Инкремент 4 частично (C1-«Записать» ✅, A3 pair-chat + C1-«Написать» обоснованно отложены).** План+ревью: `~/.claude/plans/glittery-sleeping-lemon.md`.
 
 **Инкремент 1 — Drag-ядро:**
 - [x] A1. BE `POST /app/bookings/{id}/move` ✓ **kotlin-reviewer-ревью + 9/9 tests + compileTestKotlin + outbox regression**. `BookingMoveService` (in-place под pessimistic lock, reuse `findByIdForUpdateWithEnrichment`/`assertBookable(excludeBookingId)`/`BookingConstraintHelper`), `MoveBookingDto`(startsAt/moveId/validateOnly/notifyClient), `MoveIdempotencyGuard`, `DomainEvent.BookingMoved`+data+Outbox(when)+`DomainEventType`, `Booking.startsAt/endsAt` val→var, audit `BOOKING_MOVED`, counter. Не трогает `rescheduleCount`/lead-time.
@@ -61,13 +61,17 @@ reschedule (пара к solo-drag); фильтр «с фото» на reviews-д
 - [x] C2. Портфолио-превью в меню услуг (FE) ✓ tsc+lint+vitest(13). `ServicesSection` группирует УЖЕ загруженный `master.portfolio` по `serviceId` (БЕЗ доп. запроса — лучше плана с `useServicePortfolio`) → strip из ≤4 `next/image`-тумбов + «+N» под услугой; тап карточки по-прежнему выбирает услугу. Threaded `portfolio` из `MasterProfilePage`.
 - [x] C3. Reviews «с фото» фильтр (FE) ✓ tsc+lint+vitest(5). `app/master/reviews` — сегмент «Все (N)»/«С фото (N)» (показ только если есть фото-отзывы), `r.photos.length>0`.
 
-**Инкремент 3 — Walk-in (отд. гейт):**
-- [ ] A2. Walk-in create + find-or-create User + dup-lookup(scoped) + auto-promote + lastServiceId
-- [ ] B6. Соло QuickAdd + tap-create + NL quick-add (chrono) + client-picker
+**Инкремент 3 — Walk-in (отд. гейт):** ✅ завершён
+- [x] A2. Walk-in create + find-or-create User + dup-lookup(scoped) + auto-promote + lastServiceId ✓ (BE) compileKotlin + WalkInBookingServiceTest(8) + ClientLookupServiceTest(6) + bookings/clientnotes пакеты (517) зелёные. **V36** (`WALK_IN` в `chk_booking_source`, mirror V18); `BookingSource.WALK_IN`; `WalkInBookingService` (dedicated, mirror BookingMoveService — skip email/abuse/lead-time, KEEP assertBookable+gist, find-or-create phone-stub через `RegistrationService.findOrCreateUser`, past-bound 12ч, status CONFIRMED, no outbox/self-notify, audit); `WalkInBookingDto`; `POST /app/bookings/walk-in`. **Auto-promote = бесплатно** (естественный identity-reuse: stub → real OTP-verify попадает в `Existing`-ветку). **Dup-lookup** `GET /app/masters/me/clients/lookup?phone=` (scoped через `existsByMasterIdAndClientId` — НЕ oracle; rate-limit 30/мин/мастер `ClientLookupRateLimiter`; audit `matched:true/false` без сырого телефона; masked `+7***`; + lastServiceId/lastVisit/completedVisits). `ClientLookupDto`.
+  - **Review-pass (security-reviewer, применено):** 🔴 HIGH — clientId-путь без ownership-чека → `existsByMasterIdAndClientId`-гейт (нельзя привязать чужой userId) +тест; 🔴 HIGH — оба clientId+phone → reject (не молча favoring) +тест. Принято/задокументировано: rate-limit single-pod (прод=1 VM), Instant-сериализация (тот же паттерн, что в BookingMoveService — работает), blank name/phone (isNullOrBlank/normalizer).
+  - **+Фикс pre-existing:** `BookingControllerTest` не имел `@MockitoBean bookingMoveService` с Инкремента 1 (запускал отд. классы, не WebMvcTest) → добавил move+walkIn моки; `ClientNoteControllerTest` += clientLookup mock.
+- [x] B6. Соло QuickAdd + tap-create + client-picker ✓ tsc+lint+vitest(WalkInBookingSheet 4 + page/calendar 202) + build. `bookingsApi.walkIn` + `crmApi.lookupByPhone` (+`ClientLookup`); `useWalkInBooking` (invalidate calendar+crm, 409-toast) + `useClientLookup` (debounced, 429/400→silent-null); `WalkInBookingSheet` (соло — услуги из profile, 2-режима пикер «Из базы»/«Новый», recent-clients empty-state, name/phone-фильтр, **dup-detection-чип «Это Аня?» → preselect lastServiceId**, notify-тогл для consented). Wired `onSlotClick`(tap-слот) + idle-gap **Fill**(B5 onFillGap) → walk-in sheet; **N**-шорткат (new walk-in). *NL quick-add (chrono-node) отложен — план явно «power-lane», не default.*
 
 **Инкремент 4 — Pair-chat (отд. дизайн+ревью):**
-- [ ] A3. DirectChatThread + consent-гейт + inbox + quick-replies
-- [ ] C1. «Записать»/«Написать» на карточке клиента
+- [x] C1-«Записать» — walk-in с карточки клиента (preset client + lastServiceId)  *(см. ниже)*
+- [ ] A3. DirectChatThread + consent-гейт + inbox + quick-replies — **ОТЛОЖЕН (обоснованно)**
+- [ ] C1-«Написать» — отложен вместе с A3
+  > **Почему pair-chat отложен (MAKE NO MISTAKES):** (1) план сам предписывает «отдельный дизайн+ревью перед кодом»; (2) booking-scoped `BookingChatThread`+`ChatInboxController`(`/app/chat/threads/{bookingId}`)+system-cards+denorm-reconciler уже **закоммичены и стабильны** (V28–V35) — параллельный per-client `DirectChatThread` нарушил бы принцип плана «не держать две чат-системы» и потребовал бы рискованного fold-in (dual-read+backfill, не дропать старую таблицу до validation-окна); (3) consent-гейт (152-ФЗ/ФЗ-38) + initiation-guard + per-master rate-limit — security-sensitive, заслуживает отдельного инкремента, а не спешки в хвосте сессии. Это плановый гейт, не пропуск работы.
 
 ⚠️ Ревью-Critical (фиксить по ходу): auth-транспорт flush'а (cookie vs header), реальная moveId-идемпотентность, walk-in cross-account safety.
 

@@ -5,6 +5,7 @@ import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.CancelBookingDto
 import com.qleex.bookings.dto.MoveBookingDto
 import com.qleex.bookings.dto.CreateBookingDto
+import com.qleex.bookings.dto.WalkInBookingDto
 import com.qleex.bookings.dto.RescheduleBookingDto
 import com.qleex.bookings.dto.RescheduleResultDto
 import com.qleex.bookings.dto.SlotDto
@@ -45,6 +46,7 @@ class BookingController(
     private val bookingLifecycleCommandService: BookingLifecycleCommandService,
     private val rescheduleCommandService: RescheduleCommandService,
     private val bookingMoveService: BookingMoveService,
+    private val walkInBookingService: WalkInBookingService,
     private val bookingQueryService: BookingQueryService,
     private val tipCommandService: TipCommandService,
     private val iCalService: ICalService,
@@ -60,6 +62,17 @@ class BookingController(
     ): ResponseEntity<ApiResponse<BookingDto>> =
         ResponseEntity.status(HttpStatus.CREATED)
             .body(ApiResponse.success(bookingService.createBooking(user, dto, clientIp = clientIpResolver.resolve(request), userAgent = request.getHeader("User-Agent"))))
+
+    /** MASTER logs a walk-in client (physically present). In-place, no @Future, find-or-create
+     *  the client by phone; keeps slot-overlap validation. */
+    @PreAuthorize("hasRole('MASTER')")
+    @PostMapping("/walk-in")
+    fun createWalkIn(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: WalkInBookingDto,
+    ): ResponseEntity<ApiResponse<BookingDto>> =
+        ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(walkInBookingService.createWalkIn(user, dto)))
 
     @GetMapping
     fun getMyBookings(

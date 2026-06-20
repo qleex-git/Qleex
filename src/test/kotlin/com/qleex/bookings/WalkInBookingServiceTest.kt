@@ -1,0 +1,212 @@
+package com.qleex.bookings
+
+import com.qleex.audit.AuditService
+import com.qleex.auth.registration.RegistrationService
+import com.qleex.bookings.dto.WalkInBookingDto
+import com.qleex.bookings.entity.Booking
+import com.qleex.bookings.enums.BookingSource
+import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.repository.BookingRepository
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.fixtures.MasterTestFixtures
+import com.qleex.fixtures.TestIdHelper
+import com.qleex.masters.entity.MasterProfile
+import com.qleex.masters.entity.MasterService
+import com.qleex.testUser
+import com.qleex.users.entity.User
+import com.qleex.users.enums.AuthProvider
+import com.qleex.users.enums.Role
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.*
+import org.mockito.quality.Strictness
+import org.springframework.dao.DataIntegrityViolationException
+import java.math.BigDecimal
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.Optional
+import java.util.UUID
+
+@ExtendWith(MockitoExtension::class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class WalkInBookingServiceTest {
+
+    @Mock lateinit var bookingRepository: BookingRepository
+    @Mock lateinit var masterProfileRepository: com.qleex.masters.repository.MasterProfileRepository
+    @Mock lateinit var serviceBundleResolver: ServiceBundleResolver
+    @Mock lateinit var slotAvailabilityService: SlotAvailabilityService
+    @Mock lateinit var registrationService: RegistrationService
+    @Mock lateinit var userRepository: com.qleex.users.repository.UserRepository
+    @Mock lateinit var auditService: AuditService
+
+    // Real enrichment with mocked sub-deps (assembleDto has default params) — same as BookingMoveServiceTest.
+    @Mock lateinit var reviewRepository: com.qleex.reviews.repository.ReviewRepository
+    @Mock lateinit var clientNoteRepository: com.qleex.clientnotes.ClientNoteRepository
+    @Mock lateinit var clientTagAssignmentRepository: com.qleex.clientnotes.ClientTagAssignmentRepository
+    @Mock lateinit var clientCrmAssembler: com.qleex.clientnotes.ClientCrmAssembler
+    @Mock lateinit var chatService: com.qleex.chat.ChatService
+    @Mock lateinit var userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository
+    @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
+    @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
+    private val chatPolicy = com.qleex.chat.BookingChatPolicy()
+
+    private val meterRegistry = SimpleMeterRegistry()
+    private val objectMapper = tools.jackson.databind.json.JsonMapper.builder().build()
+
+    private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000001")
+    private val masterUserId = UUID.fromString("00000000-0000-0000-0000-000000000002")
+    private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
+    private val serviceId = UUID.fromString("00000000-0000-0000-0000-000000000020")
+    private val bookingId = UUID.fromString("00000000-0000-0000-0000-000000000040")
+
+    private val masterUser = testUser(id = masterUserId, role = Role.MASTER)
+
+    // now = 2026-06-01T12:00:00Z; a walk-in "now".
+    private val clock = Clock.fixed(Instant.parse("2026-06-01T12:00:00Z"), ZoneOffset.UTC)
+    private val walkInStart = Instant.parse("2026-06-01T12:00:00Z")
+
+    private lateinit var svc: MasterService
+    private lateinit var master: MasterProfile
+    private lateinit var service: WalkInBookingService
+
+    @BeforeEach
+    fun setUp() {
+        master = MasterTestFixtures.masterProfile(user = masterUser, timezone = "Europe/Moscow", id = masterId).apply {
+            platformFeePercent = BigDecimal.ZERO
+        }
+        svc = MasterTestFixtures.masterService(master = master, id = serviceId)
+
+        val enrichment = BookingReadEnrichmentService(
+            reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler,
+            chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository,
+            bookingRepository, clock,
+        )
+        service = WalkInBookingService(
+            bookingRepository, masterProfileRepository, serviceBundleResolver, slotAvailabilityService,
+            enrichment, registrationService, userRepository, auditService, meterRegistry, objectMapper, clock,
+        )
+
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
+        whenever(serviceBundleResolver.resolve(eq(serviceId), anyOrNull(), eq(masterId), anyOrNull(), anyOrNull()))
+            .thenReturn(
+                ServiceBundleResolver.ServiceBundle(
+                    services = listOf(svc),
+                    totalDurationSeconds = svc.durationMinutes * 60L,
+                    totalPriceKopecks = svc.priceKopecks,
+                    resolvedItems = listOf(
+                        ServiceBundleResolver.ResolvedItem(svc, svc.priceKopecks, svc.durationMinutes, null),
+                    ),
+                ),
+            )
+        whenever(bookingRepository.nextBookingNumber()).thenReturn(1L)
+        whenever(bookingRepository.saveAndFlush(any<Booking>())).thenAnswer {
+            val b = it.arguments[0] as Booking
+            TestIdHelper.setId(b, bookingId)
+            b
+        }
+    }
+
+    private fun dto(
+        clientId: UUID? = null, clientPhone: String? = null, clientName: String? = null,
+        startsAt: Instant = walkInStart,
+    ) = WalkInBookingDto(serviceId = serviceId, startsAt = startsAt, clientId = clientId, clientPhone = clientPhone, clientName = clientName)
+
+    @Test
+    fun `walk-in for an existing client creates a CONFIRMED WALK_IN booking, audits, counts`() {
+        val existing = testUser(id = clientId, role = Role.CLIENT)
+        whenever(userRepository.findById(clientId)).thenReturn(Optional.of(existing))
+        whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientId)).thenReturn(true)
+
+        service.createWalkIn(masterUser, dto(clientId = clientId))
+
+        verify(bookingRepository).saveAndFlush(argThat<Booking> {
+            status == BookingStatus.CONFIRMED && source == BookingSource.WALK_IN && client.id == clientId
+        })
+        verify(registrationService, never()).findOrCreateUser(any(), any(), any())
+        verify(auditService).log(eq("BOOKING_WALK_IN_CREATED"), eq(masterUserId), eq("BOOKING"), any(), any(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
+        assertEquals(1.0, meterRegistry.counter("bookings.walkin_created", "stub", "false").count())
+    }
+
+    @Test
+    fun `walk-in by phone find-or-creates a stub and names a brand-new one`() {
+        val stub = testUser(id = clientId, role = Role.CLIENT)
+        whenever(registrationService.findOrCreateUser(eq(AuthProvider.PHONE), eq("+79991234567"), any()))
+            .thenReturn(stub to true)
+
+        service.createWalkIn(masterUser, dto(clientPhone = "89991234567", clientName = "Аня"))
+
+        assertEquals("Аня", stub.name)
+        verify(userRepository).save(stub)
+        assertEquals(1.0, meterRegistry.counter("bookings.walkin_created", "stub", "true").count())
+    }
+
+    @Test
+    fun `walk-in by phone reuses an existing user and never overwrites their name`() {
+        val existing = testUser(id = clientId, role = Role.CLIENT).apply { name = "Настоящее Имя" }
+        whenever(registrationService.findOrCreateUser(eq(AuthProvider.PHONE), eq("+79991234567"), any()))
+            .thenReturn(existing to false)
+
+        service.createWalkIn(masterUser, dto(clientPhone = "+79991234567", clientName = "Опечатка"))
+
+        assertEquals("Настоящее Имя", existing.name)
+        verify(userRepository, never()).save(any<User>())
+        assertEquals(1.0, meterRegistry.counter("bookings.walkin_created", "stub", "false").count())
+    }
+
+    @Test
+    fun `walk-in back-dated beyond the past window is rejected`() {
+        assertThrows(BusinessRuleException::class.java) {
+            service.createWalkIn(masterUser, dto(clientId = clientId, startsAt = walkInStart.minusSeconds(13 * 3600)))
+        }
+        verify(bookingRepository, never()).saveAndFlush(any<Booking>())
+    }
+
+    @Test
+    fun `walk-in with neither clientId nor phone is rejected`() {
+        assertThrows(BusinessRuleException::class.java) {
+            service.createWalkIn(masterUser, dto())
+        }
+        verify(bookingRepository, never()).saveAndFlush(any<Booking>())
+    }
+
+    @Test
+    fun `walk-in for a clientId that is NOT this master's client is rejected (no foreign linking)`() {
+        val foreign = testUser(id = clientId, role = Role.CLIENT)
+        whenever(userRepository.findById(clientId)).thenReturn(Optional.of(foreign))
+        whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientId)).thenReturn(false)
+
+        assertThrows(com.qleex.common.exception.NotFoundException::class.java) {
+            service.createWalkIn(masterUser, dto(clientId = clientId))
+        }
+        verify(bookingRepository, never()).saveAndFlush(any<Booking>())
+    }
+
+    @Test
+    fun `walk-in with both clientId and phone is rejected`() {
+        assertThrows(BusinessRuleException::class.java) {
+            service.createWalkIn(masterUser, dto(clientId = clientId, clientPhone = "+79991234567"))
+        }
+        verify(bookingRepository, never()).saveAndFlush(any<Booking>())
+    }
+
+    @Test
+    fun `slot overlap surfaces as a 409 business rule`() {
+        val existing = testUser(id = clientId, role = Role.CLIENT)
+        whenever(userRepository.findById(clientId)).thenReturn(Optional.of(existing))
+        whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientId)).thenReturn(true)
+        whenever(bookingRepository.saveAndFlush(any<Booking>()))
+            .thenThrow(DataIntegrityViolationException("no_master_double_booking"))
+
+        assertThrows(BusinessRuleException::class.java) {
+            service.createWalkIn(masterUser, dto(clientId = clientId))
+        }
+    }
+}

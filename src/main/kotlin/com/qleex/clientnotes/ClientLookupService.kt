@@ -1,0 +1,83 @@
+package com.qleex.clientnotes
+
+import com.qleex.audit.AuditService
+import com.qleex.auth.AccountContext
+import com.qleex.auth.IdentifierMasker
+import com.qleex.auth.sender.PhoneNormalizer
+import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.repository.BookingRepository
+import com.qleex.clientnotes.dto.ClientLookupDto
+import com.qleex.common.exception.NotFoundException
+import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.users.enums.AuthProvider
+import com.qleex.users.repository.UserAuthIdentityRepository
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.bind.annotation.ResponseStatus
+import org.springframework.http.HttpStatus
+
+/** 429 when a master probes the dup-lookup too fast. */
+@ResponseStatus(HttpStatus.TOO_MANY_REQUESTS)
+class LookupRateLimitedException(message: String) : RuntimeException(message)
+
+/**
+ * Walk-in phone dup-detection. Strictly scoped: returns a client ONLY when the normalised phone
+ * already belongs to one of THIS master's clients (≥1 booking together). A stranger's number — or
+ * a registered user who has never booked with this master — returns null, so the endpoint can't be
+ * used as a global phone→identity oracle. Rate-limited + audited.
+ */
+@Service
+class ClientLookupService(
+    private val masterProfileRepository: MasterProfileRepository,
+    private val userAuthIdentityRepository: UserAuthIdentityRepository,
+    private val bookingRepository: BookingRepository,
+    private val auditService: AuditService,
+    private val rateLimiter: ClientLookupRateLimiter,
+) {
+
+    @Transactional(readOnly = true)
+    fun lookupByPhone(masterUser: com.qleex.users.entity.User, rawPhone: String): ClientLookupDto? {
+        val master = masterProfileRepository.findByUserId(requireNotNull(masterUser.id))
+            ?: throw NotFoundException("Профиль мастера не найден")
+        val masterId = requireNotNull(master.id)
+
+        if (!rateLimiter.tryAcquire(masterId)) {
+            throw LookupRateLimitedException("Слишком много запросов — подождите минуту")
+        }
+
+        // Invalid number → 400 (the FE validates too); never reveals anything.
+        val normalized = PhoneNormalizer.normalize(rawPhone)
+
+        val identity = userAuthIdentityRepository
+            .findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, normalized, AccountContext.CLIENT)
+        val clientUser = identity?.user
+        // Scoping gate: only own clients. Mismatch or non-client → null, audited as a miss.
+        if (clientUser?.id == null || !bookingRepository.existsByMasterIdAndClientId(masterId, clientUser.id!!)) {
+            audit(masterUser.id, masterId, matched = false)
+            return null
+        }
+        val clientId = clientUser.id!!
+
+        val lastVisit = bookingRepository.findFirstByMasterIdAndClientIdOrderByStartsAtDesc(masterId, clientId)
+        val lastCompleted = bookingRepository
+            .findFirstByMasterIdAndClientIdAndStatusOrderByStartsAtDesc(masterId, clientId, BookingStatus.COMPLETED)
+        val completedVisits = bookingRepository
+            .countByClientIdAndMasterIdAndStatus(clientId, masterId, BookingStatus.COMPLETED)
+
+        audit(masterUser.id, masterId, matched = true)
+        return ClientLookupDto(
+            clientId = clientId,
+            name = clientUser.name,
+            maskedPhone = IdentifierMasker.mask(normalized),
+            lastVisitAt = lastVisit?.startsAt,
+            completedVisits = completedVisits,
+            lastServiceId = lastCompleted?.service?.id,
+        )
+    }
+
+    private fun audit(actorId: java.util.UUID?, masterId: java.util.UUID, matched: Boolean) {
+        // Never log the raw/normalised phone — only whether it matched an existing client.
+        auditService.log("CLIENT_PHONE_LOOKUP", actorId, "MASTER", masterId.toString(),
+            """{"matched":$matched}""")
+    }
+}

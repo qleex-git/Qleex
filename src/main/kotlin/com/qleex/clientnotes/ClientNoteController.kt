@@ -30,8 +30,17 @@ import java.util.UUID
 class ClientNoteController(
     private val clientNoteService: ClientNoteService,
     private val clientExportService: ClientExportService,
+    private val clientLookupService: ClientLookupService,
     private val clock: java.time.Clock,
 ) {
+    /** Walk-in dup-detection: is this phone already one of my clients? Null if not (scoped). */
+    @GetMapping("/clients/lookup")
+    fun lookupClientByPhone(
+        @AuthenticationPrincipal user: User,
+        @RequestParam phone: String,
+    ): ResponseEntity<ApiResponse<com.qleex.clientnotes.dto.ClientLookupDto?>> =
+        ResponseEntity.ok(ApiResponse.success(clientLookupService.lookupByPhone(user, phone)))
+
     @PutMapping("/client-notes/{clientId}")
     fun upsertNote(
         @AuthenticationPrincipal user: User,

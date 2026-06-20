@@ -32,6 +32,8 @@ class ClientNoteControllerTest {
 
     @MockitoBean lateinit var clientExportService: ClientExportService
 
+    @MockitoBean lateinit var clientLookupService: ClientLookupService
+
     @MockitoBean lateinit var jwtService: JwtService
 
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter

@@ -47,6 +47,10 @@ class BookingControllerTest {
 
     @MockitoBean lateinit var rescheduleCommandService: RescheduleCommandService
 
+    @MockitoBean lateinit var bookingMoveService: BookingMoveService
+
+    @MockitoBean lateinit var walkInBookingService: WalkInBookingService
+
     @MockitoBean lateinit var bookingQueryService: BookingQueryService
 
     @MockitoBean lateinit var tipCommandService: TipCommandService

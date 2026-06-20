@@ -24,4 +24,7 @@ enum class BookingSource {
     /** Client arrived via a link the master shared (`/m/{slug}?source=shared`). Lets a master see
      *  how many bookings their own shared link drove — the share-loop growth metric. */
     SHARED,
+
+    /** Master logged a walk-in client (physically present, no online booking) via solo quick-add. */
+    WALK_IN,
 }
