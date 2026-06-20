@@ -61,7 +61,7 @@ class PromoCodeServiceTest {
         code: String = "FRIEND10",
         type: PromoCodeType = PromoCodeType.REFERRAL_FRIEND,
         discountType: DiscountType = DiscountType.PERCENT,
-        discountValue: Int = 10,
+        discountValue: Long = 10,
         discountCapKopecks: Long? = null,
         minOrderKopecks: Long = 100_000L,
         maxUsesTotal: Int? = null,

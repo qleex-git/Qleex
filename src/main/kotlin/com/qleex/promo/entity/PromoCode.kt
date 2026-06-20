@@ -33,7 +33,9 @@ class PromoCode(
     val discountType: DiscountType,
 
     @Column(name = "discount_value", nullable = false)
-    val discountValue: Int,
+    // DB column is bigint; FIXED promos store kopecks, so Long avoids silent
+    // truncation above ~21.4M ₽ (project rule: money is Long, never Int).
+    val discountValue: Long,
 
     @Column(name = "discount_cap_kopecks")
     val discountCapKopecks: Long? = null,
