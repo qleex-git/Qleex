@@ -23,6 +23,7 @@ class JwtStompChannelInterceptorTest {
     @Mock lateinit var jwtService: JwtService
     @Mock lateinit var channel: MessageChannel
 
+    private val clock = java.time.Clock.fixed(java.time.Instant.parse("2025-06-01T08:00:00Z"), java.time.ZoneOffset.UTC)
     private val userId = UUID.fromString("00000000-0000-0000-0000-0000000000aa")
 
     private fun connectMessage(authHeader: String?): org.springframework.messaging.Message<*> {
@@ -45,7 +46,7 @@ class JwtStompChannelInterceptorTest {
         whenever(jwtService.isTokenValid("good")).thenReturn(true)
         whenever(jwtService.extractUserId("good")).thenReturn(userId)
         whenever(jwtService.extractRole(any())).thenReturn("CLIENT")
-        val interceptor = JwtStompChannelInterceptor(jwtService)
+        val interceptor = JwtStompChannelInterceptor(jwtService, clock)
 
         val out = interceptor.preSend(connectMessage("Bearer good"), channel)
         val acc = StompHeaderAccessor.wrap(out!!)
@@ -55,7 +56,7 @@ class JwtStompChannelInterceptorTest {
 
     @Test
     fun `missing token is rejected`() {
-        val interceptor = JwtStompChannelInterceptor(jwtService)
+        val interceptor = JwtStompChannelInterceptor(jwtService, clock)
         assertThrows(MessagingException::class.java) {
             interceptor.preSend(connectMessage(null), channel)
         }
@@ -64,7 +65,7 @@ class JwtStompChannelInterceptorTest {
     @Test
     fun `invalid token is rejected`() {
         whenever(jwtService.isTokenValid("bad")).thenReturn(false)
-        val interceptor = JwtStompChannelInterceptor(jwtService)
+        val interceptor = JwtStompChannelInterceptor(jwtService, clock)
         assertThrows(MessagingException::class.java) {
             interceptor.preSend(connectMessage("Bearer bad"), channel)
         }
@@ -72,7 +73,7 @@ class JwtStompChannelInterceptorTest {
 
     @Test
     fun `subscribe to a non-user destination is rejected`() {
-        val interceptor = JwtStompChannelInterceptor(jwtService)
+        val interceptor = JwtStompChannelInterceptor(jwtService, clock)
         assertThrows(MessagingException::class.java) {
             interceptor.preSend(subscribeMessage("/topic/all", authed = true), channel)
         }
@@ -80,8 +81,23 @@ class JwtStompChannelInterceptorTest {
 
     @Test
     fun `subscribe to own user queue is allowed`() {
-        val interceptor = JwtStompChannelInterceptor(jwtService)
+        val interceptor = JwtStompChannelInterceptor(jwtService, clock)
         val out = interceptor.preSend(subscribeMessage("/user/queue/chat", authed = true), channel)
         assertNotNull(out)
+    }
+
+    @Test
+    fun `typing flood guard drops a rapid second frame in the same session`() {
+        val interceptor = JwtStompChannelInterceptor(jwtService, clock)
+        fun typingSend(): org.springframework.messaging.Message<*> {
+            val a = StompHeaderAccessor.create(StompCommand.SEND)
+            a.setLeaveMutable(true)
+            a.destination = "/app/chat/00000000-0000-0000-0000-0000000000bb/typing"
+            a.sessionId = "sess-1"
+            return MessageBuilder.createMessage(ByteArray(0), a.messageHeaders)
+        }
+        // Same fixed clock → second frame is within the throttle window and is dropped (null).
+        assertNotNull(interceptor.preSend(typingSend(), channel))
+        org.junit.jupiter.api.Assertions.assertNull(interceptor.preSend(typingSend(), channel))
     }
 }

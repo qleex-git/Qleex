@@ -25,6 +25,10 @@ class ChatRealtimePublisher(
     fun sendUnreadTotal(userId: UUID, count: Int) =
         send(userId, "/queue/unread", UnreadTotalWsDto(count = count))
 
+    /** Tell [recipientId] (the message author) that the peer just read — refreshes their ✓✓. */
+    fun sendReadReceipt(recipientId: UUID, payload: ReadReceiptWsDto) =
+        send(recipientId, "/queue/read", payload)
+
     private fun send(userId: UUID, destination: String, payload: Any) {
         val template = messagingTemplateProvider.ifAvailable ?: return
         try {

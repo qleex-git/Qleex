@@ -27,3 +27,11 @@ data class TypingWsDto(
     val userId: UUID,
     val typing: Boolean,
 )
+
+/** Pushed to the message author when the peer reads — flips their ✓ to ✓✓ live. */
+data class ReadReceiptWsDto(
+    val type: String = "read",
+    val bookingId: UUID,
+    val readerId: UUID,
+    val lastReadAt: Instant,
+)

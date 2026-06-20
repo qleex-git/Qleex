@@ -55,6 +55,9 @@ class ChatService(
     private val storageService: com.qleex.storage.StorageService,
     private val prefRepository: com.qleex.chat.entity.ChatThreadPrefRepository,
     private val clock: Clock,
+    // Optional (no-op when realtime is off). Trailing-default so existing constructions/tests
+    // don't need to pass it. Used to push a live read-receipt to the message author.
+    private val realtimePublisher: com.qleex.chat.ws.ChatRealtimePublisher? = null,
 ) {
     private val log = LoggerFactory.getLogger(ChatService::class.java)
 
@@ -367,6 +370,13 @@ class ChatService(
                     cursorRepository.save(winner)
                 }
             }
+        }
+
+        // Live read-receipt: tell the peer (the author of the messages I just read) so their
+        // ✓ flips to ✓✓ instantly. No-op when realtime is off (polling refreshes peerLastReadAt).
+        val peerId = if (booking.client.id == user.id) booking.master.user.id else booking.client.id
+        peerId?.let {
+            realtimePublisher?.sendReadReceipt(it, com.qleex.chat.ws.ReadReceiptWsDto(bookingId = bookingId, readerId = user.id!!, lastReadAt = now))
         }
 
         return MarkReadResultDto(count = 0)
