@@ -118,10 +118,15 @@ class GiftCardService(
     fun restoreBalance(giftCardId: UUID, amountKopecks: Long) {
         val card = giftCardRepository.findByIdForUpdate(giftCardId) ?: return
         card.balanceKopecks = minOf(card.balanceKopecks + amountKopecks, card.amountKopecks)
-        card.status = when {
-            card.balanceKopecks == card.amountKopecks -> GiftCardStatus.ACTIVE
-            card.balanceKopecks > 0 -> GiftCardStatus.PARTIALLY_USED
-            else -> card.status
+        // An EXPIRED card must stay EXPIRED even when balance is restored on
+        // cancellation — otherwise the when below would flip it back to ACTIVE /
+        // PARTIALLY_USED and the expired card becomes reusable, defeating expiry.
+        if (card.status != GiftCardStatus.EXPIRED) {
+            card.status = when {
+                card.balanceKopecks == card.amountKopecks -> GiftCardStatus.ACTIVE
+                card.balanceKopecks > 0 -> GiftCardStatus.PARTIALLY_USED
+                else -> card.status
+            }
         }
         giftCardRepository.save(card)
     }
