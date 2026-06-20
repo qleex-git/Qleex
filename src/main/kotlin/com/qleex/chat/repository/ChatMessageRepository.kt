@@ -66,19 +66,22 @@ interface ChatMessageRepository : JpaRepository<ChatMessage, UUID> {
 
     fun findByThreadIdAndClientMessageId(threadId: UUID, clientMessageId: UUID): ChatMessage?
 
-    // Unread excludes SYSTEM cards: they are sent by the master, so for the client
-    // `sender.id != userId` is true and they would otherwise phantom-count as unread.
+    // Unread excludes SYSTEM cards AND any non-ALL-visibility message: a scoped message must
+    // never count as unread for a viewer who can't see it. (Today all scoped messages are SYSTEM,
+    // so this is belt-and-suspenders, but it stays correct if a scoped non-SYSTEM type is added.)
     @Query(
         """SELECT COUNT(m) FROM ChatMessage m
            WHERE m.thread.id = :threadId AND m.sender.id != :userId AND m.createdAt > :lastReadAt
-             AND m.messageType <> com.qleex.chat.enums.ChatMessageType.SYSTEM"""
+             AND m.messageType <> com.qleex.chat.enums.ChatMessageType.SYSTEM
+             AND m.visibility = com.qleex.chat.enums.ChatMessageVisibility.ALL"""
     )
     fun countUnreadAfterCursor(threadId: UUID, userId: UUID, lastReadAt: Instant): Int
 
     @Query(
         """SELECT COUNT(m) FROM ChatMessage m
            WHERE m.thread.id IN :threadIds AND m.sender.id != :userId AND m.createdAt > :lastReadAt
-             AND m.messageType <> com.qleex.chat.enums.ChatMessageType.SYSTEM"""
+             AND m.messageType <> com.qleex.chat.enums.ChatMessageType.SYSTEM
+             AND m.visibility = com.qleex.chat.enums.ChatMessageVisibility.ALL"""
     )
     fun countUnreadAfterCursorBatch(threadIds: List<UUID>, userId: UUID, lastReadAt: Instant): Int
 
@@ -86,14 +89,18 @@ interface ChatMessageRepository : JpaRepository<ChatMessage, UUID> {
 
     /**
      * Aggregate unread across every thread the user participates in — for the nav badge.
-     * Excludes own messages and SYSTEM messages (system cards are sent by the master and
-     * must never count as unread for either party). Honors each thread's read cursor.
+     * Excludes own + SYSTEM + non-ALL-visibility messages, and threads the user has ARCHIVED
+     * (archived conversations shouldn't inflate the badge). Honors each thread's read cursor.
      */
     @Query(
         """SELECT COUNT(m) FROM ChatMessage m
            WHERE (m.thread.booking.client.id = :userId OR m.thread.booking.master.user.id = :userId)
              AND m.sender.id <> :userId
              AND m.messageType <> com.qleex.chat.enums.ChatMessageType.SYSTEM
+             AND m.visibility = com.qleex.chat.enums.ChatMessageVisibility.ALL
+             AND NOT EXISTS (
+                 SELECT 1 FROM ChatThreadPref p
+                 WHERE p.threadId = m.thread.id AND p.userId = :userId AND p.archivedAt IS NOT NULL)
              AND m.createdAt > COALESCE(
                  (SELECT c.lastReadAt FROM ChatReadCursor c WHERE c.threadId = m.thread.id AND c.userId = :userId),
                  :epoch)""",

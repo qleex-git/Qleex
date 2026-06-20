@@ -57,7 +57,7 @@ class ChatRetentionSchedulerTest {
     fun `doCleanup deletes messages older than 2 years`() {
         whenever(messageRepository.deleteOlderThanExcludingReported(any())).thenReturn(42)
 
-        scheduler.doCleanup()
+        scheduler.deleteRowsAndCollectAttachmentKeys()
 
         argumentCaptor<Instant>().apply {
             verify(messageRepository).deleteOlderThanExcludingReported(capture())
@@ -70,7 +70,7 @@ class ChatRetentionSchedulerTest {
     fun `doCleanup is no-op when nothing to delete`() {
         whenever(messageRepository.deleteOlderThanExcludingReported(any())).thenReturn(0)
 
-        scheduler.doCleanup()
+        scheduler.deleteRowsAndCollectAttachmentKeys()
 
         verify(messageRepository).deleteOlderThanExcludingReported(any())
     }

@@ -250,7 +250,9 @@ class ChatService(
         // Visibility-filtered at the query layer so a client never receives a MASTER_ONLY
         // system card, even across cursor pages (keyset pagination stays correct).
         val messages = if (afterMessageId != null) {
-            val cursorMsg = messageRepository.findById(afterMessageId).orElse(null)
+            // Scope the cursor lookup to THIS thread — a messageId from another thread must not
+            // set the pagination position here.
+            val cursorMsg = messageRepository.findById(afterMessageId).orElse(null)?.takeIf { it.thread.id == thread.id }
             if (cursorMsg != null) {
                 messageRepository.findVisibleAfterCursor(thread.id!!, cursorMsg.createdAt, cursorMsg.id!!, isMaster, pageable)
             } else {
@@ -411,6 +413,14 @@ class ChatService(
 
             // Resolve the preview the viewer is allowed to see (MASTER_ONLY/CLIENT_ONLY fallback;
             // hide the row when nothing is visible to this viewer).
+            // Cheap filters first (pref + unread are already in memory) — avoids the fallback
+            // query below for rows that will be dropped anyway.
+            val pref = prefs[thread.id!!]
+            val archived = pref?.archivedAt != null
+            if (wantArchived != archived) return@mapNotNull null // default view hides archived; archive view shows only archived
+            val unread = unreadMap[booking.id!!] ?: 0
+            if (wantUnread && unread == 0) return@mapNotNull null
+
             val denormVisible = when (thread.lastMessageVisibility) {
                 null, ChatMessageVisibility.ALL.name -> true
                 ChatMessageVisibility.MASTER_ONLY.name -> viewerIsMaster
@@ -434,11 +444,6 @@ class ChatService(
                 previewIsMine = latest.messageType != ChatMessageType.SYSTEM && latest.sender.id == user.id
             }
 
-            val pref = prefs[thread.id!!]
-            val archived = pref?.archivedAt != null
-            if (wantArchived != archived) return@mapNotNull null // default view hides archived; archive view shows only archived
-            val unread = unreadMap[booking.id!!] ?: 0
-            if (wantUnread && unread == 0) return@mapNotNull null
             if (query != null) {
                 val hay = listOfNotNull(peer.name, booking.service.name, preview).joinToString(" ").lowercase()
                 if (!hay.contains(query)) return@mapNotNull null
@@ -483,14 +488,22 @@ class ChatService(
         if (!chatPolicy.canRead(user, thread.booking)) {
             throw AccessDeniedException("Чат недоступен для этой записи")
         }
+        if (action != "mute" && action != "pin" && action != "archive") {
+            throw BusinessRuleException("Неизвестное действие")
+        }
         val now = Instant.now(clock)
         val pref = prefRepository.findByThreadIdAndUserId(thread.id!!, user.id!!)
-            ?: com.qleex.chat.entity.ChatThreadPref(threadId = thread.id!!, userId = user.id!!)
+            ?: try {
+                prefRepository.save(com.qleex.chat.entity.ChatThreadPref(threadId = thread.id!!, userId = user.id!!))
+            } catch (_: org.springframework.dao.DataIntegrityViolationException) {
+                // Concurrent first-toggle from another tab won the PK race — re-read the winner.
+                prefRepository.findByThreadIdAndUserId(thread.id!!, user.id!!)
+                    ?: throw IllegalStateException("pref row vanished after constraint")
+            }
         when (action) {
             "mute" -> pref.muted = !pref.muted
             "pin" -> pref.pinnedAt = if (pref.pinnedAt == null) now else null
             "archive" -> pref.archivedAt = if (pref.archivedAt == null) now else null
-            else -> throw BusinessRuleException("Неизвестное действие")
         }
         pref.updatedAt = now
         prefRepository.save(pref)
@@ -621,6 +634,7 @@ class ChatService(
             message = message.message,
             messageType = message.messageType.name,
             visibility = message.visibility.name,
+            clientMessageId = message.clientMessageId,
             attachmentUrl = message.attachmentObjectKey?.let { storageService.getPublicUrl(it) },
             attachmentWidth = message.attachmentWidth,
             attachmentHeight = message.attachmentHeight,

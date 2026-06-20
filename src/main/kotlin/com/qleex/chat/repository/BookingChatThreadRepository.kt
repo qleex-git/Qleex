@@ -41,16 +41,17 @@ interface BookingChatThreadRepository : JpaRepository<BookingChatThread, UUID> {
             SET last_message_at = m.created_at,
                 last_message_preview = left(m.message, 100),
                 last_message_sender_id = m.sender_id,
-                last_message_visibility = 'ALL'
+                last_message_visibility = m.visibility
             FROM (
-                SELECT DISTINCT ON (thread_id) thread_id, created_at, message, sender_id
+                SELECT DISTINCT ON (thread_id) thread_id, created_at, message, sender_id, visibility
                 FROM chat_messages
                 ORDER BY thread_id, created_at DESC, id DESC
             ) m
             WHERE m.thread_id = t.id
               AND (t.last_message_at IS DISTINCT FROM m.created_at
                    OR t.last_message_sender_id IS DISTINCT FROM m.sender_id
-                   OR t.last_message_preview IS DISTINCT FROM left(m.message, 100))
+                   OR t.last_message_preview IS DISTINCT FROM left(m.message, 100)
+                   OR t.last_message_visibility IS DISTINCT FROM m.visibility)
         """,
     )
     fun reconcileLastMessage(): Int

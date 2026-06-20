@@ -71,6 +71,6 @@ class BookingChatSystemMessageHandler(
     }
 
     private companion object {
-        val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale("ru"))
+        val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.of("ru"))
     }
 }

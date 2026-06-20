@@ -60,14 +60,20 @@ class JwtStompChannelInterceptor(
         log.debug("WS authenticated user {}", userId)
     }
 
+    private companion object {
+        // The only destinations a client may subscribe to. A client subscribes to its OWN
+        // user-queues by the bare `/user/queue/...` form (Spring scopes them to the principal);
+        // it never needs `/user/<id>/...`. Restricting to an exact set means a crafted SUBSCRIBE
+        // to `/user/<victimId>/queue/chat` or a shared `/topic/...` is rejected outright.
+        val ALLOWED_SUBSCRIPTIONS = setOf("/user/queue/chat", "/user/queue/unread", "/user/queue/typing")
+    }
+
     private fun authorizeSubscription(accessor: StompHeaderAccessor) {
         if (accessor.user == null) {
             throw org.springframework.messaging.MessagingException("Not authenticated")
         }
         val dest = accessor.destination ?: throw org.springframework.messaging.MessagingException("No destination")
-        // Spring scopes user-prefixed destinations to the authenticated principal automatically;
-        // anything else (a shared topic, another user's queue) is rejected.
-        if (!dest.startsWith("/user/")) {
+        if (dest !in ALLOWED_SUBSCRIPTIONS) {
             throw org.springframework.messaging.MessagingException("Forbidden destination")
         }
     }

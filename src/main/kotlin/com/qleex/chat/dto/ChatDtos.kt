@@ -26,6 +26,9 @@ data class ChatMessageDto(
     val message: String,
     val messageType: String,
     val visibility: String,
+    // Echoed back so the client can reconcile its optimistic message with the persisted one
+    // (and de-dup a WS echo of its own send). Null for messages it didn't originate.
+    val clientMessageId: UUID? = null,
     val attachmentUrl: String? = null,
     val attachmentWidth: Int? = null,
     val attachmentHeight: Int? = null,

@@ -41,23 +41,26 @@ class ChatRetentionScheduler(
                 failureMode = FailureMode.FAIL_FAST,
             ),
         ) {
-            doCleanup()
+            // Delete DB rows in a transaction, then delete the S3 objects AFTER it commits — so a
+            // rollback can never leave rows pointing at already-deleted objects.
+            val keys = deleteRowsAndCollectAttachmentKeys()
+            for (key in keys) {
+                runCatching { storageService.deleteObject(key) }
+                    .onFailure { log.warn("Chat retention: failed to delete attachment {}: {}", key, it.message) }
+            }
+            if (keys.isNotEmpty()) log.info("Chat retention: deleted {} attachment objects", keys.size)
         }
     }
 
     @Transactional
-    fun doCleanup() {
+    fun deleteRowsAndCollectAttachmentKeys(): List<String> {
         val cutoff = Instant.now(clock).minus(retentionDays, ChronoUnit.DAYS)
-        // Delete the S3 attachment objects first (best-effort) so purged photos don't orphan.
+        // Capture keys BEFORE the delete (they're gone afterward).
         val keys = messageRepository.findAttachmentKeysOlderThanExcludingReported(cutoff)
-        for (key in keys) {
-            runCatching { storageService.deleteObject(key) }
-                .onFailure { log.warn("Chat retention: failed to delete attachment {}: {}", key, it.message) }
-        }
-        if (keys.isNotEmpty()) log.info("Chat retention: deleted {} attachment objects", keys.size)
         val deletedMessages = messageRepository.deleteOlderThanExcludingReported(cutoff)
         if (deletedMessages > 0) {
             log.info("Chat retention: deleted {} old messages", deletedMessages)
         }
+        return keys
     }
 }
