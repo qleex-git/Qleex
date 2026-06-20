@@ -191,4 +191,34 @@ class SlotEngineTest {
             slot!!.startsAt,
         )
     }
+
+    @Test
+    fun `findSlotsForDay populates a gapScore on every slot (A4)`() {
+        val ctx = baseCtx(durationMinutes = 60)
+        val slots = engine.findSlotsForDay(ctx, LocalDate.of(2026, 3, 16))
+        assertTrue(slots.isNotEmpty())
+        assertTrue(slots.all { it.gapScore != null }, "every returned slot carries a gapScore")
+    }
+
+    @Test
+    fun `gapScore for a first-window slot is not inflated by a booking in a later window (A4 split-day)`() {
+        val twoWindows = mapOf(
+            DayOfWeek.MONDAY to listOf(
+                TimeWindow(LocalTime.of(9, 0), LocalTime.of(11, 0)),
+                TimeWindow(LocalTime.of(15, 0), LocalTime.of(18, 0)),
+            ),
+        )
+        // Booking lives entirely in the SECOND window.
+        val laterBooking = SlotEngine.BookingSlice(
+            Instant.parse("2026-03-16T16:00:00Z"),
+            Instant.parse("2026-03-16T17:00:00Z"),
+        )
+        val ctx = baseCtx(durationMinutes = 60, schedulesByDow = twoWindows, bookings = listOf(laterBooking))
+        val slots = engine.findSlotsForDay(ctx, LocalDate.of(2026, 3, 16))
+
+        val nineAm = slots.first { it.startsAt == Instant.parse("2026-03-16T09:00:00Z") }
+        // The first window has no in-window bookings → neutral 100, NOT a score
+        // inflated (~360) by treating the 16:00 booking as the next neighbour.
+        assertEquals(100, nineAm.gapScore)
+    }
 }

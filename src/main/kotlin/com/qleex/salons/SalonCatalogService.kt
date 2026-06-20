@@ -115,9 +115,14 @@ class SalonCatalogService(
                     salonMasterName = offering.salonMasterName,
                     priceKopecks = offering.priceKopecks,
                     durationMinutes = offering.durationMinutes,
+                    // A4 surfaces a per-slot RECOMMENDED *label* only; the sort order
+                    // below is still earliest-first (score-based ranking via
+                    // computeFinalScore is intentionally deferred).
                     reason = if (sortMode == SlotSortMode.RECOMMENDED) {
                         val minutesFromNow = java.time.temporal.ChronoUnit.MINUTES.between(now, slot.startsAt).coerceAtLeast(0)
-                        SlotScoring.determineReason(minutesFromNow, 50, null)
+                        // Real per-slot gap score from the engine (was a hardcoded 50);
+                        // fall back to the engine's no-context default (100) if absent.
+                        SlotScoring.determineReason(minutesFromNow, slot.gapScore ?: 100, null)
                     } else {
                         null
                     },

@@ -60,7 +60,8 @@ class SlotEngine(private val clock: Clock) {
         val slots = mutableListOf<SlotDto>()
 
         for (window in availability.windows) {
-            var candidateStart = date.atTime(window.start).atZone(ctx.zone).toInstant()
+            val windowStart = date.atTime(window.start).atZone(ctx.zone).toInstant()
+            var candidateStart = windowStart
             val blockEnd = date.atTime(window.end).atZone(ctx.zone).toInstant()
 
             while (!candidateStart.plusSeconds(ctx.durationSeconds).isAfter(blockEnd)) {
@@ -72,7 +73,18 @@ class SlotEngine(private val clock: Clock) {
                         b.startsAt < candidateEnd && b.endsAt > candidateStart
                     }
                     if (!overlaps) {
-                        slots.add(SlotDto(candidateStart, candidateEnd))
+                        // Gap score for smart-recommendation ranking. Score the candidate
+                        // ONLY against bookings inside this working window — otherwise a
+                        // booking in a later, disconnected window (split-day schedule)
+                        // becomes a spurious "next neighbour" and inflates the gap.
+                        val windowBookings = dayBookings.filter {
+                            it.startsAt < blockEnd && it.endsAt > windowStart
+                        }
+                        val gapScore = SlotScoring.computeGapScore(
+                            candidateStart, candidateEnd, windowBookings,
+                            ctx.bufferSeconds, windowStart, blockEnd,
+                        )
+                        slots.add(SlotDto(candidateStart, candidateEnd, gapScore = gapScore))
                     }
                 }
                 candidateStart = candidateStart.plusSeconds(stepSeconds)

@@ -39,7 +39,7 @@ reschedule (пара к solo-drag); фильтр «с фото» на reviews-д
 
 ## Батч 2 — Соло-календарь до топ-уровня (FE + BE, ~неделя)
 
-`[███░░░░░░░] 31% (4/13)` — full scope, 4 инкремента. **Инкремент 1 (drag-ядро) — ✅ завершён.** План+ревью: `~/.claude/plans/glittery-sleeping-lemon.md`.
+`[███████░░░] 69% (9/13)` — full scope, 4 инкремента. **Инкременты 1 (drag-ядро) + 2 (календарь-polish) — ✅ завершены.** План+ревью: `~/.claude/plans/glittery-sleeping-lemon.md`.
 
 **Инкремент 1 — Drag-ядро:**
 - [x] A1. BE `POST /app/bookings/{id}/move` ✓ **kotlin-reviewer-ревью + 9/9 tests + compileTestKotlin + outbox regression**. `BookingMoveService` (in-place под pessimistic lock, reuse `findByIdForUpdateWithEnrichment`/`assertBookable(excludeBookingId)`/`BookingConstraintHelper`), `MoveBookingDto`(startsAt/moveId/validateOnly/notifyClient), `MoveIdempotencyGuard`, `DomainEvent.BookingMoved`+data+Outbox(when)+`DomainEventType`, `Booking.startsAt/endsAt` val→var, audit `BOOKING_MOVED`, counter. Не трогает `rescheduleCount`/lead-time.
@@ -52,12 +52,14 @@ reschedule (пара к solo-drag); фильтр «с фото» на reviews-д
 - [x] B2. Deferred-Undo (drag-only, flush-on-background через fetch keepalive, pendingPatch) ✓ tsc+lint+vitest (7 hook + calendar/page регрессия зелёные). Новый `useDeferredMove`: drop → оптимистичный патч (reuse `useBookingLock` pendingPatch + ['calendarBookings'] патч) + 5-сек тост «Отменить»; реальный `/move` только по таймауту; Undo = clearTimeout+restore без сети; **idempotent moveId** (общий timer↔flush); post-buffer **409 → revert + тост «Слот занят»**; коалесинг ре-драга (хранит ОРИГИНАЛЬНый snapshot). **Flush-on-background = `fetch({keepalive,headers:Bearer+X-Device-Id})`** (НЕ sendBeacon — Bearer-auth, review-Critical) на `visibilitychange→hidden`/`pagehide`; in-app unmount (day→week) = commit normally. `CalendarDayView` drag-end → `enqueueMove` (зелёный дроп). `useMoveBooking` удалён (B2 его поглотил — apply-at-drop ≠ commit-later).
   - **Review-pass (typescript-reviewer, применено):** HIGH — beacon-flush не снимал lock → `unlockRef` в `flushBeacon` (иначе pendingPatch висит 30с, блок quick-actions + stale-патч на tab-return); MEDIUM×3 (тесты) — `_resetBookingLockForTests` в beforeEach, +pagehide-тест, seed под прод-ключом `['calendarBookings', weekKey]`; LOW — коммент про hard-nav cleanup↔pagehide ordering.
 
-**Инкремент 2 — Календарь-polish:**
-- [ ] B4. Жесты + density (@use-gesture, derived snap-grid)
-- [ ] B5. Idle-gap + «Сейчас/Далее» + refetchInterval
-- [ ] A4. Gap-score в slot-DTO
-- [ ] C2. Портфолио-превью в меню услуг (FE)
-- [ ] C3. Reviews «с фото» фильтр (FE)
+**Инкремент 2 — Календарь-polish:** ✅ завершён
+- [x] B4. Жесты + density (@use-gesture, derived snap-grid) ✓ tsc+lint+vitest(90 unit)+build. `@use-gesture/react@^10` (пин major). Density: позиц.-хелперы (`bookingTopPx`/`bookingHeightPx`/`pxToMinutes`/`computeGridConfig`) + `CalendarTimeGrid` получили опц. `hourHeight` (default 60 → салон/3day/week не тронуты); `useCalendarDensity` (S/M/L=40/60/84, persisted SSR-safe), `CalendarDensityToggle`, `CalendarDayView` прокидывает hourHeight во ВСЮ позиц.+drag-математику (snap остаётся 15-мин minute-based). Жесты на скролл-контейнере: гориз. swipe (axis:'x', filterTaps, touch-only) → день±1; pinch → density-step. dnd-kit владеет long-press блока — конфликта нет.
+  - **Review-pass (typescript-reviewer, применено):** HIGH — `touch-action: pan-y` на контейнере (иначе нативный pinch-zoom стрелял вместе с density-pinch); MEDIUM — сброс `didScroll` на смену `hourHeight` (иначе viewport дрейфит на чужое время); LOW — NextCard «через 0 мин»→«скоро». Отклонено: overlapping-`next` (соло-мастер не может иметь пересекающихся active — gist `no_master_double_booking`), onSlotClick-arity (соло не получает onSlotClick). Тест: `@use-gesture` мок в day-view-тесте (jsdom глотает synthetic-клики).
+- [x] B5. Idle-gap + «Сейчас/Далее» + refetchInterval ✓ tsc+lint+vitest. `computeFreeWindows(working,busy,minMin)` (инверсия слотов, merge+subtract, +5 тестов); `CalendarDayInsights` — чипы «свободно N мин · HH:MM–HH:MM» (≥30мин, исключает CANCELLED/COMPLETED/NO_SHOW) + хедер-карта «Сейчас» (progress+remaining) / «Далее» (countdown) на ОДНОМ 30-сек тике (SSR-safe). `useCalendarBookings` +`refetchInterval:60_000` (пауза в фоне; `select:applyPendingPatches` переживает — не конфликтует с deferred-undo). Fill→walk-in отложен в B6 (`onFillGap` prop готов).
+- [x] A4. Gap-score в slot-DTO ✓ (BE) compileKotlin+SlotEngineTest(+2 теста). `SlotDto`+`gapScore:Int?`/`recommendationReason:String?` (nullable, additive); `SlotEngine.findSlotsForDay` считает `computeGapScore` per-slot; `SalonCatalogService` `50`→`slot.gapScore`.
+  - **Review-pass (kotlin-reviewer, применено):** MEDIUM — `computeGapScore` фильтрует bookings по текущему окну (split-day schedule иначе раздувает score; +тест на это); LOW — fallback `?:100` (= engine no-bookings default) + коммент что RECOMMENDED-сорт = label-only (ranking отложен).
+- [x] C2. Портфолио-превью в меню услуг (FE) ✓ tsc+lint+vitest(13). `ServicesSection` группирует УЖЕ загруженный `master.portfolio` по `serviceId` (БЕЗ доп. запроса — лучше плана с `useServicePortfolio`) → strip из ≤4 `next/image`-тумбов + «+N» под услугой; тап карточки по-прежнему выбирает услугу. Threaded `portfolio` из `MasterProfilePage`.
+- [x] C3. Reviews «с фото» фильтр (FE) ✓ tsc+lint+vitest(5). `app/master/reviews` — сегмент «Все (N)»/«С фото (N)» (показ только если есть фото-отзывы), `r.photos.length>0`.
 
 **Инкремент 3 — Walk-in (отд. гейт):**
 - [ ] A2. Walk-in create + find-or-create User + dup-lookup(scoped) + auto-promote + lastServiceId
