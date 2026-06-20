@@ -32,12 +32,15 @@ class QuickReplyService(private val repository: MasterQuickReplyRepository) {
         const val MAX_CUSTOM = 30
         // App-level defaults, merged ahead of custom ones. Synthetic ids so the client can render
         // them but they can't be deleted (no DB row).
+        // Placeholders {имя}/{услуга}/{дата}/{время} are substituted client-side from the open
+        // booking; unresolved tokens are stripped (never sent raw).
         val DEFAULTS = listOf(
-            "Готова вас принять 💅",
-            "Спасибо за запись!",
+            "Готова вас принять, {имя}! 💅",
+            "Спасибо за запись на {услуга}!",
+            "Подтверждаю: {услуга}, {дата} в {время}",
             "Опаздываете? Напишите, пожалуйста",
-            "Можем перенести запись?",
-            "Буду ждать вас 🙌",
+            "Можем перенести запись на другое время?",
+            "Буду ждать вас {дата} 🙌",
         )
     }
 
