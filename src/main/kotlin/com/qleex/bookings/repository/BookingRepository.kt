@@ -38,7 +38,8 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         """
         SELECT b FROM Booking b
         JOIN FETCH b.client
-        JOIN FETCH b.master
+        JOIN FETCH b.master m
+        JOIN FETCH m.user
         JOIN FETCH b.service
         LEFT JOIN FETCH b.salonMaster
         WHERE b.id = :id
