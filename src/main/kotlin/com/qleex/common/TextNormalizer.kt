@@ -13,4 +13,13 @@ object TextNormalizer {
         if (handle.isNullOrBlank()) return null
         return handle.trim().removePrefix("@").ifBlank { null }
     }
+
+    /**
+     * Escape PostgreSQL LIKE wildcards in a user-supplied search term so a literal `%` / `_` (or
+     * `\`) typed by the user matches itself instead of acting as a wildcard. Pairs with
+     * PostgreSQL's DEFAULT LIKE escape char (backslash), so callers need NO explicit `ESCAPE`
+     * clause. Escape the backslash first so the replacements don't compound.
+     */
+    fun escapeLike(term: String): String =
+        term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 }

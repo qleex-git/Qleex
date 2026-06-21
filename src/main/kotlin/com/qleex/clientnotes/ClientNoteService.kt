@@ -12,6 +12,7 @@ import com.qleex.clientnotes.dto.UpsertClientNoteDto
 import com.qleex.clientnotes.entity.ClientNote
 import com.qleex.clientnotes.enums.ClientSegment
 import com.qleex.clientnotes.enums.ClientSort
+import com.qleex.common.TextNormalizer
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
@@ -192,6 +193,7 @@ class ClientNoteService(
         auditService.log("CLIENT_NOTE_DELETED", user.id, "CLIENT_NOTE", clientId.toString())
     }
 
+    @Transactional(readOnly = true)
     fun getClientList(
         user: User,
         tagId: UUID?,
@@ -228,9 +230,12 @@ class ClientNoteService(
         // ClientCrmAssembler.computeSegment so the SQL filter matches the displayed segment.
         val trimmed = q?.trim()?.ifBlank { null }
         val qDigits = trimmed?.filter { it.isDigit() }?.ifBlank { null }
+        // Escape LIKE wildcards in the name term so a literal % / _ matches literally (Postgres
+        // default \ escape). Phone search (qDigits) is digits-only → no wildcards possible.
+        val qName = trimmed?.let { TextNormalizer.escapeLike(it) }
         val lapsedCutoff = now.minus(ClientCrmAssembler.LAPSED_DAYS, ChronoUnit.DAYS)
         val projPage = bookingRepository.findClientListPage(
-            master.id!!, tagId, trimmed, qDigits, segment?.name, lapsedCutoff, sort, page, size,
+            master.id!!, tagId, qName, qDigits, segment?.name, lapsedCutoff, sort, page, size,
         )
         val summaries = clientCrmAssembler.assembleBatch(master.id!!, projPage.content, now)
         val phoneTails = loadPhoneTails(projPage.content.map { it.getClientId() })
@@ -246,8 +251,9 @@ class ClientNoteService(
         tagId != null -> bookingRepository.findActiveClientsByMasterAndTag(masterId, tagId, pageable)
         !q.isNullOrBlank() -> {
             val trimmed = q.trim()
+            // Escape LIKE wildcards in the name term (Postgres default \ escape); phone is digits-only.
             bookingRepository.findActiveClientsByMasterAndName(
-                masterId, trimmed, trimmed.filter { it.isDigit() }.ifBlank { null }, pageable,
+                masterId, TextNormalizer.escapeLike(trimmed), trimmed.filter { it.isDigit() }.ifBlank { null }, pageable,
             )
         }
         else -> bookingRepository.findActiveClientsByMaster(masterId, pageable)
