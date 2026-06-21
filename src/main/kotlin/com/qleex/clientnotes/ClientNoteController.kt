@@ -31,6 +31,8 @@ import java.util.UUID
 @PreAuthorize("hasRole('MASTER')")
 class ClientNoteController(
     private val clientNoteService: ClientNoteService,
+    private val clientContactService: ClientContactService,
+    private val clientMergeService: ClientMergeService,
     private val clientExportService: ClientExportService,
     private val clientLookupService: ClientLookupService,
     private val chatService: com.qleex.chat.ChatService,
@@ -99,6 +101,30 @@ class ClientNoteController(
         val clampedPage = page.coerceAtLeast(0)
         val clampedSize = size.coerceIn(1, PaginationDefaults.MAX_PAGE_SIZE)
         return ResponseEntity.ok(ApiResponse.success(clientNoteService.getClientList(user, tagId, q, segment, sort, clampedPage, clampedSize)))
+    }
+
+    // T1.1 — promote a STUB client by adding a phone. 409 CLIENT_PHONE_TAKEN (details.existingClientId)
+    // when the phone already belongs to another client → the FE offers an explicit merge.
+    @PutMapping("/clients/{id}/contact")
+    fun addClientContact(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: com.qleex.clientnotes.dto.AddClientContactDto,
+    ): ResponseEntity<ApiResponse<Map<String, String>>> {
+        clientContactService.addPhone(user, id, dto.phone)
+        return ResponseEntity.ok(ApiResponse.success(mapOf("clientId" to id.toString())))
+    }
+
+    // T1.1 — merge a master's STUB client into one of their existing clients (explicit, after the
+    // promotion bridge surfaced a phone collision). Repoints all client_id rows + tombstones the stub.
+    @PostMapping("/clients/{stubId}/merge-into/{survivorId}")
+    fun mergeClient(
+        @AuthenticationPrincipal user: User,
+        @PathVariable stubId: UUID,
+        @PathVariable survivorId: UUID,
+    ): ResponseEntity<ApiResponse<Map<String, String>>> {
+        clientMergeService.merge(user, stubId, survivorId)
+        return ResponseEntity.ok(ApiResponse.success(mapOf("survivorId" to survivorId.toString())))
     }
 
     @GetMapping("/clients/birthdays")

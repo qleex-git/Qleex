@@ -18,6 +18,7 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
+import com.qleex.users.enums.ContactKind
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import org.springframework.data.domain.Page
@@ -54,8 +55,13 @@ class ClientNoteService(
             throw NotFoundException("Клиент не найден")
         }
 
+        // Gate: a real booking history with this master, OR this master's own STUB (T1.1 — an
+        // off-platform / imported client may have no booking yet, but the master must still be able
+        // to keep notes on it). Load the user only on the no-history branch.
         if (!bookingRepository.existsByMasterIdAndClientId(master.id!!, clientId)) {
-            throw BusinessRuleException("Нет истории записей с этим клиентом")
+            val client = userRepository.findById(clientId).orElseThrow { NotFoundException("Клиент не найден") }
+            val ownStub = client.contactKind == ContactKind.STUB && client.createdByMasterId == master.id
+            if (!ownStub) throw BusinessRuleException("Нет истории записей с этим клиентом")
         }
 
         // Validate birthday not in future

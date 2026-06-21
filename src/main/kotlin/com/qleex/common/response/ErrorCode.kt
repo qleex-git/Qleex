@@ -26,6 +26,7 @@ enum class ErrorCode {
     EARNINGS_EXPORT_RATE_LIMITED,
     PROVIDER_UNAVAILABLE,
     CONCURRENT_MODIFICATION,
+    CLIENT_PHONE_TAKEN,            // T1.1 — promoting a stub: the phone already belongs to another client (offer merge)
     INTERNAL_ERROR,
 
     // Email management (PR-3 of email-system plan, §1).

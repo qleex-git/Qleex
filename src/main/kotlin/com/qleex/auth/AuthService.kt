@@ -32,6 +32,7 @@ import com.qleex.security.JwtService
 import com.qleex.users.entity.RefreshToken
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
+import com.qleex.users.enums.ContactKind
 import com.qleex.users.enums.UserStatus
 import com.qleex.users.repository.RefreshTokenRepository
 import com.qleex.users.repository.UserAuthIdentityRepository
@@ -416,6 +417,9 @@ class AuthService(
         emitOtpVerifiedAudit: Boolean = true,
     ): AuthVerifyResponseDto {
         if (user.status in BLOCKED_STATUSES) throw BadCredentialsException("Authentication failed")
+        // T1.1 — a STUB / merged-away tombstone has no legitimate login (see TokenIssuanceService,
+        // the authoritative chokepoint). Inline fast-fail for defence-in-depth.
+        if (user.contactKind == ContactKind.STUB || user.mergedIntoUserId != null) throw BadCredentialsException("Authentication failed")
 
         // Staff (SUPPORT / FINANCE / ADMIN / SUPER_ADMIN) must NEVER authenticate
         // via phone-OTP, Google OAuth, Apple OAuth, or Telegram. Staff use

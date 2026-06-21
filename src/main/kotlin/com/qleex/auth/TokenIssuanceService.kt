@@ -6,6 +6,7 @@ import com.qleex.consent.ConsentService
 import com.qleex.security.JwtService
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
+import com.qleex.users.enums.ContactKind
 import com.qleex.users.enums.UserStatus
 import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.security.authentication.BadCredentialsException
@@ -151,6 +152,13 @@ class TokenIssuanceService(
         // a sign-in path forgot its inline status check (drift hazard — the gate was
         // duplicated across 4+ callers). PENDING_DELETION is intentionally allowed.
         if (user.status in BLOCKED_STATUSES) {
+            throw BadCredentialsException("Authentication failed")
+        }
+
+        // T1.1 — a STUB (master-created off-platform contact) has no auth identity by construction,
+        // and a merged-away tombstone's data lives on the survivor. Neither has a legitimate login;
+        // refuse tokens at the authoritative chokepoint even if a future path reaches here.
+        if (user.contactKind == ContactKind.STUB || user.mergedIntoUserId != null) {
             throw BadCredentialsException("Authentication failed")
         }
 

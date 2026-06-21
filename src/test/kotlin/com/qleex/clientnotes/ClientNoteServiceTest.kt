@@ -87,7 +87,7 @@ class ClientNoteServiceTest {
         whenever(userRepository.existsById(clientId)).thenReturn(true)
         whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientId)).thenReturn(true)
         whenever(clientNoteRepository.findByMasterIdAndClientId(masterId, clientId)).thenReturn(null)
-        whenever(userRepository.findById(clientId)).thenReturn(Optional.of(clientUser))
+        whenever(userRepository.findById(clientId)).thenReturn(Optional.of(clientUser)) // upsert loads the client to build a new note
         whenever(clientNoteRepository.save(any<ClientNote>())).thenAnswer {
             val note = it.arguments[0] as ClientNote
             setId(note, noteId)
@@ -165,6 +165,9 @@ class ClientNoteServiceTest {
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
         whenever(userRepository.existsById(clientId)).thenReturn(true)
         whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientId)).thenReturn(false)
+        // T1.1 — no booking → upsertNote loads the user to check the stub-relax; a REGISTERED client
+        // (not this master's stub) still requires a booking → BusinessRuleException.
+        whenever(userRepository.findById(clientId)).thenReturn(Optional.of(clientUser))
 
         assertThrows<BusinessRuleException> {
             service.upsertNote(masterUser, clientId, UpsertClientNoteDto(note = "Test", alert = null))

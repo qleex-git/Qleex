@@ -30,6 +30,10 @@ class ClientNoteControllerTest {
 
     @MockitoBean lateinit var clientNoteService: ClientNoteService
 
+    @MockitoBean lateinit var clientContactService: ClientContactService
+
+    @MockitoBean lateinit var clientMergeService: ClientMergeService
+
     @MockitoBean lateinit var clientExportService: ClientExportService
 
     @MockitoBean lateinit var clientLookupService: ClientLookupService
