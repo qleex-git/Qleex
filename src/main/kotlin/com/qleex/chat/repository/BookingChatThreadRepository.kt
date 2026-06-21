@@ -29,7 +29,8 @@ interface BookingChatThreadRepository : JpaRepository<BookingChatThread, UUID> {
            LEFT JOIN FETCH b.service
            LEFT JOIN FETCH t.masterUser tmu
            LEFT JOIN FETCH t.client tc
-           WHERE b.client.id = :userId OR mp.user.id = :userId OR tc.id = :userId OR tmu.id = :userId
+           WHERE (b IS NOT NULL AND (b.client.id = :userId OR mp.user.id = :userId))
+              OR tc.id = :userId OR tmu.id = :userId
            ORDER BY t.lastMessageAt DESC NULLS LAST, t.openedAt DESC""",
     )
     fun findThreadsForUser(userId: UUID, pageable: Pageable): List<BookingChatThread>
