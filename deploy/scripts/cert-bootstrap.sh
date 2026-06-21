@@ -274,11 +274,27 @@ systemctl reload nginx
 log "✓ Hardened nginx config live with TLS."
 
 # ── 7. Auto-renew sanity ──────────────────────────────────────────────
+# Install a deploy-hook that reloads nginx after ANY successful renewal.
+# The certbot package's certbot.timer/cron both run a bare `certbot -q
+# renew` with no reload hook, so without this the renewed cert lands on
+# disk while the running nginx keeps serving the OLD (expired) cert until
+# a manual reload — a silent TLS outage ~90 days out. A deploy-hook in
+# this dir runs for every renewed lineage regardless of the renew path.
+install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy
+cat > /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh <<'HOOK'
+#!/bin/sh
+# Installed by cert-bootstrap.sh — reload nginx so it picks up renewed certs.
+set -e
+nginx -t && systemctl reload nginx
+HOOK
+chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+log "✓ nginx-reload deploy-hook installed (renewed certs reload nginx automatically)."
+
 if systemctl list-timers --all | grep -q certbot; then
   log "✓ certbot.timer present (auto-renewal active)."
 else
   warn "certbot.timer not found — auto-renewal NOT scheduled."
-  warn "Add a cron entry: 0 0,12 * * * certbot renew --quiet --post-hook 'systemctl reload nginx'"
+  warn "Add a cron entry: 0 0,12 * * * certbot renew --quiet"
 fi
 
 log ""
