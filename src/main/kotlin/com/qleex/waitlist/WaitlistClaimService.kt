@@ -51,6 +51,9 @@ class WaitlistClaimService(
     private val log = LoggerFactory.getLogger(javaClass)
 
     fun claim(user: User, entryId: UUID): BookingDto =
+        // The per-entry lock is the anti-double-book guard. If app.scheduler.lock.fail-open=true
+        // (default false) AND Redis is down, withLock runs the block unguarded — the gist constraint
+        // then still blocks same-slot double-book, but two different freed slots could be claimed.
         lockService.withLock("waitlist:claim:$entryId", Duration.ofSeconds(30)) {
             doClaim(user, entryId)
         } ?: throw BusinessRuleException(

@@ -13,6 +13,7 @@ import com.qleex.waitlist.enums.WaitlistEntryStatus
 import com.qleex.waitlist.repository.WaitlistEntryRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -83,17 +84,24 @@ class WaitlistService(
         val zone = try { ZoneId.of(master.timezone) } catch (_: Exception) { ZoneId.of("UTC") }
         val expiresAt = dto.desiredDate.plusDays(1).atStartOfDay(zone).toInstant()
 
-        val entry = repository.save(
-            WaitlistEntry(
-                client = user,
-                master = master,
-                service = service,
-                desiredDate = dto.desiredDate,
-                desiredTimeFrom = dto.desiredTimeFrom,
-                desiredTimeTo = dto.desiredTimeTo,
-                expiresAt = expiresAt,
+        val entry = try {
+            repository.save(
+                WaitlistEntry(
+                    client = user,
+                    master = master,
+                    service = service,
+                    desiredDate = dto.desiredDate,
+                    desiredTimeFrom = dto.desiredTimeFrom,
+                    desiredTimeTo = dto.desiredTimeTo,
+                    expiresAt = expiresAt,
+                ),
             )
-        )
+        } catch (ex: DataIntegrityViolationException) {
+            // Lost the TOCTOU race to a concurrent join for the same tuple — the partial unique
+            // (uq_waitlist_client_master_service_date_active) rejected the second insert. Surface the
+            // friendly 409 rather than a 500.
+            throw BusinessRuleException("Вы уже в очереди ожидания на эту услугу и дату")
+        }
 
         meterRegistry.counter("waitlist.added").increment()
         log.info("User {} joined waitlist for master {} service {} on {}", user.id, master.id, service.id, dto.desiredDate)

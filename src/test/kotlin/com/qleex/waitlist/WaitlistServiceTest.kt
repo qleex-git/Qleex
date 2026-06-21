@@ -21,6 +21,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.security.access.AccessDeniedException
 import java.time.*
 import java.util.*
@@ -120,6 +121,20 @@ class WaitlistServiceTest {
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(profile))
         whenever(masterServiceRepository.findById(serviceId)).thenReturn(Optional.of(svc))
         whenever(repository.existsByClientIdAndMasterIdAndServiceIdAndDesiredDateAndStatusIn(any(), any(), any(), any(), any())).thenReturn(true)
+
+        assertThrows<BusinessRuleException> { service.addToWaitlist(clientUser, dto) }
+    }
+
+    @Test
+    fun `addToWaitlist surfaces 409 (not 500) when the partial-unique race rejects the insert`() {
+        val dto = AddToWaitlistDto(masterId = masterId, serviceId = serviceId, desiredDate = LocalDate.of(2026, 3, 25))
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(testMasterProfile()))
+        whenever(masterServiceRepository.findById(serviceId)).thenReturn(Optional.of(testMasterService()))
+        whenever(repository.existsByClientIdAndMasterIdAndServiceIdAndDesiredDateAndStatusIn(any(), any(), any(), any(), any())).thenReturn(false)
+        whenever(repository.countByClientIdAndStatusIn(any(), any())).thenReturn(0)
+        whenever(repository.countByMasterIdAndServiceIdAndDesiredDateAndStatusIn(any(), any(), any(), any())).thenReturn(0)
+        // A concurrent join won the TOCTOU race; the partial unique rejects this insert.
+        whenever(repository.save(any<WaitlistEntry>())).thenThrow(DataIntegrityViolationException("uq_waitlist_..._active"))
 
         assertThrows<BusinessRuleException> { service.addToWaitlist(clientUser, dto) }
     }
