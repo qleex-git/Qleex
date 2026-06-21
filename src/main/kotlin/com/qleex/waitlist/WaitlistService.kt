@@ -60,8 +60,11 @@ class WaitlistService(
         val masterId = requireNotNull(master.id) { "persisted master lacks id" }
         val serviceId = requireNotNull(service.id) { "persisted service lacks id" }
 
-        if (repository.existsByClientIdAndMasterIdAndServiceIdAndDesiredDate(
-                userId, masterId, serviceId, dto.desiredDate)) {
+        // C1 — only an ACTIVE/OFFERED entry blocks a new join; a CANCELLED/EXPIRED/BOOKED entry for
+        // the same tuple must NOT block re-entry (mirrors the partial unique index, V44).
+        if (repository.existsByClientIdAndMasterIdAndServiceIdAndDesiredDateAndStatusIn(
+                userId, masterId, serviceId, dto.desiredDate,
+                listOf(WaitlistEntryStatus.ACTIVE, WaitlistEntryStatus.OFFERED))) {
             throw BusinessRuleException("Вы уже в очереди ожидания на эту услугу и дату")
         }
 
@@ -145,19 +148,19 @@ class WaitlistService(
         log.info("Waitlist entry {} converted to booking {}", entry.id, bookingId)
     }
 
-    fun evaluateWaitlistForDate(masterId: UUID, date: LocalDate, reason: String) {
+    fun evaluateWaitlistForDate(masterProfileId: UUID, date: LocalDate, reason: String) {
         if (!properties.enabled) return
         if (date.isBefore(LocalDate.now(clock))) return
 
-        lockService.withLock("waitlist:$masterId:$date", Duration.ofMinutes(2)) {
+        lockService.withLock("waitlist:$masterProfileId:$date", Duration.ofMinutes(2)) {
             meterRegistry.counter("waitlist.evaluated", "reason", reason).increment()
 
-            if (repository.existsByMasterIdAndDesiredDateAndStatus(masterId, date, WaitlistEntryStatus.OFFERED)) {
-                log.debug("Skipping waitlist evaluation for {}:{} — offer already pending", masterId, date)
+            if (repository.existsByMasterIdAndDesiredDateAndStatus(masterProfileId, date, WaitlistEntryStatus.OFFERED)) {
+                log.debug("Skipping waitlist evaluation for {}:{} — offer already pending", masterProfileId, date)
                 return@withLock
             }
 
-            val eligible = matchingService.findMatchingEntries(masterId, date)
+            val eligible = matchingService.findMatchingEntries(masterProfileId, date)
             if (eligible.isEmpty()) {
                 meterRegistry.counter("waitlist.no_match").increment()
                 return@withLock
@@ -165,7 +168,7 @@ class WaitlistService(
 
             // #12 Инкр.1 — предлагаем слот самому лояльному из тех, у кого он реально доступен
             // (раньше было строго FIFO `eligible.first()`); FIFO остаётся tiebreaker внутри ранкера.
-            offerService.issueOffer(rankingService.rank(masterId, eligible).first())
+            offerService.issueOffer(rankingService.rank(masterProfileId, eligible).first())
         }
     }
 }

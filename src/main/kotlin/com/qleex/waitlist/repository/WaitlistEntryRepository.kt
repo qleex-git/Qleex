@@ -12,6 +12,23 @@ import java.util.UUID
 
 interface WaitlistEntryRepository : JpaRepository<WaitlistEntry, UUID> {
 
+    /**
+     * Fetch-join client/master/service so the claim flow (intentionally non-@Transactional, so a
+     * gist rollback doesn't poison the retry loop) can read their fields after the Hibernate session
+     * closes without a LazyInitializationException (the associations are FetchType.LAZY).
+     */
+    @Query(
+        "SELECT e FROM WaitlistEntry e JOIN FETCH e.client JOIN FETCH e.master JOIN FETCH e.service WHERE e.id = :id",
+    )
+    fun findByIdWithDetails(id: UUID): WaitlistEntry?
+
+    // #12 Инкр.1/C1 — re-entry after a terminal entry: only ACTIVE/OFFERED block a new join (mirrors
+    // the partial unique index). Without the status filter a CANCELLED/EXPIRED entry blocked re-joining.
+    fun existsByClientIdAndMasterIdAndServiceIdAndDesiredDateAndStatusIn(
+        clientId: UUID, masterId: UUID, serviceId: UUID, desiredDate: LocalDate,
+        statuses: Collection<WaitlistEntryStatus>,
+    ): Boolean
+
     fun existsByClientIdAndMasterIdAndServiceIdAndDesiredDate(
         clientId: UUID, masterId: UUID, serviceId: UUID, desiredDate: LocalDate,
     ): Boolean

@@ -1,6 +1,5 @@
 package com.qleex.masters
 
-import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
@@ -15,7 +14,6 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
-import java.time.ZoneId
 import java.util.UUID
 
 @Service
@@ -28,13 +26,12 @@ class TimeBlockService(
     companion object {
         const val MAX_FUTURE_BLOCKS = 50
         const val MAX_LIST_RANGE_DAYS = 90L
-        val MAX_DURATION: Duration = Duration.ofHours(24)
+        val MAX_DURATION: Duration = Duration.ofDays(30) // T1.5 — multi-day blocks (e.g. a vacation)
     }
 
     @Transactional
     fun create(user: User, dto: CreateTimeBlockDto): TimeBlockDto {
         val profile = masterProfileService.getMasterProfileByUser(user)
-        val zone = try { ZoneId.of(profile.timezone) } catch (_: Exception) { ZoneId.of("UTC") }
         val now = Instant.now(clock)
 
         // Must be in the future (master-local)
@@ -47,28 +44,19 @@ class TimeBlockService(
             throw BusinessRuleException("Время окончания должно быть после начала")
         }
 
-        // Max 24h duration
+        // T1.5 — multi-day blocks allowed (the single-day v1 restriction is lifted), capped at
+        // MAX_DURATION. The gist EXCLUDE on master_time_blocks handles block-vs-block overlap.
         if (Duration.between(dto.startsAt, dto.endsAt) > MAX_DURATION) {
-            throw BusinessRuleException("Максимальная длительность блокировки — 24 часа")
+            throw BusinessRuleException("Максимальная длительность блокировки — 30 дней")
         }
 
-        // Same local day (v1 restriction)
-        val startDate = dto.startsAt.atZone(zone).toLocalDate()
-        val endDate = dto.endsAt.atZone(zone).toLocalDate()
-        if (startDate != endDate) {
-            throw BusinessRuleException("Блокировка должна быть в пределах одного дня")
-        }
-
-        // Check overlap with existing bookings
-        val dayStart = startDate.atStartOfDay(zone).toInstant()
-        val dayEnd = startDate.plusDays(1).atStartOfDay(zone).toInstant()
-        val existingBookings = bookingRepository.findNonCancelledForMasterOnDay(
-            profile.id!!, dayStart, dayEnd, BookingStatus.CANCELLED
+        // Overlap with any non-cancelled booking across the FULL block range. The range query
+        // already applies the interval-overlap predicate (startsAt < rangeEnd AND endsAt > rangeStart),
+        // so a non-empty result IS an overlap — works for multi-day spans, not just one day.
+        val overlappingBookings = bookingRepository.findNonCancelledForMastersInRange(
+            listOf(profile.id!!), dto.startsAt, dto.endsAt,
         )
-        val overlapWithBooking = existingBookings.any { b ->
-            b.startsAt.isBefore(dto.endsAt) && b.endsAt.isAfter(dto.startsAt)
-        }
-        if (overlapWithBooking) {
+        if (overlappingBookings.isNotEmpty()) {
             throw BusinessRuleException("Выбранное время пересекается с существующей записью")
         }
 

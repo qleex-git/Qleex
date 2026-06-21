@@ -155,7 +155,15 @@ Explore-вывод: движок УЖЕ end-to-end — `WaitlistEventHandler` (c
   (только offer-driven конверсии, у которых есть `offeredAt`); fill-rate = offered/booked из существующих счётчиков. +тест.
   *«Авто-заполнено N окон» master-surface — отложено (тонкий FE-follow-up, не блокирует движок).*
 
-### #13 — Граница / анти-выгорание (BE+FE) — НЕ детализирован
+**Ревью-харденинг #12 + DB-аудит (kotlin + database reviewers, 2026-06-22):** claim — per-entry lock
+(анти-double-book), fetch-join (LazyInit на non-@Transactional), typed `conflict=SLOT_TAKEN` маркер вместо
+message-match, +contention-тест; **C1** — partial unique + status-filtered dedup (re-entry после
+CANCELLED/EXPIRED); handler — full stacktrace; `masterProfileId` rename. **Миграция V44** (db-review followups):
+C1 partial unique + waitlist/retention `converted_booking_id` ON DELETE SET NULL (H1/H3) + `idx_waitlist_entries_master_id`
+(H5) + chat last-sender index (M1) + `moderation_reason_category` CHECK (M2) — applies clean (real-PG int-test).
+*Отложено с обоснованием: H2 (PII — NOT NULL audit-FK, теоретично при soft-delete), H4/M3/M4/M6 (premature / concurrent-area / test-infra).*
+
+### #13 — Граница / анти-выгорание (BE+FE) — детализирован (explore 2026-06-22): maxBookingsPerDay чисто аддитивен; «выходной» уже готов (DAY_OFF schedule-exception)
 maxBookingsPerDay + выходной + анти-овербукинг. 1 миграция (поля `MasterProfile`) + предикаты в `SlotEngine` + FE-настройка.
 
 ### #11 — Складской учёт → истинная маржа (BE+FE) — НЕ детализирован (самый большой)

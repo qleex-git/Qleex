@@ -41,7 +41,9 @@ class WaitlistEventHandler(
                 else -> {}
             }
         } catch (e: Exception) {
-            log.error("Failed to handle waitlist event {} {}: {}", type, aggregateId, e.message)
+            // Log the full stack trace (not just e.message) so a wrapped/transient failure that
+            // silently skips waitlist evaluation for this cancellation/no-show is diagnosable.
+            log.error("Failed to handle waitlist event {} {}", type, aggregateId, e)
         }
     }
 

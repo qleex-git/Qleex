@@ -241,8 +241,14 @@ class BookingService(
                 ).also { it.salonMaster = salonMaster }
             )
         } catch (ex: DataIntegrityViolationException) {
-            if (BookingConstraintHelper.isOverlapViolation(ex))
-                throw BusinessRuleException("Это время уже занято. Попробуйте другой слот")
+            if (BookingConstraintHelper.isOverlapViolation(ex)) {
+                // `conflict=SLOT_TAKEN` is a typed marker so callers (e.g. WaitlistClaimService's
+                // retry loop) detect a lost gist race without brittle message-string matching.
+                throw BusinessRuleException(
+                    "Это время уже занято. Попробуйте другой слот",
+                    details = mapOf("conflict" to "SLOT_TAKEN"),
+                )
+            }
             throw ex
         }
 

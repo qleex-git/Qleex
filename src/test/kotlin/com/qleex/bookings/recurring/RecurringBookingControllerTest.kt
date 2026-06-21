@@ -34,6 +34,8 @@ class RecurringBookingControllerTest {
 
     @MockitoBean lateinit var recurringBookingService: RecurringBookingService
 
+    @MockitoBean lateinit var masterRecurringBookingService: MasterRecurringBookingService
+
     @MockitoBean lateinit var jwtService: JwtService
 
     @MockitoBean lateinit var jwtAuthFilter: JwtAuthFilter

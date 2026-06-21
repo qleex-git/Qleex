@@ -6,6 +6,7 @@ import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.SlotDto
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.common.lock.SchedulerLockService
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.users.entity.User
@@ -16,6 +17,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
@@ -31,7 +33,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
-import java.util.Optional
 import java.util.UUID
 
 /**
@@ -42,9 +43,19 @@ class WaitlistClaimServiceTest {
     private val repository: WaitlistEntryRepository = mock()
     private val slotAvailabilityService: SlotAvailabilityService = mock()
     private val bookingService: BookingService = mock()
+    private val lockService: SchedulerLockService = mock()
     private val meterRegistry = SimpleMeterRegistry()
     private val clock = Clock.fixed(Instant.parse("2026-06-22T10:00:00Z"), ZoneOffset.UTC)
-    private val service = WaitlistClaimService(repository, slotAvailabilityService, bookingService, meterRegistry, clock)
+    private val service = WaitlistClaimService(repository, slotAvailabilityService, bookingService, lockService, meterRegistry, clock)
+
+    @BeforeEach
+    fun stubLock() {
+        // Run the locked block inline and propagate its exceptions, mirroring the real withLock
+        // try/finally; the lock-busy (null) path is exercised separately.
+        whenever(lockService.withLock<BookingDto>(any(), any(), any())).thenAnswer { inv ->
+            inv.getArgument<() -> BookingDto>(2).invoke()
+        }
+    }
 
     private val clientId = UUID.fromString("00000000-0000-0000-0000-0000000000c1")
     private val masterId = UUID.fromString("00000000-0000-0000-0000-0000000000a1")
@@ -92,7 +103,7 @@ class WaitlistClaimServiceTest {
     @Test
     fun `claims the first available slot and books the client`() {
         val e = entry()
-        whenever(repository.findById(entryId)).thenReturn(Optional.of(e))
+        whenever(repository.findByIdWithDetails(entryId)).thenReturn(e)
         stubSlots(slot(10), slot(11))
         val booking: BookingDto = mock()
         whenever(bookingService.createBooking(any(), any(), anyOrNull(), anyOrNull())).thenReturn(booking)
@@ -106,7 +117,7 @@ class WaitlistClaimServiceTest {
     @Test
     fun `retries the next slot when the first loses the gist race`() {
         val e = entry()
-        whenever(repository.findById(entryId)).thenReturn(Optional.of(e))
+        whenever(repository.findByIdWithDetails(entryId)).thenReturn(e)
         stubSlots(slot(10), slot(11))
         val booking: BookingDto = mock()
         whenever(bookingService.createBooking(any(), any(), anyOrNull(), anyOrNull()))
@@ -122,7 +133,7 @@ class WaitlistClaimServiceTest {
     @Test
     fun `throws SLOT_TAKEN when nothing is available`() {
         val e = entry()
-        whenever(repository.findById(entryId)).thenReturn(Optional.of(e))
+        whenever(repository.findByIdWithDetails(entryId)).thenReturn(e)
         stubSlots()
 
         val ex = assertThrows(BusinessRuleException::class.java) { service.claim(user(), entryId) }
@@ -135,7 +146,7 @@ class WaitlistClaimServiceTest {
     @Test
     fun `rejects when the entry is not OFFERED`() {
         val e = entry(status = WaitlistEntryStatus.ACTIVE)
-        whenever(repository.findById(entryId)).thenReturn(Optional.of(e))
+        whenever(repository.findByIdWithDetails(entryId)).thenReturn(e)
 
         val ex = assertThrows(BusinessRuleException::class.java) { service.claim(user(), entryId) }
 
@@ -146,7 +157,7 @@ class WaitlistClaimServiceTest {
     fun `rejects when the offer has expired`() {
         // offerExpiresAt is before the fixed clock (10:00).
         val e = entry(offerExpiresAt = Instant.parse("2026-06-22T09:00:00Z"))
-        whenever(repository.findById(entryId)).thenReturn(Optional.of(e))
+        whenever(repository.findByIdWithDetails(entryId)).thenReturn(e)
 
         val ex = assertThrows(BusinessRuleException::class.java) { service.claim(user(), entryId) }
 
@@ -155,9 +166,20 @@ class WaitlistClaimServiceTest {
     }
 
     @Test
+    fun `contention (lock busy) yields a retry-later error and no booking`() {
+        // Override the passthrough stub: the per-entry lock is held by a concurrent claim.
+        whenever(lockService.withLock<BookingDto>(any(), any(), any())).thenReturn(null)
+
+        val ex = assertThrows(BusinessRuleException::class.java) { service.claim(user(), entryId) }
+
+        assertEquals("CLAIM_IN_PROGRESS", ex.details?.get("reason"))
+        verify(bookingService, never()).createBooking(any(), any(), anyOrNull(), anyOrNull())
+    }
+
+    @Test
     fun `rejects a claim from a different client as not-found`() {
         val e = entry(ownerId = UUID.randomUUID())
-        whenever(repository.findById(entryId)).thenReturn(Optional.of(e))
+        whenever(repository.findByIdWithDetails(entryId)).thenReturn(e)
 
         assertThrows(NotFoundException::class.java) { service.claim(user(), entryId) }
         verify(bookingService, never()).createBooking(any(), any(), anyOrNull(), anyOrNull())

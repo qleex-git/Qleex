@@ -94,7 +94,7 @@ class WaitlistServiceTest {
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(profile))
         whenever(masterServiceRepository.findById(serviceId)).thenReturn(Optional.of(svc))
-        whenever(repository.existsByClientIdAndMasterIdAndServiceIdAndDesiredDate(any(), any(), any(), any())).thenReturn(false)
+        whenever(repository.existsByClientIdAndMasterIdAndServiceIdAndDesiredDateAndStatusIn(any(), any(), any(), any(), any())).thenReturn(false)
         whenever(repository.countByClientIdAndStatusIn(any(), any())).thenReturn(0)
         whenever(repository.countByMasterIdAndServiceIdAndDesiredDateAndStatusIn(any(), any(), any(), any())).thenReturn(0)
         whenever(repository.save(any<WaitlistEntry>())).thenAnswer { inv ->
@@ -119,7 +119,7 @@ class WaitlistServiceTest {
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(profile))
         whenever(masterServiceRepository.findById(serviceId)).thenReturn(Optional.of(svc))
-        whenever(repository.existsByClientIdAndMasterIdAndServiceIdAndDesiredDate(any(), any(), any(), any())).thenReturn(true)
+        whenever(repository.existsByClientIdAndMasterIdAndServiceIdAndDesiredDateAndStatusIn(any(), any(), any(), any(), any())).thenReturn(true)
 
         assertThrows<BusinessRuleException> { service.addToWaitlist(clientUser, dto) }
     }
@@ -151,7 +151,7 @@ class WaitlistServiceTest {
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(profile))
         whenever(masterServiceRepository.findById(serviceId)).thenReturn(Optional.of(svc))
-        whenever(repository.existsByClientIdAndMasterIdAndServiceIdAndDesiredDate(any(), any(), any(), any())).thenReturn(false)
+        whenever(repository.existsByClientIdAndMasterIdAndServiceIdAndDesiredDateAndStatusIn(any(), any(), any(), any(), any())).thenReturn(false)
         whenever(repository.countByClientIdAndStatusIn(any(), any())).thenReturn(10)
 
         assertThrows<BusinessRuleException> { service.addToWaitlist(clientUser, dto) }

@@ -66,7 +66,7 @@ class TimeBlockServiceTest {
     fun `create_success`() {
         val profile = testMasterProfile()
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any()))
             .thenReturn(emptyList())
         whenever(timeBlockRepository.countFutureByMasterId(eq(masterId), any())).thenReturn(0L)
         whenever(timeBlockRepository.save(any<MasterTimeBlock>())).thenAnswer {
@@ -115,30 +115,37 @@ class TimeBlockServiceTest {
     }
 
     @Test
-    fun `create_rejectsOver24Hours`() {
+    fun `create_rejectsOver30Days`() {
         val profile = testMasterProfile()
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile)
 
         val dto = CreateTimeBlockDto(
             startsAt = Instant.parse("2026-03-22T10:00:00Z"),
-            endsAt = Instant.parse("2026-03-23T11:00:00Z"), // 25 hours
+            endsAt = Instant.parse("2026-04-22T11:00:00Z"), // > 30 days
         )
         val ex = assertThrows(BusinessRuleException::class.java) { service.create(masterUser, dto) }
-        assertTrue(ex.message!!.contains("24 часа"))
+        assertTrue(ex.message!!.contains("30 дней"))
     }
 
     @Test
-    fun `create_rejectsDifferentLocalDays`() {
-        val profile = testMasterProfile("Asia/Yekaterinburg") // UTC+5
+    fun `create_allowsMultiDayBlock`() {
+        // T1.5 — the single-day v1 restriction is lifted; a multi-day block (e.g. a vacation) is allowed.
+        val profile = testMasterProfile()
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile)
+        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any())).thenReturn(emptyList())
+        whenever(timeBlockRepository.countFutureByMasterId(eq(masterId), any())).thenReturn(0L)
+        whenever(timeBlockRepository.save(any<MasterTimeBlock>())).thenAnswer {
+            val block = it.arguments[0] as MasterTimeBlock
+            setId(block, blockId)
+            block
+        }
 
-        // In Yekaterinburg (UTC+5): 18:00 on March 22 to 01:00 on March 23 → different days
         val dto = CreateTimeBlockDto(
-            startsAt = Instant.parse("2026-03-22T13:00:00Z"), // 18:00 Ekt
-            endsAt = Instant.parse("2026-03-22T20:00:00Z"),   // 01:00+1 Ekt
+            startsAt = Instant.parse("2026-03-22T10:00:00Z"),
+            endsAt = Instant.parse("2026-03-25T10:00:00Z"), // 3 days
         )
-        val ex = assertThrows(BusinessRuleException::class.java) { service.create(masterUser, dto) }
-        assertTrue(ex.message!!.contains("одного дня"))
+        val result = service.create(masterUser, dto)
+        assertEquals(blockId, result.id)
     }
 
     @Test
@@ -160,7 +167,7 @@ class TimeBlockServiceTest {
         )
 
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any()))
             .thenReturn(listOf(booking))
 
         val dto = CreateTimeBlockDto(
@@ -175,7 +182,7 @@ class TimeBlockServiceTest {
     fun `create_maxFutureBlocksLimit`() {
         val profile = testMasterProfile()
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any()))
             .thenReturn(emptyList())
         whenever(timeBlockRepository.countFutureByMasterId(eq(masterId), any())).thenReturn(50L)
 
@@ -191,7 +198,7 @@ class TimeBlockServiceTest {
     fun `create_reasonTrimsBlankToNull`() {
         val profile = testMasterProfile()
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any()))
             .thenReturn(emptyList())
         whenever(timeBlockRepository.countFutureByMasterId(eq(masterId), any())).thenReturn(0L)
         whenever(timeBlockRepository.save(any<MasterTimeBlock>())).thenAnswer {

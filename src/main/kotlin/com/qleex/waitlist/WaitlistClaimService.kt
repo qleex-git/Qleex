@@ -6,6 +6,7 @@ import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.common.lock.SchedulerLockService
 import com.qleex.users.entity.User
 import com.qleex.waitlist.entity.WaitlistEntry
 import com.qleex.waitlist.enums.WaitlistEntryStatus
@@ -14,6 +15,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
@@ -26,23 +28,38 @@ import java.util.UUID
  * into the first available slot for their (service, date, optional window) and lets
  * [BookingService.createBooking] convert the entry to BOOKED (via its existing `markBookedIfMatching`).
  *
- * Race-safety = the DB-level gist anti-double-book on the booking INSERT. If we lose the race for a
- * slot (someone booked it between our availability read and the INSERT), we try the next free slot.
+ * Two layers of race-safety:
+ *  - **Per-entry lock** — concurrent claims for the same entry (double-tap / retry) are serialized
+ *    so the client can never be booked into two slots; the second waiter re-reads the entry as BOOKED.
+ *  - **gist anti-double-book** — the booking INSERT is the real arbiter against OTHER clients; on a
+ *    lost race (typed `conflict=SLOT_TAKEN` marker) we try the next free slot.
+ *
  * This service is **intentionally NOT `@Transactional`**: each `createBooking` runs in its own
- * transaction, so a gist rollback on one attempt doesn't poison the retry loop.
+ * transaction, so a gist rollback on one attempt doesn't poison the retry loop. Because of that the
+ * entry is loaded via [WaitlistEntryRepository.findByIdWithDetails] (fetch-join) so its LAZY
+ * client/master/service can be read after the session closes.
  */
 @Service
 class WaitlistClaimService(
     private val repository: WaitlistEntryRepository,
     private val slotAvailabilityService: SlotAvailabilityService,
     private val bookingService: BookingService,
+    private val lockService: SchedulerLockService,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    fun claim(user: User, entryId: UUID): BookingDto {
-        val entry = repository.findById(entryId).orElseThrow { notFound() }
+    fun claim(user: User, entryId: UUID): BookingDto =
+        lockService.withLock("waitlist:claim:$entryId", Duration.ofSeconds(30)) {
+            doClaim(user, entryId)
+        } ?: throw BusinessRuleException(
+            "Обрабатываем ваш запрос — повторите через секунду",
+            details = mapOf("reason" to "CLAIM_IN_PROGRESS"),
+        )
+
+    private fun doClaim(user: User, entryId: UUID): BookingDto {
+        val entry = repository.findByIdWithDetails(entryId) ?: throw notFound()
         // Only the offered client may claim. Return NotFound (not Forbidden) so we don't confirm
         // another client's entry exists.
         if (entry.client.id != user.id) throw notFound()
@@ -75,9 +92,9 @@ class WaitlistClaimService(
                 meterRegistry.counter("waitlist.claim", "result", "booked").increment()
                 return booking
             } catch (ex: BusinessRuleException) {
-                // Lost the gist race for this slot — try the next free one. Other business errors
-                // (shouldn't fire for a slot SlotEngine just returned as free) propagate.
-                if (ex.message?.contains("занято") == true) {
+                // Lost the race for this slot — try the next free one. Real business errors (lead-time,
+                // etc.) that aren't a slot conflict propagate.
+                if (isSlotConflict(ex)) {
                     log.debug("Waitlist claim race lost on slot {} for entry {} — trying next", slot.startsAt, entryId)
                     continue
                 }
@@ -91,6 +108,14 @@ class WaitlistClaimService(
             details = mapOf("reason" to "SLOT_TAKEN"),
         )
     }
+
+    /**
+     * Did `createBooking` fail because the slot was taken (vs a real business rule)? Prefer the typed
+     * `conflict=SLOT_TAKEN` marker (gist race); fall back to the legacy message for the in-memory
+     * overlap pre-check that doesn't carry the marker.
+     */
+    private fun isSlotConflict(ex: BusinessRuleException): Boolean =
+        ex.details?.get("conflict") == "SLOT_TAKEN" || ex.message?.contains("занято") == true
 
     /** Slots are already schedule-constrained by SlotEngine; narrow to the entry's optional window. */
     private fun withinWindow(slotStart: Instant, entry: WaitlistEntry): Boolean {
