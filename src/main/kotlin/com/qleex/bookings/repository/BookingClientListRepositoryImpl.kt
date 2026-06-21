@@ -7,6 +7,7 @@ import jakarta.persistence.PersistenceContext
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.PageRequest
+import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -26,6 +27,7 @@ import java.util.UUID
  *  - the count is `COUNT(*)` over the grouped+HAVING subquery, so totalElements
  *    reflects the post-filter client count (no 2000-row cap, no lying page total).
  */
+@Transactional(readOnly = true)
 class BookingClientListRepositoryImpl : BookingClientListRepository {
 
     @PersistenceContext
@@ -67,8 +69,12 @@ class BookingClientListRepositoryImpl : BookingClientListRepository {
         }
 
         val having = if (segment != null) {
+            // `<=` (not `<`) to match ClientCrmAssembler.computeSegment, which flags LAPSED when
+            // ChronoUnit.DAYS.between(lastVisit, now) >= 60 — i.e. a visit exactly 60 days ago IS
+            // lapsed. A strict `<` would exclude that exact-boundary client from the SQL filter
+            // while the CRM card still shows it as LAPSED.
             " HAVING (CASE" +
-                " WHEN $lv < :lapsedCutoff THEN 'LAPSED'" +
+                " WHEN $lv <= :lapsedCutoff THEN 'LAPSED'" +
                 " WHEN $cv = 0 THEN 'NEW'" +
                 " WHEN $cv <= 3 THEN 'RETURNING'" +
                 " ELSE 'LOYAL' END) = :segment"
@@ -152,7 +158,10 @@ class BookingClientListRepositoryImpl : BookingClientListRepository {
         is java.sql.Timestamp -> v.toInstant()
         is OffsetDateTime -> v.toInstant()
         is java.time.LocalDateTime -> v.toInstant(ZoneOffset.UTC)
-        else -> null
+        // Fail loud rather than silently returning null: a null lastVisitAt would misclassify the
+        // client's segment (NEW vs LAPSED). If a future JDBC driver hands back another temporal type,
+        // the integration test surfaces it immediately instead of corrupting CRM data in prod.
+        else -> error("Unexpected lastVisitAt SQL type ${v::class.java.name}")
     }
 
     private data class MasterClientProjectionRow(
