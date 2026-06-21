@@ -66,7 +66,9 @@ class NotificationRenderPipeline(
 
             // Footer (rendered by `_partials/legal_footer.mjml`)
             "manageUrl" to unsubscribeUrl,
-            "manageLabel" to "Настроить уведомления",
+            // Locale-correct unsubscribe-footer label. Was hardcoded RU, which shipped a
+            // Russian "Настроить уведомления" label to every English-locale recipient.
+            "manageLabel" to if (locale.language == "en") "Manage notifications" else "Настроить уведомления",
             // `reasonForReceipt` auto-injected by EmailTemplateRenderer from
             // footer.reason.<PurposeCategory>; per-template (booking/engagement)
             // category mapping lives in PurposeCategory.TEMPLATE_CATEGORIES.

@@ -69,6 +69,10 @@ class NotificationContentBuilderRebookReminderTest {
         assertTrue(email.htmlBody.contains("Записаться снова"))
         // CTA deep-link round-trips through the plain-text [[${ctaUrl}]].
         assertTrue(email.plainBody.contains("source=rebook"), "CTA deep-link absent from plain-text body")
+        // Unsubscribe-footer label is locale-correct (real send path through the pipeline).
+        assertTrue(email.htmlBody.contains("Настроить уведомления"))
+        // 38-ФЗ RETENTION purpose-disclosure (not the generic ENGAGEMENT "служебное письмо").
+        assertTrue(email.htmlBody.contains("давно не были на записи"), "Expected RETENTION purpose-disclosure")
     }
 
     @Test
@@ -77,6 +81,11 @@ class NotificationContentBuilderRebookReminderTest {
         assertTrue(email.htmlBody.contains("Ready for your next visit?"))
         assertTrue(email.htmlBody.contains("Book again"))
         assertTrue(email.htmlBody.contains("30.05.2026 14:00"))
+        // EN recipients get the English footer label, not the RU one (the fixed pipeline bug).
+        assertTrue(email.htmlBody.contains("Manage notifications"))
+        assertFalse(email.htmlBody.contains("Настроить уведомления"), "EN email must not carry the RU footer label")
+        // RETENTION purpose-disclosure in English (apostrophe is HTML-escaped, so match the tail).
+        assertTrue(email.htmlBody.contains("been a while since your last visit"))
     }
 
     @Test

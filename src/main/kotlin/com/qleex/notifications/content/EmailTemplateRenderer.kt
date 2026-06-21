@@ -161,6 +161,10 @@ class EmailTemplateRenderer(
         BOOKING("booking"),
         RECEIPT("receipt"),
         ENGAGEMENT("engagement"),
+        // Marketing-consent-gated win-back / re-engagement nudges (38-ФЗ). Distinct
+        // from ENGAGEMENT (activity digests): sent to LAPSED users by campaign logic,
+        // so the disclosure must state the reason + that they can unsubscribe.
+        RETENTION("retention"),
         GIFT_CARD_RECIPIENT("gift_card_recipient"),
         // PR-§11.5 — admin-authored marketing campaigns. Strict opt-in
         // (MarketingConsentGate.mayReceiveCampaign requires GRANTED, not
@@ -265,7 +269,7 @@ class EmailTemplateRenderer(
                 "recurring-series-created" to ENGAGEMENT,
                 "recurring-series-cancelled" to ENGAGEMENT,
                 "waitlist-slot-available" to ENGAGEMENT,
-                "rebook-reminder" to ENGAGEMENT, // Batch 3 win-back retention nudge
+                "rebook-reminder" to RETENTION, // Batch 3 win-back — marketing-gated re-engagement (38-ФЗ)
 
                 // GIFT_CARD_RECIPIENT: special — recipient is NOT a Qleex account holder
                 "gift-card-activated" to GIFT_CARD_RECIPIENT,
