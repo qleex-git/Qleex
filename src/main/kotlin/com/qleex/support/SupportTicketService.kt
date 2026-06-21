@@ -57,6 +57,9 @@ class SupportTicketService(
     private val lifecycleEmailService: LifecycleEmailService,
     @Value("\${app.support.ticket-cta-base:https://support.qleex.com/tickets}")
     private val ticketCtaBase: String,
+    // Trailing-default (test fixtures unaffected). Resolves the pair-chat thread a bookingless
+    // complaint targets so chat retention can protect the reported message until the ticket closes.
+    private val chatThreadRepository: com.qleex.chat.repository.BookingChatThreadRepository? = null,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val createBuckets = Caffeine.newBuilder()
@@ -73,14 +76,29 @@ class SupportTicketService(
         val trimmedMessage = dto.message.trim()
         require(trimmedMessage.isNotBlank()) { "Сообщение не может быть пустым" }
 
+        // A complaint targets EITHER a booking OR a pair-chat thread (bookingless). Resolve + verify
+        // the author is a participant of whichever was supplied.
+        var thread: com.qleex.chat.entity.BookingChatThread? = null
         val booking: Booking? = if (dto.type == TicketType.COMPLAINT) {
-            requireNotNull(dto.bookingId) { "bookingId обязателен для жалоб" }
-            val b = bookingRepository.findById(dto.bookingId)
-                .orElseThrow { NotFoundException("Запись не найдена") }
-            if (b.client.id != user.id && b.master.user.id != user.id) {
-                throw NotFoundException("Запись не найдена")
+            require(dto.bookingId != null || dto.threadId != null) { "bookingId или threadId обязателен для жалоб" }
+            if (dto.bookingId != null) {
+                val b = bookingRepository.findById(dto.bookingId)
+                    .orElseThrow { NotFoundException("Запись не найдена") }
+                if (b.client.id != user.id && b.master.user.id != user.id) {
+                    throw NotFoundException("Запись не найдена")
+                }
+                b
+            } else {
+                // A null repo here is a Spring-wiring bug, not a missing thread — fail loud, don't 404.
+                val repo = requireNotNull(chatThreadRepository) {
+                    "chatThreadRepository required for a thread-targeted COMPLAINT — check wiring"
+                }
+                val t = repo.findById(dto.threadId!!).orElseThrow { NotFoundException("Тема чата не найдена") }
+                val (m, c) = t.participants()
+                if (user.id != m && user.id != c) throw NotFoundException("Тема чата не найдена")
+                thread = t
+                null
             }
-            b
         } else {
             dto.bookingId?.let { bookingRepository.findById(it).orElse(null) }
         }
@@ -90,6 +108,7 @@ class SupportTicketService(
             SupportTicket(
                 author = user,
                 booking = booking,
+                thread = thread,
                 type = dto.type,
                 category = dto.effectiveCategory,
                 severity = dto.effectiveSeverity,

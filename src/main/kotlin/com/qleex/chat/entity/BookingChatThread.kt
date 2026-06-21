@@ -81,5 +81,6 @@ class BookingChatThread(
      */
     fun participants(): Pair<UUID, UUID> =
         booking?.let { it.master.user.id!! to it.client.id!! }
-            ?: (masterUser!!.id!! to client!!.id!!)
+            ?: (requireNotNull(masterUser?.id) { "masterUser.id missing on relationship thread $id" }
+                to requireNotNull(client?.id) { "client.id missing on relationship thread $id" })
 }

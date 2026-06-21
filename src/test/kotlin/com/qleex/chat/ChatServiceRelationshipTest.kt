@@ -10,6 +10,8 @@ import com.qleex.fixtures.TestIdHelper
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.testUser
 import com.qleex.users.enums.Role
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -165,4 +167,75 @@ class ChatServiceRelationshipTest {
         }
         verify(messageRepository, never()).save(any<ChatMessage>())
     }
+
+    // ── threadId info / block / pref / report ──
+
+    @Test
+    fun `getThreadInfoByThread 403 for a non-participant`() {
+        whenever(threadRepository.findById(threadId)).thenReturn(Optional.of(relationshipThread()))
+        assertThrows(AccessDeniedException::class.java) {
+            service(enabled = true).getThreadInfoByThread(strangerUser, threadId)
+        }
+    }
+
+    @Test
+    fun `getThreadInfoByThread returns bookingless thread info for a participant`() {
+        whenever(threadRepository.findById(threadId)).thenReturn(Optional.of(relationshipThread()))
+        val info = service(enabled = true).getThreadInfoByThread(clientUser, threadId)
+        assertEquals(threadId, info.threadId)
+        assertNull(info.bookingId)
+    }
+
+    @Test
+    fun `blockPeer by threadId blocks the other participant (resolves via findById, not booking)`() {
+        // resolveThreadByBookingOrThreadId tries findByBookingId first (null here), then findById.
+        whenever(threadRepository.findByBookingId(threadId)).thenReturn(null)
+        whenever(threadRepository.findById(threadId)).thenReturn(Optional.of(relationshipThread()))
+        service(enabled = true).blockPeer(masterUser, threadId)
+        verify(chatBlockService).block(masterUserId, clientId)
+    }
+
+    @Test
+    fun `toggleThreadPref by threadId resolves the relationship thread and persists the pref`() {
+        whenever(threadRepository.findByBookingId(threadId)).thenReturn(null)
+        whenever(threadRepository.findById(threadId)).thenReturn(Optional.of(relationshipThread()))
+        whenever(prefRepository.findByThreadIdAndUserId(threadId, masterUserId)).thenReturn(null)
+        whenever(prefRepository.save(any<com.qleex.chat.entity.ChatThreadPref>())).thenAnswer { it.arguments[0] }
+        val result = service(enabled = true).toggleThreadPref(masterUser, threadId, "mute")
+        assertEquals(true, result["muted"])
+    }
+
+    @Test
+    fun `reportMessageByThread 403 for a non-participant`() {
+        whenever(threadRepository.findById(threadId)).thenReturn(Optional.of(relationshipThread()))
+        assertThrows(AccessDeniedException::class.java) {
+            service(enabled = true).reportMessageByThread(strangerUser, threadId, messageId)
+        }
+        verify(supportTicketService, never()).createTicket(any(), any())
+    }
+
+    @Test
+    fun `reportMessageByThread rejects reporting your own message`() {
+        val thread = relationshipThread()
+        whenever(threadRepository.findById(threadId)).thenReturn(Optional.of(thread))
+        whenever(messageRepository.findById(messageId)).thenReturn(Optional.of(reportableMessage(thread, sender = masterUser)))
+        assertThrows(BusinessRuleException::class.java) {
+            // master reports their own message
+            service(enabled = true).reportMessageByThread(masterUser, threadId, messageId)
+        }
+        verify(supportTicketService, never()).createTicket(any(), any())
+    }
+
+    @Test
+    fun `reportMessageByThread creates a SAFETY ticket linked to the thread`() {
+        val thread = relationshipThread()
+        whenever(threadRepository.findById(threadId)).thenReturn(Optional.of(thread))
+        whenever(messageRepository.findById(messageId)).thenReturn(Optional.of(reportableMessage(thread, sender = masterUser)))
+        // client reports the master's message
+        service(enabled = true).reportMessageByThread(clientUser, threadId, messageId)
+        verify(supportTicketService).createTicket(eq(clientUser), argThat { this.threadId == threadId && this.bookingId == null })
+    }
+
+    private fun reportableMessage(thread: BookingChatThread, sender: com.qleex.users.entity.User): ChatMessage =
+        ChatMessage(thread = thread, sender = sender, message = "spam").also { TestIdHelper.setId(it, messageId) }
 }

@@ -1,17 +1,26 @@
 package com.qleex.integration
 
+import com.qleex.chat.ChatRetentionScheduler
 import com.qleex.chat.entity.BookingChatThread
+import com.qleex.chat.entity.ChatMessage
 import com.qleex.chat.repository.BookingChatThreadRepository
+import com.qleex.chat.repository.ChatMessageRepository
+import com.qleex.support.entity.SupportTicket
+import com.qleex.support.enums.TicketType
+import com.qleex.support.repository.SupportTicketRepository
 import com.qleex.auth.AccountContext
 import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.domain.PageRequest
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 /**
  * Real-Postgres validation of the V37 relationship-thread schema + the JPQL that mixes booking and
@@ -21,6 +30,9 @@ import org.springframework.data.domain.PageRequest
 class ChatRelationshipThreadIntegrationTest : AbstractIntegrationTest() {
 
     @Autowired lateinit var threadRepository: BookingChatThreadRepository
+    @Autowired lateinit var messageRepository: ChatMessageRepository
+    @Autowired lateinit var ticketRepository: SupportTicketRepository
+    @Autowired lateinit var retentionScheduler: ChatRetentionScheduler
 
     private fun saveUsers(): Pair<User, User> {
         val masterUser = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
@@ -66,5 +78,26 @@ class ChatRelationshipThreadIntegrationTest : AbstractIntegrationTest() {
         org.junit.jupiter.api.assertThrows<DataIntegrityViolationException> {
             threadRepository.saveAndFlush(BookingChatThread()) // booking=null, master/client=null
         }
+    }
+
+    @Test
+    fun `retention purges an old bookingless message but spares one whose thread has an open ticket (V39)`() {
+        val (master, client) = saveUsers()
+        val old = Instant.now().minus(800, ChronoUnit.DAYS) // older than the 730-day cutoff
+
+        // Thread A — old message, NO ticket → must be purged.
+        val threadA = threadRepository.save(BookingChatThread(masterUser = master, client = client))
+        val msgA = messageRepository.save(ChatMessage(thread = threadA, sender = master, message = "old spam A", createdAt = old))
+
+        // Thread B — old message, an OPEN complaint linked to the THREAD → must survive.
+        val master2 = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
+        val threadB = threadRepository.save(BookingChatThread(masterUser = master2, client = client))
+        val msgB = messageRepository.save(ChatMessage(thread = threadB, sender = master2, message = "old spam B", createdAt = old))
+        ticketRepository.save(SupportTicket(author = client, thread = threadB, type = TicketType.COMPLAINT))
+
+        retentionScheduler.deleteRowsAndCollectAttachmentKeys()
+
+        assertFalse(messageRepository.findById(msgA.id!!).isPresent, "unprotected old message is purged")
+        assertTrue(messageRepository.findById(msgB.id!!).isPresent, "message under an open thread-linked ticket survives")
     }
 }

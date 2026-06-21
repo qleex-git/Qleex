@@ -69,6 +69,8 @@ class ChatService(
     private val relationshipChatPolicy: RelationshipChatPolicy? = null,
     private val auditService: com.qleex.audit.AuditService? = null,
     private val userRepository: com.qleex.users.repository.UserRepository? = null,
+    // Optional (trailing-default for test fixtures). Pair-chat observability counters.
+    private val meterRegistry: io.micrometer.core.instrument.MeterRegistry? = null,
 ) {
     private val log = LoggerFactory.getLogger(ChatService::class.java)
 
@@ -77,6 +79,8 @@ class ChatService(
         val RATE_LIMIT_WINDOW: Duration = Duration.ofHours(1)
         const val DEFAULT_PAGE_SIZE = 50
         const val MAX_PAGE_SIZE = 100
+        // Bounded inbox fetch; in-service search/filter/sort runs over this set. MVP-sized.
+        const val INBOX_FETCH_CAP = 500
         val IMAGE_CONTENT_TYPES = setOf("image/jpeg", "image/jpg", "image/png", "image/webp")
         // Replies later than this are excluded from the responsiveness signal (night/away ≠ slow).
         const val MAX_RESPONSE_MINUTES = 1440L
@@ -282,21 +286,34 @@ class ChatService(
         return postSystemMessage(booking, text, visibility, clientMessageId, systemAction) != null
     }
 
-    /** Block the OTHER participant of this booking's pair (pair-level, applies across all threads). */
+    /**
+     * Resolve a thread by its booking id (booking thread) OR its own id (relationship thread).
+     * Booking-id is tried first so existing booking-keyed callers are byte-for-byte unchanged;
+     * UUIDs are globally unique so there is no cross-table collision.
+     */
+    private fun resolveThreadByBookingOrThreadId(id: UUID): BookingChatThread =
+        threadRepository.findByBookingId(id)
+            ?: threadRepository.findById(id).orElseThrow { NotFoundException("Тема чата не найдена") }
+
+    /** The other participant of this thread (for pair-level block). */
+    private fun peerOf(user: User, thread: BookingChatThread): UUID {
+        val (masterUserId, clientId) = thread.participants()
+        return if (clientId == user.id) masterUserId else clientId
+    }
+
+    /** Block the OTHER participant (pair-level, applies across all threads). Booking- or thread-keyed. */
     @Transactional
-    fun blockPeer(user: User, bookingId: UUID) {
-        val booking = bookingRepository.findById(bookingId).orElseThrow { NotFoundException("Запись не найдена") }
-        if (!chatPolicy.canRead(user, booking)) throw AccessDeniedException("Чат недоступен для этой записи")
-        val targetId = if (booking.client.id == user.id) booking.master.user.id else booking.client.id
-        targetId?.let { chatBlockService?.block(user.id!!, it) }
+    fun blockPeer(user: User, threadOrBookingId: UUID) {
+        val thread = resolveThreadByBookingOrThreadId(threadOrBookingId)
+        requireThreadParticipant(user, thread)
+        chatBlockService?.block(user.id!!, peerOf(user, thread))
     }
 
     @Transactional
-    fun unblockPeer(user: User, bookingId: UUID) {
-        val booking = bookingRepository.findById(bookingId).orElseThrow { NotFoundException("Запись не найдена") }
-        if (!chatPolicy.canRead(user, booking)) throw AccessDeniedException("Чат недоступен для этой записи")
-        val targetId = if (booking.client.id == user.id) booking.master.user.id else booking.client.id
-        targetId?.let { chatBlockService?.unblock(user.id!!, it) }
+    fun unblockPeer(user: User, threadOrBookingId: UUID) {
+        val thread = resolveThreadByBookingOrThreadId(threadOrBookingId)
+        requireThreadParticipant(user, thread)
+        chatBlockService?.unblock(user.id!!, peerOf(user, thread))
     }
 
     @Transactional(readOnly = true)
@@ -494,6 +511,7 @@ class ChatService(
             val count = redisTemplate.opsForValue().increment(key) ?: 1
             if (count == 1L) redisTemplate.expire(key, java.time.Duration.ofDays(1))
             if (count > flag.props.maxInitiationsPerDay) {
+                meterRegistry?.counter("pair_chat.initiate", "result", "rate_limited")?.increment()
                 throw BusinessRuleException("Слишком много новых диалогов за сегодня", ErrorCode.RATE_LIMITED)
             }
         } catch (e: BusinessRuleException) {
@@ -510,14 +528,20 @@ class ChatService(
         val policy = relationshipChatPolicy ?: throw BusinessRuleException("Раздел недоступен")
         val masterProfile = masterProfileRepository?.findByUserId(master.id!!) ?: throw NotFoundException("Профиль мастера не найден")
         if (!policy.canInitiate(master.id!!, masterProfile.id!!, clientId)) {
+            meterRegistry?.counter("pair_chat.initiate", "result", "denied")?.increment()
             throw AccessDeniedException("Чат с этим клиентом недоступен")
         }
         val v = validateMessageContent(master, dto) // validate before opening a thread
         val client = userRepository?.findById(clientId)?.orElse(null) ?: throw NotFoundException("Клиент не найден")
 
-        val thread = threadRepository.findByMasterUserIdAndClientIdAndBookingIsNull(master.id!!, clientId) ?: run {
+        val existing = threadRepository.findByMasterUserIdAndClientIdAndBookingIsNull(master.id!!, clientId)
+        val thread = if (existing != null) {
+            meterRegistry?.counter("pair_chat.initiate", "result", "reused")?.increment()
+            existing
+        } else {
             checkInitiateRateLimit(master.id!!) // only on OPENING a new conversation
             val (t, created) = getOrCreateRelationshipThread(master, client)
+            meterRegistry?.counter("pair_chat.initiate", "result", if (created) "created" else "reused")?.increment()
             if (created) {
                 // Cross-account-safety + 38-ФЗ trail: audit each real initiate once (no message body).
                 auditService?.log(
@@ -571,7 +595,7 @@ class ChatService(
         requireThreadParticipant(user, thread)
         val booking = thread.booking
         if (booking == null) (pairChatFlag ?: throw BusinessRuleException("Раздел недоступен")).requireEnabled()
-        val (masterUserId, clientId) = thread.participants()
+        val (masterUserId, _) = thread.participants()
         val isMaster = masterUserId == user.id
         val safeLimit = (limit ?: DEFAULT_PAGE_SIZE).coerceIn(1, MAX_PAGE_SIZE)
         val pageable = PageRequest.of(0, safeLimit)
@@ -582,21 +606,37 @@ class ChatService(
         } else {
             messageRepository.findVisibleByThread(thread.id!!, isMaster, pageable)
         }
-        val now = Instant.now(clock)
         return ChatMessagesResponseDto(
             messages = messages.map { toDto(it, user) },
-            threadInfo = ChatThreadInfoDto(
-                threadId = thread.id!!,
-                bookingId = booking?.id,
-                chatAvailable = booking?.let { chatPolicy.isChatAvailable(it, now) } ?: true,
-                chatWritable = booking?.let { chatPolicy.canWrite(user, it, now) } ?: !isPairBlocked(masterUserId, clientId),
-                chatWritableUntil = booking?.let { chatPolicy.chatWritableUntil(it) },
-                chatClosed = thread.status == ChatThreadStatus.CLOSED,
-                unreadCount = getUnreadCountForThread(thread.id!!, user.id!!),
-                peerLastReadAt = peerLastReadAt(thread, user),
-                blocked = isPairBlocked(masterUserId, clientId),
-            ),
+            threadInfo = buildThreadInfo(user, thread),
         )
+    }
+
+    /** Thread metadata (writability/unread/block/read-receipt) for either thread kind. */
+    private fun buildThreadInfo(user: User, thread: BookingChatThread): ChatThreadInfoDto {
+        val (masterUserId, clientId) = thread.participants()
+        val booking = thread.booking
+        val now = Instant.now(clock)
+        return ChatThreadInfoDto(
+            threadId = thread.id!!,
+            bookingId = booking?.id,
+            chatAvailable = booking?.let { chatPolicy.isChatAvailable(it, now) } ?: true,
+            chatWritable = booking?.let { chatPolicy.canWrite(user, it, now) } ?: !isPairBlocked(masterUserId, clientId),
+            chatWritableUntil = booking?.let { chatPolicy.chatWritableUntil(it) },
+            chatClosed = thread.status == ChatThreadStatus.CLOSED,
+            unreadCount = getUnreadCountForThread(thread.id!!, user.id!!),
+            peerLastReadAt = peerLastReadAt(thread, user),
+            blocked = isPairBlocked(masterUserId, clientId),
+        )
+    }
+
+    /** Thread metadata by threadId (relationship OR booking; both participants). */
+    @Transactional(readOnly = true)
+    fun getThreadInfoByThread(user: User, threadId: UUID): ChatThreadInfoDto {
+        val thread = threadRepository.findById(threadId).orElseThrow { NotFoundException("Тема чата не найдена") }
+        requireThreadParticipant(user, thread)
+        if (thread.booking == null) (pairChatFlag ?: throw BusinessRuleException("Раздел недоступен")).requireEnabled()
+        return buildThreadInfo(user, thread)
     }
 
     @Transactional
@@ -642,7 +682,13 @@ class ChatService(
         val safePage = page.coerceAtLeast(0)
         // Per-user chat volume is booking-scoped (low); fetch a bounded set and apply
         // search / filter / pref-sort in-service so pagination stays correct across them.
-        val threads = threadRepository.findThreadsForUser(user.id!!, PageRequest.of(0, 500))
+        val threads = threadRepository.findThreadsForUser(user.id!!, PageRequest.of(0, INBOX_FETCH_CAP))
+        if (threads.size >= INBOX_FETCH_CAP) {
+            // Hit the bounded fetch — older conversations are silently dropped from the inbox.
+            // Surfaced (not raised) so ops can see when a real user exceeds the cap.
+            log.warn("Chat inbox fetch hit the {}-thread cap for user {} — older threads truncated", INBOX_FETCH_CAP, user.id)
+            meterRegistry?.counter("chat.inbox.truncated")?.increment()
+        }
         val prefs = prefRepository.findAllByUserId(user.id!!).associateBy { it.threadId }
         // Thread-keyed (booking-agnostic) so relationship threads count too.
         val unreadMap = getUnreadCountForThreads(user.id!!, threads.map { it.id!! })
@@ -734,8 +780,8 @@ class ChatService(
 
     /** Toggle a per-thread inbox preference (mute / pin / archive). Returns the resulting flags. */
     @Transactional
-    fun toggleThreadPref(user: User, bookingId: UUID, action: String): Map<String, Boolean> {
-        val thread = threadRepository.findByBookingId(bookingId) ?: throw NotFoundException("Тема чата не найдена")
+    fun toggleThreadPref(user: User, threadOrBookingId: UUID, action: String): Map<String, Boolean> {
+        val thread = resolveThreadByBookingOrThreadId(threadOrBookingId)
         requireThreadParticipant(user, thread)
         if (action != "mute" && action != "pin" && action != "archive") {
             throw BusinessRuleException("Неизвестное действие")
@@ -829,6 +875,34 @@ class ChatService(
             ),
         )
     }
+
+    /** Report a message in a relationship (pair-chat) thread → SAFETY ticket linked to the thread. */
+    @Transactional
+    fun reportMessageByThread(user: User, threadId: UUID, messageId: UUID) {
+        val thread = threadRepository.findById(threadId).orElseThrow { NotFoundException("Тема чата не найдена") }
+        requireThreadParticipant(user, thread)
+        if (thread.booking == null) (pairChatFlag ?: throw BusinessRuleException("Раздел недоступен")).requireEnabled()
+        val message = messageRepository.findById(messageId).orElseThrow { NotFoundException("Сообщение не найдено") }
+        if (message.thread.id != thread.id) throw NotFoundException("Сообщение не найдено")
+        if (message.sender.id == user.id) throw BusinessRuleException("Нельзя пожаловаться на своё сообщение")
+        meterRegistry?.counter("pair_chat.report")?.increment()
+        supportTicketService.createTicket(
+            user,
+            CreateTicketDto(
+                type = TicketType.COMPLAINT,
+                threadId = threadId,
+                message = buildRelationshipReportSnapshot(message),
+                category = TicketCategory.SAFETY,
+                source = TicketSource.PROFILE,
+            ),
+        )
+    }
+
+    private fun buildRelationshipReportSnapshot(message: ChatMessage): String = """[Жалоба на сообщение в личном чате]
+Тема: ${message.thread.id}
+Отправитель: ${message.sender.name ?: "ID ${message.sender.id}"}
+Сообщение: "${message.message}"
+Отправлено: ${message.createdAt}"""
 
     private fun getOrCreateThread(booking: com.qleex.bookings.entity.Booking): BookingChatThread {
         // F26: TOCTOU race. Two concurrent first-messages on the same booking

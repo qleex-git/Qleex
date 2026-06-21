@@ -100,4 +100,22 @@ class ChatInboxController(
         @PathVariable threadId: UUID,
     ): ResponseEntity<ApiResponse<MarkReadResultDto>> =
         ResponseEntity.ok(ApiResponse.success(chatService.markReadByThread(user, threadId)))
+
+    @GetMapping("/threads/{threadId}/info")
+    fun threadInfo(
+        @AuthenticationPrincipal user: User,
+        @PathVariable threadId: UUID,
+    ): ResponseEntity<ApiResponse<com.qleex.chat.dto.ChatThreadInfoDto>> =
+        ResponseEntity.ok(ApiResponse.success(chatService.getThreadInfoByThread(user, threadId)))
+
+    /** Report a message in a relationship (pair-chat) thread → SafetyComplaint SupportTicket. */
+    @PostMapping("/threads/{threadId}/messages/{messageId}/report")
+    fun threadReport(
+        @AuthenticationPrincipal user: User,
+        @PathVariable threadId: UUID,
+        @PathVariable messageId: UUID,
+    ): ResponseEntity<ApiResponse<Nothing>> {
+        chatService.reportMessageByThread(user, threadId, messageId)
+        return ResponseEntity.ok(ApiResponse.success(null))
+    }
 }

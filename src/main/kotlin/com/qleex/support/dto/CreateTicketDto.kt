@@ -14,6 +14,11 @@ data class CreateTicketDto(
     val severity: TicketSeverity? = null,
     val source: TicketSource? = null,
     val bookingId: UUID? = null,
+    // Pair-chat complaint target when there is no booking. Normally populated by
+    // ChatService.reportMessageByThread; even if a client supplies it directly, createTicket
+    // verifies the author is a participant of that thread before linking, so it can't target
+    // an arbitrary thread.
+    val threadId: UUID? = null,
     @field:NotBlank @field:Size(max = 5000) val message: String,
     @field:Size(max = 200) val subject: String? = null,
 ) {

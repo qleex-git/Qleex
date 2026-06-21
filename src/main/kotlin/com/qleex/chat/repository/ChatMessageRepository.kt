@@ -133,12 +133,20 @@ interface ChatMessageRepository : JpaRepository<ChatMessage, UUID> {
     )
     fun countUnreadPerThread(threadIds: List<UUID>, userId: UUID, epoch: Instant): List<Array<Any>>
 
+    // Retention exclusions are NULL-safe by construction: the booking-keyed subquery's inner IN filters
+    // out UNKNOWN rows (pair-chat tickets have booking_id NULL, so they never wrongly protect/expose a
+    // thread), and the thread-keyed subquery's `st2.thread.id IS NOT NULL` guard ensures it never returns
+    // a NULL into the NOT IN set (a NULL there would make NOT IN UNKNOWN and silently purge nothing).
     @Modifying
     @Query(
         """DELETE FROM ChatMessage m WHERE m.createdAt < :cutoff
            AND m.thread.id NOT IN (
                SELECT t.id FROM BookingChatThread t
                WHERE t.booking.id IN (SELECT st.booking.id FROM SupportTicket st WHERE st.status IN ('OPEN', 'IN_PROGRESS'))
+           )
+           AND m.thread.id NOT IN (
+               SELECT st2.thread.id FROM SupportTicket st2
+               WHERE st2.thread.id IS NOT NULL AND st2.status IN ('OPEN', 'IN_PROGRESS')
            )"""
     )
     fun deleteOlderThanExcludingReported(cutoff: Instant): Int
@@ -150,6 +158,10 @@ interface ChatMessageRepository : JpaRepository<ChatMessage, UUID> {
            AND m.thread.id NOT IN (
                SELECT t.id FROM BookingChatThread t
                WHERE t.booking.id IN (SELECT st.booking.id FROM SupportTicket st WHERE st.status IN ('OPEN', 'IN_PROGRESS'))
+           )
+           AND m.thread.id NOT IN (
+               SELECT st2.thread.id FROM SupportTicket st2
+               WHERE st2.thread.id IS NOT NULL AND st2.status IN ('OPEN', 'IN_PROGRESS')
            )"""
     )
     fun findAttachmentKeysOlderThanExcludingReported(cutoff: Instant): List<String>

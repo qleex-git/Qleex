@@ -33,6 +33,12 @@ class SupportTicket(
     @JoinColumn(name = "booking_id")
     val booking: Booking? = null,
 
+    // Relationship (pair-chat) thread a complaint targets when there is no booking. Lets chat
+    // retention protect a reported bookingless message until the ticket closes (V39).
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "thread_id")
+    val thread: com.qleex.chat.entity.BookingChatThread? = null,
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     val type: TicketType,
