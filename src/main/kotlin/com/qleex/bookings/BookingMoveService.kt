@@ -68,7 +68,7 @@ class BookingMoveService(
             .orElseThrow { NotFoundException("Запись не найдена") }
         requireOwnedAndMovable(user, booking)
 
-        val durationSeconds = computeDurationSeconds(booking)
+        val durationSeconds = resolveDurationSeconds(booking, dto)
         val newStartsAt = dto.startsAt
         val newEndsAt = newStartsAt.plusSeconds(durationSeconds)
 
@@ -163,7 +163,7 @@ class BookingMoveService(
         val booking = bookingRepository.findById(bookingId)
             .orElseThrow { NotFoundException("Запись не найдена") }
         requireOwnedAndMovable(user, booking)
-        val newEndsAt = dto.startsAt.plusSeconds(computeDurationSeconds(booking))
+        val newEndsAt = dto.startsAt.plusSeconds(resolveDurationSeconds(booking, dto))
         slotAvailabilityService.assertBookable(booking.master, dto.startsAt, newEndsAt, excludeBookingId = booking.id)
         return bookingReadEnrichmentService.assembleDto(booking)
     }
@@ -177,13 +177,17 @@ class BookingMoveService(
     }
 
     /**
-     * Duration to preserve across the move = the booking's CURRENT visible length (endsAt − startsAt),
-     * read before the mutation. Both are already loaded by the enrichment fetch, so this avoids an extra
-     * serviceItems SELECT under the write lock — and it's the semantically correct length to keep: a
-     * drag-move preserves the block the master sees, not a re-sum of (possibly since-edited) service items.
+     * Duration applied across the move.
+     * - T0.7 resize: when [MoveBookingDto.durationMinutes] is set (drag the block's bottom edge),
+     *   that is the new length, letting the master shorten/extend a block in the grid.
+     * - plain move: null → preserve the booking's CURRENT visible length (endsAt − startsAt), read
+     *   before the mutation (already loaded by the enrichment fetch, so no extra serviceItems SELECT —
+     *   and the semantically correct length to keep: a drag-move preserves the block the master sees,
+     *   not a re-sum of possibly-since-edited service items).
      */
-    private fun computeDurationSeconds(booking: Booking): Long =
-        Duration.between(booking.startsAt, booking.endsAt).seconds
+    private fun resolveDurationSeconds(booking: Booking, dto: MoveBookingDto): Long =
+        dto.durationMinutes?.let { it.toLong() * 60 }
+            ?: Duration.between(booking.startsAt, booking.endsAt).seconds
 
     /**
      * Record the committed moveId for idempotency — ONLY after the outer transaction actually

@@ -234,6 +234,39 @@ class BookingMoveServiceTest {
     }
 
     @Test
+    fun `resize sets endsAt from durationMinutes, keeps start, revalidates overlap`() {
+        val booking = testBooking()
+        whenever(bookingRepository.findByIdForUpdateWithEnrichment(bookingId)).thenReturn(Optional.of(booking))
+        // New duration ≠ current → genuine resize (not an idempotent echo).
+        val currentMinutes = ((booking.endsAt.epochSecond - booking.startsAt.epochSecond) / 60).toInt()
+        val newMinutes = currentMinutes + 30
+        val dto = MoveBookingDto(startsAt = bookingStartsAt, moveId = UUID.randomUUID(), durationMinutes = newMinutes)
+
+        service.moveBooking(masterUser, bookingId, dto)
+
+        assertEquals(bookingStartsAt, booking.startsAt, "resize keeps the start time")
+        assertEquals(bookingStartsAt.plusSeconds(newMinutes * 60L), booking.endsAt, "endsAt follows durationMinutes")
+        verify(slotAvailabilityService).assertBookable(
+            eq(booking.master), eq(bookingStartsAt), eq(bookingStartsAt.plusSeconds(newMinutes * 60L)), eq(bookingId),
+        )
+        verify(bookingRepository).saveAndFlush(any<Booking>())
+    }
+
+    @Test
+    fun `resize into an occupied slot throws BusinessRule (gist 409)`() {
+        val booking = testBooking()
+        whenever(bookingRepository.findByIdForUpdateWithEnrichment(bookingId)).thenReturn(Optional.of(booking))
+        whenever(bookingRepository.saveAndFlush(any<Booking>()))
+            .thenThrow(DataIntegrityViolationException("violates exclusion constraint no_master_double_booking"))
+        val currentMinutes = ((booking.endsAt.epochSecond - booking.startsAt.epochSecond) / 60).toInt()
+        val dto = MoveBookingDto(startsAt = bookingStartsAt, moveId = UUID.randomUUID(), durationMinutes = currentMinutes + 60)
+
+        assertThrows(BusinessRuleException::class.java) {
+            service.moveBooking(masterUser, bookingId, dto)
+        }
+    }
+
+    @Test
     fun `overlap on save throws BusinessRule`() {
         val booking = testBooking()
         whenever(bookingRepository.findByIdForUpdateWithEnrichment(bookingId)).thenReturn(Optional.of(booking))
