@@ -11,6 +11,7 @@ import com.qleex.bookings.entity.BookingServiceItem
 import com.qleex.bookings.enums.BookingSource
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.clientnotes.StubContactProperties
 import com.qleex.common.TextNormalizer
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
@@ -19,6 +20,8 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
+import com.qleex.users.enums.ContactKind
+import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
@@ -54,6 +57,7 @@ class WalkInBookingService(
     private val bookingReadEnrichmentService: BookingReadEnrichmentService,
     private val registrationService: RegistrationService,
     private val userRepository: UserRepository,
+    private val stubContactProperties: StubContactProperties,
     private val auditService: AuditService,
     private val meterRegistry: MeterRegistry,
     private val objectMapper: ObjectMapper,
@@ -193,19 +197,61 @@ class WalkInBookingService(
             }
             return user to false
         }
-        val rawPhone = dto.clientPhone?.takeIf { it.isNotBlank() }
-            ?: throw BusinessRuleException("Укажите телефон клиента или выберите из списка")
-        val normalized = PhoneNormalizer.normalize(rawPhone) // throws OTP_INVALID_IDENTIFIER on a bad number
-        val (user, isNew) = registrationService.findOrCreateUser(AuthProvider.PHONE, normalized, AccountContext.CLIENT)
-        // Name only a brand-new stub (never overwrite a real registered user's name with a
-        // master-typed label — that would be a cross-account write on a mistyped number).
-        // Normalise like clientRequest (collapse whitespace, strip control/bidi chars, cap length)
-        // — the raw label flows into the CRM list, Telegram notifications and emails.
         val normalizedName = TextNormalizer.normalizeOrNull(dto.clientName, 120)
-        if (isNew && normalizedName != null) {
-            user.name = normalizedName
-            userRepository.save(user)
+        val rawPhone = dto.clientPhone?.takeIf { it.isNotBlank() }
+
+        // Phone path → promotable: find-or-create a PHONE identity (REGISTERED). A later real
+        // phone-OTP login matches the same identity and reuses the user, inheriting this booking.
+        if (rawPhone != null) {
+            val normalized = PhoneNormalizer.normalize(rawPhone) // throws OTP_INVALID_IDENTIFIER on a bad number
+            val (user, isNew) = registrationService.findOrCreateUser(AuthProvider.PHONE, normalized, AccountContext.CLIENT)
+            // Name only a brand-new stub (never overwrite a real registered user's name with a
+            // master-typed label — that would be a cross-account write on a mistyped number).
+            // Normalise like clientRequest (collapse whitespace, strip control/bidi chars, cap length).
+            if (isNew && normalizedName != null) {
+                user.name = normalizedName
+                userRepository.save(user)
+            }
+            return user to isNew
         }
-        return user to isNew
+
+        // Name-only path (T1.1, flag-gated): a STUB user with no auth identity — can't sign in,
+        // excluded from analytics/admin counters, promotable later (add a phone) or merged into a
+        // real user. Off by default → without the flag a walk-in still requires a phone / clientId.
+        if (normalizedName != null) {
+            if (!stubContactProperties.enabled) {
+                throw BusinessRuleException("Укажите телефон клиента или выберите из списка")
+            }
+            return createNameOnlyStub(masterId, normalizedName) to true
+        }
+
+        throw BusinessRuleException("Укажите телефон клиента, имя или выберите из списка")
+    }
+
+    /**
+     * Create a name-only STUB client (T1.1) bounded by a per-master active-stub cap. Anti-abuse:
+     * the name-only path has no phone-uniqueness, so without a cap a master could create unbounded
+     * `users` rows. The stub has NO UserAuthIdentity → cannot authenticate by construction.
+     */
+    private fun createNameOnlyStub(masterId: UUID, name: String): User {
+        val active = userRepository
+            .countByCreatedByMasterIdAndContactKindAndMergedIntoUserIdIsNull(masterId, ContactKind.STUB)
+        if (active >= stubContactProperties.maxActiveStubsPerMaster) {
+            throw BusinessRuleException(
+                "Достигнут лимит клиентов без телефона (${stubContactProperties.maxActiveStubsPerMaster}). " +
+                    "Добавьте телефон существующим или объедините дубли.",
+            )
+        }
+        val stub = userRepository.save(
+            User(
+                role = Role.CLIENT,
+                accountContext = AccountContext.CLIENT,
+                name = name,
+                contactKind = ContactKind.STUB,
+                createdByMasterId = masterId,
+            ),
+        )
+        meterRegistry.counter("clients.stub_created", "kind", "name_only").increment()
+        return stub
     }
 }

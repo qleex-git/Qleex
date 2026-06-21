@@ -58,6 +58,10 @@ interface UserRepository : JpaRepository<User, UUID> {
     fun findByContactKindNot(contactKind: ContactKind, pageable: Pageable): Page<User>
     fun findByRoleInAndContactKindNot(roles: Collection<Role>, contactKind: ContactKind, pageable: Pageable): Page<User>
 
+    // T1.1 — anti-abuse cap: a master's live (un-merged) name-only stubs. Uses the partial index
+    // idx_users_stub_by_master. Caps unbounded `users` growth via the name-only walk-in path.
+    fun countByCreatedByMasterIdAndContactKindAndMergedIntoUserIdIsNull(masterId: UUID, contactKind: ContactKind): Long
+
     /**
      * Admin "needs attention" filter. Matches the per-row `needsAttention` flag in
      * AdminUserDto exactly: a master awaiting moderation, a master address needing

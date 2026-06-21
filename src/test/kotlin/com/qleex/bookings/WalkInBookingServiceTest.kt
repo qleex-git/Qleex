@@ -7,6 +7,7 @@ import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingSource
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.clientnotes.StubContactProperties
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.fixtures.MasterTestFixtures
 import com.qleex.fixtures.TestIdHelper
@@ -18,6 +19,7 @@ import com.qleex.salons.entity.SalonMaster
 import com.qleex.testUser
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
+import com.qleex.users.enums.ContactKind
 import com.qleex.users.enums.Role
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -79,7 +81,15 @@ class WalkInBookingServiceTest {
 
     private lateinit var svc: MasterService
     private lateinit var master: MasterProfile
+    private lateinit var enrichment: BookingReadEnrichmentService
     private lateinit var service: WalkInBookingService
+
+    /** Build the service with given stub-contact config; default = flag OFF (current behaviour). */
+    private fun buildService(stubProps: StubContactProperties = StubContactProperties()) =
+        WalkInBookingService(
+            bookingRepository, masterProfileRepository, salonMasterRepository, serviceBundleResolver, slotAvailabilityService,
+            enrichment, registrationService, userRepository, stubProps, auditService, meterRegistry, objectMapper, clock,
+        )
 
     @BeforeEach
     fun setUp() {
@@ -88,15 +98,12 @@ class WalkInBookingServiceTest {
         }
         svc = MasterTestFixtures.masterService(master = master, id = serviceId)
 
-        val enrichment = BookingReadEnrichmentService(
+        enrichment = BookingReadEnrichmentService(
             reviewRepository, clientNoteRepository, clientTagAssignmentRepository, clientCrmAssembler,
             chatService, chatPolicy, userAuthIdentityRepository, intakeFormRepository, intakeResponseRepository,
             bookingRepository, clock,
         )
-        service = WalkInBookingService(
-            bookingRepository, masterProfileRepository, salonMasterRepository, serviceBundleResolver, slotAvailabilityService,
-            enrichment, registrationService, userRepository, auditService, meterRegistry, objectMapper, clock,
-        )
+        service = buildService()
 
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
         whenever(serviceBundleResolver.resolve(eq(serviceId), anyOrNull(), eq(masterId), anyOrNull(), anyOrNull()))
@@ -244,6 +251,52 @@ class WalkInBookingServiceTest {
                 WalkInBookingDto(serviceId = serviceId, startsAt = walkInStart, clientId = clientId, salonMasterId = salonMasterId),
             )
         }
+        verify(bookingRepository, never()).saveAndFlush(any<Booking>())
+    }
+
+    @Test
+    fun `name-only walk-in with the flag ON creates a STUB client (no identity)`() {
+        service = buildService(StubContactProperties(enabled = true, maxActiveStubsPerMaster = 1000))
+        whenever(userRepository.countByCreatedByMasterIdAndContactKindAndMergedIntoUserIdIsNull(masterId, ContactKind.STUB))
+            .thenReturn(0L)
+        whenever(userRepository.save(any<User>())).thenAnswer {
+            val u = it.arguments[0] as User
+            TestIdHelper.setId(u, clientId)
+            u
+        }
+
+        service.createWalkIn(masterUser, dto(clientName = "Гость Иван"))
+
+        verify(userRepository).save(
+            argThat<User> {
+                contactKind == ContactKind.STUB && createdByMasterId == masterId && name == "Гость Иван" && role == Role.CLIENT
+            },
+        )
+        verify(registrationService, never()).findOrCreateUser(any(), any(), any())
+        verify(bookingRepository).saveAndFlush(argThat<Booking> { source == BookingSource.WALK_IN && client.id == clientId })
+        assertEquals(1.0, meterRegistry.counter("clients.stub_created", "kind", "name_only").count())
+    }
+
+    @Test
+    fun `name-only walk-in with the flag OFF is rejected (phone still required)`() {
+        // default service from setUp = flag OFF
+        assertThrows(BusinessRuleException::class.java) {
+            service.createWalkIn(masterUser, dto(clientName = "Гость"))
+        }
+        verify(userRepository, never()).save(any<User>())
+        verify(bookingRepository, never()).saveAndFlush(any<Booking>())
+    }
+
+    @Test
+    fun `name-only walk-in beyond the per-master stub cap is rejected`() {
+        service = buildService(StubContactProperties(enabled = true, maxActiveStubsPerMaster = 2))
+        whenever(userRepository.countByCreatedByMasterIdAndContactKindAndMergedIntoUserIdIsNull(masterId, ContactKind.STUB))
+            .thenReturn(2L)
+
+        assertThrows(BusinessRuleException::class.java) {
+            service.createWalkIn(masterUser, dto(clientName = "Третий"))
+        }
+        verify(userRepository, never()).save(any<User>())
         verify(bookingRepository, never()).saveAndFlush(any<Booking>())
     }
 

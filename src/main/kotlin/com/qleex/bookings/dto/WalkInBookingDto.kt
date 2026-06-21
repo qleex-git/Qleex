@@ -18,7 +18,9 @@ data class WalkInBookingDto(
     // No @Future — a walk-in is the present (or a narrow recent window); the service
     // enforces the past bound. Still required.
     @field:NotNull val startsAt: Instant,
-    // Client reference — exactly one of clientId / clientPhone must be supplied.
+    // Client reference — supply exactly one of: clientId (an existing CRM client), clientPhone (a
+    // promotable phone-stub), or clientName ALONE (a no-phone STUB — only when
+    // app.clients.stub-contacts.enabled; T1.1). resolveClient enforces the choice.
     val clientId: UUID? = null,
     @field:Size(max = 120) val clientName: String? = null,
     @field:Size(max = 20) val clientPhone: String? = null,
