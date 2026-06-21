@@ -5,7 +5,6 @@ import com.qleex.bookings.dto.MoveBookingDto
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
-import com.qleex.bookings.repository.BookingServiceItemRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
@@ -41,7 +40,6 @@ import java.util.UUID
 class BookingMoveServiceTest {
 
     @Mock lateinit var bookingRepository: BookingRepository
-    @Mock lateinit var bookingServiceItemRepository: BookingServiceItemRepository
     @Mock lateinit var slotAvailabilityService: SlotAvailabilityService
     @Mock lateinit var outboxService: OutboxService
     @Mock lateinit var auditService: AuditService
@@ -109,11 +107,10 @@ class BookingMoveServiceTest {
             bookingRepository, clock,
         )
         service = BookingMoveService(
-            bookingRepository, bookingServiceItemRepository, slotAvailabilityService,
+            bookingRepository, slotAvailabilityService,
             enrichment, outboxService, auditService, meterRegistry,
             objectMapper, MoveIdempotencyGuard(clock), clock,
         )
-        whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(bookingId)).thenReturn(emptyList())
         whenever(bookingRepository.saveAndFlush(any<Booking>())).thenAnswer { it.arguments[0] }
     }
 

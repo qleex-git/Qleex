@@ -6,7 +6,6 @@ import com.qleex.bookings.dto.MoveBookingDto
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
-import com.qleex.bookings.repository.BookingServiceItemRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.BookingMovedEventData
@@ -22,6 +21,7 @@ import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import tools.jackson.databind.ObjectMapper
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -40,7 +40,6 @@ import java.util.UUID
 @Service
 class BookingMoveService(
     private val bookingRepository: BookingRepository,
-    private val bookingServiceItemRepository: BookingServiceItemRepository,
     private val slotAvailabilityService: SlotAvailabilityService,
     private val bookingReadEnrichmentService: BookingReadEnrichmentService,
     private val outboxService: OutboxService,
@@ -177,15 +176,14 @@ class BookingMoveService(
         }
     }
 
-    private fun computeDurationSeconds(booking: Booking): Long {
-        val bookingId = requireNotNull(booking.id) { "booking has no id in computeDurationSeconds" }
-        val items = bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(bookingId)
-        return if (items.isNotEmpty()) {
-            items.sumOf { it.durationMinutes } * 60L
-        } else {
-            booking.service.durationMinutes * 60L
-        }
-    }
+    /**
+     * Duration to preserve across the move = the booking's CURRENT visible length (endsAt − startsAt),
+     * read before the mutation. Both are already loaded by the enrichment fetch, so this avoids an extra
+     * serviceItems SELECT under the write lock — and it's the semantically correct length to keep: a
+     * drag-move preserves the block the master sees, not a re-sum of (possibly since-edited) service items.
+     */
+    private fun computeDurationSeconds(booking: Booking): Long =
+        Duration.between(booking.startsAt, booking.endsAt).seconds
 
     /**
      * Record the committed moveId for idempotency — ONLY after the outer transaction actually
