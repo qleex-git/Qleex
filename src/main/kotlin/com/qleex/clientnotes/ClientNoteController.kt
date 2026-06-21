@@ -8,6 +8,7 @@ import com.qleex.clientnotes.dto.UpsertClientNoteDto
 import com.qleex.clientnotes.enums.ClientSegment
 import com.qleex.clientnotes.enums.ClientSort
 import com.qleex.common.response.ApiResponse
+import com.qleex.common.response.PaginationDefaults
 import com.qleex.users.entity.User
 import jakarta.validation.Valid
 import org.springframework.data.domain.Page
@@ -92,15 +93,22 @@ class ClientNoteController(
         @RequestParam(defaultValue = "LAST_VISIT_DESC") sort: ClientSort,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "20") size: Int,
-    ): ResponseEntity<ApiResponse<Page<MasterClientDto>>> =
-        ResponseEntity.ok(ApiResponse.success(clientNoteService.getClientList(user, tagId, q, segment, sort, page, size)))
+    ): ResponseEntity<ApiResponse<Page<MasterClientDto>>> {
+        // Clamp pagination so a negative page can't 500 (PageRequest.of throws) and an unbounded
+        // size can't pull the whole client base (the SQL fragment passes size to maxResults raw).
+        val clampedPage = page.coerceAtLeast(0)
+        val clampedSize = size.coerceIn(1, PaginationDefaults.MAX_PAGE_SIZE)
+        return ResponseEntity.ok(ApiResponse.success(clientNoteService.getClientList(user, tagId, q, segment, sort, clampedPage, clampedSize)))
+    }
 
     @GetMapping("/clients/birthdays")
     fun getBirthdays(
         @AuthenticationPrincipal user: User,
         @RequestParam(defaultValue = "7") days: Int,
     ): ResponseEntity<ApiResponse<List<BirthdayDto>>> =
-        ResponseEntity.ok(ApiResponse.success(clientNoteService.getUpcomingBirthdays(user, days)))
+        // Cap the window: getUpcomingBirthdays loads all of this master's notes in-memory, so an
+        // unbounded `days` would be a heap-pressure vector.
+        ResponseEntity.ok(ApiResponse.success(clientNoteService.getUpcomingBirthdays(user, days.coerceIn(0, 365))))
 
     @GetMapping("/clients/{clientId}/visits")
     fun getClientVisits(

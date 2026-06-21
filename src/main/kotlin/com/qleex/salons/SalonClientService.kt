@@ -1,6 +1,7 @@
 package com.qleex.salons
 
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.common.TextNormalizer
 import com.qleex.clientnotes.ClientCrmAssembler
 import com.qleex.clientnotes.dto.BirthdayDto
 import com.qleex.clientnotes.dto.ClientVisitDto
@@ -73,7 +74,7 @@ class SalonClientService(
                 bookingRepository.findDistinctClientsBySingleSalonMaster(salonMasterId, pageable)
             }
             tagId != null -> bookingRepository.findDistinctClientsBySalonMastersAndTag(allSalonMasterIds, ownerMasterId, tagId, pageable)
-            !q.isNullOrBlank() -> bookingRepository.findDistinctClientsBySalonMastersAndName(allSalonMasterIds, q.trim(), pageable)
+            !q.isNullOrBlank() -> bookingRepository.findDistinctClientsBySalonMastersAndName(allSalonMasterIds, TextNormalizer.escapeLike(q.trim()), pageable)
             else -> bookingRepository.findDistinctClientsBySalonMasters(allSalonMasterIds, pageable)
         }
 

@@ -186,8 +186,12 @@ class BookingMoveService(
      *   not a re-sum of possibly-since-edited service items).
      */
     private fun resolveDurationSeconds(booking: Booking, dto: MoveBookingDto): Long =
-        dto.durationMinutes?.let { it.toLong() * 60 }
-            ?: Duration.between(booking.startsAt, booking.endsAt).seconds
+        (dto.durationMinutes?.let { it.toLong() * 60 }
+            ?: Duration.between(booking.startsAt, booking.endsAt).seconds)
+            // Invariant: a move/resize must keep a positive length. The resize path is @Min(5)-validated;
+            // this guards the plain-move path against a corrupt zero-length row sliding past assertBookable
+            // (startsAt == endsAt makes every overlap predicate trivially false → silent double-book).
+            .also { require(it > 0) { "Длительность записи должна быть положительной" } }
 
     /**
      * Record the committed moveId for idempotency — ONLY after the outer transaction actually

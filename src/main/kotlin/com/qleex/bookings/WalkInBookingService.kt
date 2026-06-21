@@ -199,8 +199,11 @@ class WalkInBookingService(
         val (user, isNew) = registrationService.findOrCreateUser(AuthProvider.PHONE, normalized, AccountContext.CLIENT)
         // Name only a brand-new stub (never overwrite a real registered user's name with a
         // master-typed label — that would be a cross-account write on a mistyped number).
-        if (isNew && !dto.clientName.isNullOrBlank()) {
-            user.name = dto.clientName.trim()
+        // Normalise like clientRequest (collapse whitespace, strip control/bidi chars, cap length)
+        // — the raw label flows into the CRM list, Telegram notifications and emails.
+        val normalizedName = TextNormalizer.normalizeOrNull(dto.clientName, 120)
+        if (isNew && normalizedName != null) {
+            user.name = normalizedName
             userRepository.save(user)
         }
         return user to isNew
