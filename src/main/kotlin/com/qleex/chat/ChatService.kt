@@ -336,7 +336,7 @@ class ChatService(
                 chatWritableUntil = chatPolicy.chatWritableUntil(booking),
                 chatClosed = thread.status == ChatThreadStatus.CLOSED,
                 unreadCount = unreadCount,
-                peerLastReadAt = peerLastReadAt(thread.id!!, booking, user),
+                peerLastReadAt = peerLastReadAt(thread, user),
                 blocked = isPairBlocked(booking),
             ),
         )
@@ -392,7 +392,7 @@ class ChatService(
             chatWritableUntil = chatPolicy.chatWritableUntil(booking),
             chatClosed = thread?.status == ChatThreadStatus.CLOSED,
             unreadCount = if (thread != null) getUnreadCountForThread(thread.id!!, user.id!!) else 0,
-            peerLastReadAt = thread?.let { peerLastReadAt(it.id!!, booking, user) },
+            peerLastReadAt = thread?.let { peerLastReadAt(it, user) },
             blocked = isPairBlocked(booking),
         )
     }
@@ -470,7 +470,8 @@ class ChatService(
         // search / filter / pref-sort in-service so pagination stays correct across them.
         val threads = threadRepository.findThreadsForUser(user.id!!, PageRequest.of(0, 500))
         val prefs = prefRepository.findAllByUserId(user.id!!).associateBy { it.threadId }
-        val unreadMap = getUnreadCountForBookings(user.id!!, threads.map { it.booking.id!! })
+        // Thread-keyed (booking-agnostic) so relationship threads count too.
+        val unreadMap = getUnreadCountForThreads(user.id!!, threads.map { it.id!! })
         val blockedPeers = chatBlockService?.blockedPeerIds(user.id!!) ?: emptySet()
         val now = Instant.now(clock)
         val query = q?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
@@ -478,9 +479,12 @@ class ChatService(
         val wantUnread = filter == "unread"
 
         val built = threads.mapNotNull { thread ->
+            // Participants-based peer resolution — booking-scoped OR relationship thread.
+            val (masterUserId, _) = thread.participants()
+            val viewerIsMaster = masterUserId == user.id
             val booking = thread.booking
-            val viewerIsMaster = booking.master.user.id == user.id
-            val peer = if (viewerIsMaster) booking.client else booking.master.user
+            val peer = booking?.let { if (viewerIsMaster) it.client else it.master.user }
+                ?: if (viewerIsMaster) thread.client!! else thread.masterUser!!
 
             // Resolve the preview the viewer is allowed to see (MASTER_ONLY/CLIENT_ONLY fallback;
             // hide the row when nothing is visible to this viewer).
@@ -489,7 +493,7 @@ class ChatService(
             val pref = prefs[thread.id!!]
             val archived = pref?.archivedAt != null
             if (wantArchived != archived) return@mapNotNull null // default view hides archived; archive view shows only archived
-            val unread = unreadMap[booking.id!!] ?: 0
+            val unread = unreadMap[thread.id!!] ?: 0
             if (wantUnread && unread == 0) return@mapNotNull null
 
             val denormVisible = when (thread.lastMessageVisibility) {
@@ -516,24 +520,25 @@ class ChatService(
             }
 
             if (query != null) {
-                val hay = listOfNotNull(peer.name, booking.service.name, preview).joinToString(" ").lowercase()
+                val hay = listOfNotNull(peer.name, booking?.service?.name, preview).joinToString(" ").lowercase()
                 if (!hay.contains(query)) return@mapNotNull null
             }
 
             val row = ChatInboxRowDto(
                 threadId = thread.id!!,
-                bookingId = booking.id!!,
+                bookingId = booking?.id,
                 peerId = peer.id!!,
                 peerName = peer.name,
                 peerAvatarUrl = peer.avatarUrl,
-                serviceName = booking.service.name,
-                bookingStatus = booking.status.name,
-                startsAt = booking.startsAt,
+                serviceName = booking?.service?.name,
+                bookingStatus = booking?.status?.name,
+                startsAt = booking?.startsAt,
                 lastMessagePreview = preview,
                 lastMessageAt = previewAt,
                 lastMessageIsMine = previewIsMine,
                 unreadCount = unread,
-                chatWritable = chatPolicy.canWrite(user, booking, now),
+                // Relationship-thread writability is decided in Phase 2; booking threads unchanged.
+                chatWritable = booking?.let { chatPolicy.canWrite(user, it, now) } ?: true,
                 muted = pref?.muted == true,
                 pinned = pref?.pinnedAt != null,
                 blocked = peer.id in blockedPeers,
@@ -557,9 +562,7 @@ class ChatService(
     @Transactional
     fun toggleThreadPref(user: User, bookingId: UUID, action: String): Map<String, Boolean> {
         val thread = threadRepository.findByBookingId(bookingId) ?: throw NotFoundException("Тема чата не найдена")
-        if (!chatPolicy.canRead(user, thread.booking)) {
-            throw AccessDeniedException("Чат недоступен для этой записи")
-        }
+        requireThreadParticipant(user, thread)
         if (action != "mute" && action != "pin" && action != "archive") {
             throw BusinessRuleException("Неизвестное действие")
         }
@@ -592,7 +595,8 @@ class ChatService(
         val threads = threadRepository.findAllByBookingIdIn(bookingIds)
         if (threads.isEmpty()) return emptyMap()
 
-        val threadIdToBookingId = threads.associate { it.id!! to it.booking.id!! }
+        // findAllByBookingIdIn returns only booking-scoped threads → booking is non-null here.
+        val threadIdToBookingId = threads.mapNotNull { t -> t.booking?.id?.let { t.id!! to it } }.toMap()
         // Single grouped query (cursors handled in-SQL) — no per-thread N+1.
         val rows = messageRepository.countUnreadPerThread(threads.map { it.id!! }, userId, Instant.EPOCH)
         val result = mutableMapOf<UUID, Int>()
@@ -600,6 +604,18 @@ class ChatService(
             val threadId = row[0] as UUID
             val count = (row[1] as Long).toInt()
             if (count > 0) threadIdToBookingId[threadId]?.let { result[it] = count }
+        }
+        return result
+    }
+
+    /** Unread per threadId (booking-agnostic) — for the inbox, which mixes booking + relationship threads. */
+    private fun getUnreadCountForThreads(userId: UUID, threadIds: List<UUID>): Map<UUID, Int> {
+        if (threadIds.isEmpty()) return emptyMap()
+        val rows = messageRepository.countUnreadPerThread(threadIds, userId, Instant.EPOCH)
+        val result = mutableMapOf<UUID, Int>()
+        for (row in rows) {
+            val count = (row[1] as Long).toInt()
+            if (count > 0) result[row[0] as UUID] = count
         }
         return result
     }
@@ -658,16 +674,30 @@ class ChatService(
     }
 
     private fun isPairBlocked(booking: com.qleex.bookings.entity.Booking): Boolean {
-        val svc = chatBlockService ?: return false
         val clientId = booking.client.id ?: return false
         val masterUserId = booking.master.user.id ?: return false
+        return isPairBlocked(masterUserId, clientId)
+    }
+
+    /** Participants-based block check — works for booking-scoped and relationship threads alike. */
+    private fun isPairBlocked(masterUserId: UUID, clientId: UUID): Boolean {
+        val svc = chatBlockService ?: return false
         return svc.isBlockedBetween(clientId, masterUserId)
     }
 
+    /** Authorization for a thread-addressed path (booking-scoped or relationship) — participant-only. */
+    private fun requireThreadParticipant(user: User, thread: BookingChatThread) {
+        val (masterUserId, clientId) = thread.participants()
+        if (user.id != masterUserId && user.id != clientId) {
+            throw AccessDeniedException("Чат недоступен")
+        }
+    }
+
     /** The other participant's last-read timestamp — drives the sender's read receipt. */
-    private fun peerLastReadAt(threadId: UUID, booking: com.qleex.bookings.entity.Booking, viewer: User): Instant? {
-        val peerId = if (booking.client.id == viewer.id) booking.master.user.id else booking.client.id
-        return peerId?.let { cursorRepository.findByThreadIdAndUserId(threadId, it)?.lastReadAt }
+    private fun peerLastReadAt(thread: BookingChatThread, viewer: User): Instant? {
+        val (masterUserId, clientId) = thread.participants()
+        val peerId = if (clientId == viewer.id) masterUserId else clientId
+        return cursorRepository.findByThreadIdAndUserId(thread.id!!, peerId)?.lastReadAt
     }
 
     private fun getUnreadCountForThread(threadId: UUID, userId: UUID): Int {
@@ -694,9 +724,10 @@ class ChatService(
     }
 
     private fun toDto(message: ChatMessage, viewer: User): ChatMessageDto {
+        val (_, threadClientId) = message.thread.participants()
         val senderRole = when {
             message.messageType == ChatMessageType.SYSTEM -> "SYSTEM"
-            message.thread.booking.client.id == message.sender.id -> "CLIENT"
+            threadClientId == message.sender.id -> "CLIENT"
             else -> "MASTER"
         }
         return ChatMessageDto(

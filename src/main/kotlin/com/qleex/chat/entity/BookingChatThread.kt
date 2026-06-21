@@ -2,6 +2,7 @@ package com.qleex.chat.entity
 
 import com.qleex.bookings.entity.Booking
 import com.qleex.chat.enums.ChatThreadStatus
+import com.qleex.users.entity.User
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -11,7 +12,7 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
-import jakarta.persistence.OneToOne
+import jakarta.persistence.ManyToOne
 import jakarta.persistence.Table
 import java.time.Instant
 import java.util.UUID
@@ -19,9 +20,20 @@ import java.util.UUID
 @Entity
 @Table(name = "booking_chat_threads")
 class BookingChatThread(
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "booking_id", nullable = false, unique = true)
-    val booking: Booking,
+    // Booking-scoped thread → booking set (the existing per-booking chat). Relationship-scoped
+    // (pair-chat) → booking NULL, masterUser+client set. @ManyToOne(optional=true) avoids Hibernate's
+    // OneToOne lazy-proxy quirks; the one-thread-per-booking guarantee lives at the DB level (V37).
+    @ManyToOne(fetch = FetchType.LAZY, optional = true)
+    @JoinColumn(name = "booking_id", unique = true)
+    val booking: Booking? = null,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "master_user_id")
+    val masterUser: User? = null,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "client_id")
+    val client: User? = null,
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -61,4 +73,13 @@ class BookingChatThread(
         lastMessageSenderId = senderId
         lastMessageVisibility = visibility
     }
+
+    /**
+     * The thread's two participants as (masterUserId, clientId) — the single chokepoint every
+     * booking-null-aware path uses instead of dereferencing `booking`. Resolves from the booking
+     * for booking-scoped threads, or the direct relationship columns for pair-chat threads.
+     */
+    fun participants(): Pair<UUID, UUID> =
+        booking?.let { it.master.user.id!! to it.client.id!! }
+            ?: (masterUser!!.id!! to client!!.id!!)
 }

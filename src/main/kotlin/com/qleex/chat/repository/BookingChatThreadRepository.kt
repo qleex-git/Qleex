@@ -11,19 +11,25 @@ interface BookingChatThreadRepository : JpaRepository<BookingChatThread, UUID> {
     fun findByBookingId(bookingId: UUID): BookingChatThread?
     fun findAllByBookingIdIn(bookingIds: List<UUID>): List<BookingChatThread>
 
+    /** The pair-chat (relationship) thread for a (master, client) — bookingless. */
+    fun findByMasterUserIdAndClientIdAndBookingIsNull(masterUserId: UUID, clientId: UUID): BookingChatThread?
+
     /**
-     * Inbox query: every thread the user participates in (as booking client OR booking master),
-     * newest activity first. All joined associations are to-one, so JOIN FETCH composes safely
-     * with Pageable (no in-memory pagination). Threads with no message yet sort last.
+     * Inbox query: every thread the user participates in, as a booking participant (client OR
+     * master) OR a relationship participant (client OR masterUser), newest activity first. LEFT JOIN
+     * FETCH so bookingless relationship threads are NOT dropped; all joins are to-one so this composes
+     * with Pageable. Threads with no message yet sort last.
      */
     @Query(
         """SELECT t FROM BookingChatThread t
-           JOIN FETCH t.booking b
-           JOIN FETCH b.client
-           JOIN FETCH b.master mp
-           JOIN FETCH mp.user
-           JOIN FETCH b.service
-           WHERE b.client.id = :userId OR mp.user.id = :userId
+           LEFT JOIN FETCH t.booking b
+           LEFT JOIN FETCH b.client
+           LEFT JOIN FETCH b.master mp
+           LEFT JOIN FETCH mp.user
+           LEFT JOIN FETCH b.service
+           LEFT JOIN FETCH t.masterUser tmu
+           LEFT JOIN FETCH t.client tc
+           WHERE b.client.id = :userId OR mp.user.id = :userId OR tc.id = :userId OR tmu.id = :userId
            ORDER BY t.lastMessageAt DESC NULLS LAST, t.openedAt DESC""",
     )
     fun findThreadsForUser(userId: UUID, pageable: Pageable): List<BookingChatThread>

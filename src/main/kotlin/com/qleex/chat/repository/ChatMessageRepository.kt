@@ -92,17 +92,26 @@ interface ChatMessageRepository : JpaRepository<ChatMessage, UUID> {
      * Excludes own + SYSTEM + non-ALL-visibility messages, and threads the user has ARCHIVED
      * (archived conversations shouldn't inflate the badge). Honors each thread's read cursor.
      */
+    // Explicit LEFT JOINs (not `m.thread.booking.client.id` path-nav) so a relationship thread's
+    // NULL booking does not force an implicit inner join that would drop its unread from the badge.
     @Query(
         """SELECT COUNT(m) FROM ChatMessage m
-           WHERE (m.thread.booking.client.id = :userId OR m.thread.booking.master.user.id = :userId)
+           JOIN m.thread t
+           LEFT JOIN t.booking b
+           LEFT JOIN b.client bc
+           LEFT JOIN b.master mp
+           LEFT JOIN mp.user mpu
+           LEFT JOIN t.client tc
+           LEFT JOIN t.masterUser tmu
+           WHERE (bc.id = :userId OR mpu.id = :userId OR tc.id = :userId OR tmu.id = :userId)
              AND m.sender.id <> :userId
              AND m.messageType <> com.qleex.chat.enums.ChatMessageType.SYSTEM
              AND m.visibility = com.qleex.chat.enums.ChatMessageVisibility.ALL
              AND NOT EXISTS (
                  SELECT 1 FROM ChatThreadPref p
-                 WHERE p.threadId = m.thread.id AND p.userId = :userId AND p.archivedAt IS NOT NULL)
+                 WHERE p.threadId = t.id AND p.userId = :userId AND p.archivedAt IS NOT NULL)
              AND m.createdAt > COALESCE(
-                 (SELECT c.lastReadAt FROM ChatReadCursor c WHERE c.threadId = m.thread.id AND c.userId = :userId),
+                 (SELECT c.lastReadAt FROM ChatReadCursor c WHERE c.threadId = t.id AND c.userId = :userId),
                  :epoch)""",
     )
     fun countUnreadTotalForUser(userId: UUID, epoch: Instant): Int

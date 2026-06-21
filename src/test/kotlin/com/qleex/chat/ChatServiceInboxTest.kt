@@ -102,7 +102,6 @@ class ChatServiceInboxTest {
         val t = thread(booking(bId), tId, fixedInstant, clientId, "hi")
 
         whenever(threadRepository.findThreadsForUser(eq(masterUserId), any<Pageable>())).thenReturn(listOf(t))
-        whenever(threadRepository.findAllByBookingIdIn(any())).thenReturn(listOf(t))
         whenever(messageRepository.countUnreadPerThread(any(), eq(masterUserId), any())).thenReturn(listOf(arrayOf<Any>(tId, 2L)))
 
         val page = chatService.listInbox(masterUser, 0, 30)
@@ -124,7 +123,6 @@ class ChatServiceInboxTest {
         val t = thread(booking(bId), tId, fixedInstant, clientId, "hi")
 
         whenever(threadRepository.findThreadsForUser(eq(clientId), any<Pageable>())).thenReturn(listOf(t))
-        whenever(threadRepository.findAllByBookingIdIn(any())).thenReturn(listOf(t))
 
         val page = chatService.listInbox(clientUser, 0, 30)
 
@@ -141,7 +139,6 @@ class ChatServiceInboxTest {
             thread(booking(bId), UUID.randomUUID(), fixedInstant.plusSeconds(it.toLong()), clientId, "m$it")
         }
         whenever(threadRepository.findThreadsForUser(eq(clientId), any<Pageable>())).thenReturn(threads)
-        whenever(threadRepository.findAllByBookingIdIn(any())).thenReturn(threads)
 
         val page = chatService.listInbox(clientUser, 0, 30)
         assertEquals(30, page.rows.size)
@@ -160,7 +157,6 @@ class ChatServiceInboxTest {
     fun `listInbox q filters by peer name`() {
         val t1 = thread(booking(UUID.randomUUID()), UUID.randomUUID(), fixedInstant, clientId, "hi")
         whenever(threadRepository.findThreadsForUser(eq(masterUserId), any<Pageable>())).thenReturn(listOf(t1))
-        whenever(threadRepository.findAllByBookingIdIn(any())).thenReturn(listOf(t1))
 
         // peer for a master viewer is "Client Name" → matches "client", not "zzz".
         assertEquals(1, chatService.listInbox(masterUser, 0, 30, "client", null).rows.size)

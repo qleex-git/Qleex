@@ -4,19 +4,19 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * One conversation row in the unified chat inbox. Each row is a single booking thread —
- * conversations are NEVER merged by peer, so a second booking with the same master is a
- * distinct row (disambiguated by serviceName + startsAt + bookingStatus).
+ * One conversation row in the unified chat inbox. A row is EITHER a booking thread (bookingId +
+ * serviceName/status/startsAt set) OR a relationship/pair-chat thread (those four null) — booking
+ * conversations are still never merged by peer. The FE renders the service/status line only when present.
  */
 data class ChatInboxRowDto(
     val threadId: UUID,
-    val bookingId: UUID,
+    val bookingId: UUID?,
     val peerId: UUID,
     val peerName: String?,
     val peerAvatarUrl: String?,
-    val serviceName: String,
-    val bookingStatus: String,
-    val startsAt: Instant,
+    val serviceName: String?,
+    val bookingStatus: String?,
+    val startsAt: Instant?,
     val lastMessagePreview: String?,
     val lastMessageAt: Instant?,
     val lastMessageIsMine: Boolean,
