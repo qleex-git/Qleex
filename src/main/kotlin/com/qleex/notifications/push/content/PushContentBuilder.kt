@@ -142,19 +142,23 @@ class PushContentBuilder(private val deepLinkBuilder: DeepLinkBuilder) {
     }
 
     fun buildChatPush(data: com.qleex.chat.ChatMessageEventData): PushPayload? {
-        val webUrl = deepLinkBuilder.bookingNotificationLink(
-            if (data.senderRole == "CLIENT") RecipientRole.MASTER else RecipientRole.CLIENT,
-            data.bookingId,
-        ) + "&tab=chat"
+        val recipientRole = if (data.senderRole == "CLIENT") RecipientRole.MASTER else RecipientRole.CLIENT
+        // Relationship (pair-chat) thread \u2192 no booking; deep-link to the thread instead.
+        val refId = data.bookingId ?: data.threadId
+        val webUrl = if (data.bookingId != null) {
+            deepLinkBuilder.bookingNotificationLink(recipientRole, data.bookingId) + "&tab=chat"
+        } else {
+            deepLinkBuilder.threadChatLink(recipientRole, data.threadId)
+        }
 
         return PushPayload(
             title = "\uD83D\uDCAC ${data.senderName}",
             body = data.messagePreview,
-            collapseKey = "chat-${data.bookingId}",
+            collapseKey = "chat-$refId",
             priority = PushPriority.NORMAL,
             navigation = PushNavigation(
-                entityType = "BOOKING",
-                entityId = data.bookingId.toString(),
+                entityType = if (data.bookingId != null) "BOOKING" else "CHAT_THREAD",
+                entityId = refId.toString(),
                 webUrl = webUrl,
             ),
         )

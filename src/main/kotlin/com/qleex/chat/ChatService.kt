@@ -62,6 +62,12 @@ class ChatService(
     private val masterProfileRepository: com.qleex.masters.repository.MasterProfileRepository? = null,
     // Optional (trailing-default). Pair-level block gate (D).
     private val chatBlockService: com.qleex.chat.block.ChatBlockService? = null,
+    // Pair-chat (bookingless relationship threads). All trailing-default so existing
+    // constructions/tests are unaffected; the relationship paths require them present.
+    private val pairChatFlag: PairChatFeatureFlag? = null,
+    private val relationshipChatPolicy: RelationshipChatPolicy? = null,
+    private val auditService: com.qleex.audit.AuditService? = null,
+    private val userRepository: com.qleex.users.repository.UserRepository? = null,
 ) {
     private val log = LoggerFactory.getLogger(ChatService::class.java)
 
@@ -111,74 +117,89 @@ class ChatService(
         if (isPairBlocked(booking)) {
             throw BusinessRuleException("Сообщения в этом чате заблокированы")
         }
-
-        val trimmed = dto.message.trim()
-        val attachmentKey = dto.attachmentObjectKey?.trim()?.takeIf { it.isNotEmpty() }
-        val hasAttachment = attachmentKey != null
-        if (!hasAttachment && trimmed.isBlank()) {
-            throw BusinessRuleException("Сообщение не может быть пустым")
-        }
-        if (trimmed.length > 1000) {
-            throw BusinessRuleException("Сообщение слишком длинное")
-        }
-        if (hasAttachment) {
-            // Ownership: the key must be the sender's own chat-scoped object (matches the
-            // prefix UploadController mints for purpose=chat). Prevents referencing another
-            // user's / another namespace's object.
-            val expectedPrefix = "chat/original/${user.id!!}/"
-            if (!attachmentKey!!.startsWith(expectedPrefix)) {
-                throw BusinessRuleException("Недопустимое вложение")
-            }
-            val ct = dto.attachmentContentType?.lowercase()?.trim()
-            if (ct !in IMAGE_CONTENT_TYPES) {
-                throw BusinessRuleException("Допускаются только изображения")
-            }
-        }
+        // Validate content BEFORE creating a thread (preserves the original ordering).
+        val v = validateMessageContent(user, dto)
 
         val thread = getOrCreateThread(booking)
-
-        // Idempotency check
-        if (dto.clientMessageId != null) {
-            val existing = messageRepository.findByThreadIdAndClientMessageId(thread.id!!, dto.clientMessageId)
-            if (existing != null) {
-                return toDto(existing, user)
-            }
-        }
-
-        // Rate limit: Redis sliding window
-        checkRateLimit(user.id!!, thread.id!!)
-
-        val message = messageRepository.save(
-            ChatMessage(
-                thread = thread,
-                sender = user,
-                clientMessageId = dto.clientMessageId,
-                messageType = if (hasAttachment) ChatMessageType.IMAGE else ChatMessageType.TEXT,
-                message = trimmed,
-                attachmentObjectKey = attachmentKey,
-                attachmentContentType = if (hasAttachment) dto.attachmentContentType?.lowercase()?.trim() else null,
-                attachmentWidth = if (hasAttachment) dto.attachmentWidth else null,
-                attachmentHeight = if (hasAttachment) dto.attachmentHeight else null,
-                createdAt = now,
-            )
-        )
-
-        // A — chat-response metric: capture the PREVIOUS message's sender/time before touchLastMessage
-        // overwrites them, then record the master's reply latency.
-        recordChatResponseTime(booking, user, thread.lastMessageSenderId, thread.lastMessageAt, now)
-
-        // Maintain the denormalized inbox cache in the same transaction as the insert.
-        val previewText = if (hasAttachment) (trimmed.ifBlank { "📷 Фото" }) else trimmed
-        thread.touchLastMessage(now, previewText, user.id!!, "ALL")
-        threadRepository.save(thread)
-
-        // Publish domain event
         val recipientId = if (booking.client.id == user.id) booking.master.user.id!! else booking.client.id!!
         val recipientTelegramChatId = if (booking.client.id == user.id) {
             booking.master.user.telegramClientChatId ?: booking.master.user.telegramMasterChatId
         } else {
             booking.client.telegramClientChatId
         }
+        return sendIntoThread(
+            thread, user, dto, v, now,
+            recipientId = recipientId,
+            recipientTelegramChatId = recipientTelegramChatId,
+            senderRole = chatPolicy.senderRole(user, booking),
+            bookingId = bookingId,
+            serviceName = booking.service.name,
+            responseTimeBooking = booking,
+        )
+    }
+
+    /** Validate message text/attachment. Shared by booking + relationship send. */
+    private data class ValidatedMessage(val trimmed: String, val attachmentKey: String?, val hasAttachment: Boolean)
+
+    private fun validateMessageContent(sender: User, dto: SendChatMessageDto): ValidatedMessage {
+        val trimmed = dto.message.trim()
+        val attachmentKey = dto.attachmentObjectKey?.trim()?.takeIf { it.isNotEmpty() }
+        val hasAttachment = attachmentKey != null
+        if (!hasAttachment && trimmed.isBlank()) throw BusinessRuleException("Сообщение не может быть пустым")
+        if (trimmed.length > 1000) throw BusinessRuleException("Сообщение слишком длинное")
+        if (hasAttachment) {
+            // Ownership: the key must be the sender's own chat-scoped object (matches the
+            // prefix UploadController mints for purpose=chat).
+            if (!attachmentKey!!.startsWith("chat/original/${sender.id!!}/")) {
+                throw BusinessRuleException("Недопустимое вложение")
+            }
+            if (dto.attachmentContentType?.lowercase()?.trim() !in IMAGE_CONTENT_TYPES) {
+                throw BusinessRuleException("Допускаются только изображения")
+            }
+        }
+        return ValidatedMessage(trimmed, attachmentKey, hasAttachment)
+    }
+
+    /**
+     * Validate → idempotency → rate-limit → persist → response-time → touch denorm → publish, shared
+     * by the booking and relationship send paths. `responseTimeBooking` non-null only for booking
+     * threads (records the master's reply latency before the denorm cache is overwritten);
+     * `bookingId`/`serviceName` are null for relationship threads.
+     */
+    private fun sendIntoThread(
+        thread: BookingChatThread, sender: User, dto: SendChatMessageDto, v: ValidatedMessage, now: Instant,
+        recipientId: UUID, recipientTelegramChatId: Long?, senderRole: String,
+        bookingId: UUID?, serviceName: String?, responseTimeBooking: com.qleex.bookings.entity.Booking?,
+    ): ChatMessageDto {
+        if (dto.clientMessageId != null) {
+            messageRepository.findByThreadIdAndClientMessageId(thread.id!!, dto.clientMessageId)?.let { return toDto(it, sender) }
+        }
+        checkRateLimit(sender.id!!, thread.id!!)
+
+        val message = messageRepository.save(
+            ChatMessage(
+                thread = thread,
+                sender = sender,
+                clientMessageId = dto.clientMessageId,
+                messageType = if (v.hasAttachment) ChatMessageType.IMAGE else ChatMessageType.TEXT,
+                message = v.trimmed,
+                attachmentObjectKey = v.attachmentKey,
+                attachmentContentType = if (v.hasAttachment) dto.attachmentContentType?.lowercase()?.trim() else null,
+                attachmentWidth = if (v.hasAttachment) dto.attachmentWidth else null,
+                attachmentHeight = if (v.hasAttachment) dto.attachmentHeight else null,
+                createdAt = now,
+            )
+        )
+
+        // Capture the PREVIOUS message's sender/time before touchLastMessage overwrites them.
+        if (responseTimeBooking != null) {
+            recordChatResponseTime(responseTimeBooking, sender, thread.lastMessageSenderId, thread.lastMessageAt, now)
+        }
+
+        val previewText = if (v.hasAttachment) (v.trimmed.ifBlank { "📷 Фото" }) else v.trimmed
+        thread.touchLastMessage(now, previewText, sender.id!!, "ALL")
+        threadRepository.save(thread)
+
         outboxService.publish(
             DomainEvent.ChatMessageSent(
                 aggregateId = message.id!!,
@@ -186,19 +207,19 @@ class ChatService(
                     messageId = message.id!!,
                     threadId = thread.id!!,
                     bookingId = bookingId,
-                    senderId = user.id!!,
-                    senderName = user.name ?: "Пользователь",
-                    senderRole = chatPolicy.senderRole(user, booking),
+                    senderId = sender.id!!,
+                    senderName = sender.name ?: "Пользователь",
+                    senderRole = senderRole,
                     recipientId = recipientId,
                     recipientTelegramChatId = recipientTelegramChatId,
                     messagePreview = previewText.take(100),
-                    serviceName = booking.service.name,
+                    serviceName = serviceName,
                     createdAt = now,
                 ),
             )
         )
 
-        return toDto(message, user)
+        return toDto(message, sender)
     }
 
     /**
@@ -410,27 +431,7 @@ class ChatService(
             ?: return MarkReadResultDto(count = 0)
 
         val now = Instant.now(clock)
-        val existing = cursorRepository.findByThreadIdAndUserId(thread.id!!, user.id!!)
-        if (existing != null) {
-            existing.lastReadAt = now
-            existing.updatedAt = now
-            cursorRepository.save(existing)
-        } else {
-            // F31: same user on two devices both miss the cursor row, both
-            // reach save, second hits the `chat_read_cursors_pkey` (composite
-            // PK on thread_id + user_id) and fails with 500. Catch + re-read
-            // the winning row and bump its `lastReadAt` if newer.
-            try {
-                cursorRepository.save(ChatReadCursor(threadId = thread.id!!, userId = user.id!!, lastReadAt = now, updatedAt = now))
-            } catch (_: org.springframework.dao.DataIntegrityViolationException) {
-                val winner = cursorRepository.findByThreadIdAndUserId(thread.id!!, user.id!!)
-                if (winner != null && winner.lastReadAt.isBefore(now)) {
-                    winner.lastReadAt = now
-                    winner.updatedAt = now
-                    cursorRepository.save(winner)
-                }
-            }
-        }
+        upsertReadCursor(thread.id!!, user.id!!, now)
 
         // Live read-receipt: tell the peer (the author of the messages I just read) so their
         // ✓ flips to ✓✓ instantly. No-op when realtime is off (polling refreshes peerLastReadAt).
@@ -439,6 +440,177 @@ class ChatService(
             realtimePublisher?.sendReadReceipt(it, com.qleex.chat.ws.ReadReceiptWsDto(bookingId = bookingId, readerId = user.id!!, lastReadAt = now))
         }
 
+        return MarkReadResultDto(count = 0)
+    }
+
+    /**
+     * Upsert the (thread, user) read cursor to `now`. F31: two devices both miss the row and both
+     * save → the second hits the composite PK; re-read the winner and bump its lastReadAt if newer.
+     */
+    private fun upsertReadCursor(threadId: UUID, userId: UUID, now: Instant) {
+        val existing = cursorRepository.findByThreadIdAndUserId(threadId, userId)
+        if (existing != null) {
+            existing.lastReadAt = now
+            existing.updatedAt = now
+            cursorRepository.save(existing)
+        } else {
+            try {
+                cursorRepository.save(ChatReadCursor(threadId = threadId, userId = userId, lastReadAt = now, updatedAt = now))
+            } catch (_: org.springframework.dao.DataIntegrityViolationException) {
+                val winner = cursorRepository.findByThreadIdAndUserId(threadId, userId)
+                if (winner != null && winner.lastReadAt.isBefore(now)) {
+                    winner.lastReadAt = now
+                    winner.updatedAt = now
+                    cursorRepository.save(winner)
+                }
+            }
+        }
+    }
+
+    // ── Pair-chat: bookingless relationship threads (master⇄client direct) ──────────────
+
+    /**
+     * Resolve or create the (master, client) relationship thread. Idempotent vs ux_bct_relationship.
+     * Returns (thread, created) — `created` is true ONLY on the row this call actually inserted, so a
+     * TOCTOU loser that catch-rereads the winner's row reports false (no duplicate initiate-audit).
+     */
+    private fun getOrCreateRelationshipThread(masterUser: User, client: User): Pair<BookingChatThread, Boolean> {
+        threadRepository.findByMasterUserIdAndClientIdAndBookingIsNull(masterUser.id!!, client.id!!)?.let { return it to false }
+        val now = Instant.now(clock)
+        return try {
+            threadRepository.save(BookingChatThread(masterUser = masterUser, client = client, openedAt = now, createdAt = now)) to true
+        } catch (e: org.springframework.dao.DataIntegrityViolationException) {
+            (threadRepository.findByMasterUserIdAndClientIdAndBookingIsNull(masterUser.id!!, client.id!!) ?: throw e) to false
+        }
+    }
+
+    /** Per-master cap on distinct-client conversations OPENED per day (anti-spam / 38-ФЗ). */
+    private fun checkInitiateRateLimit(masterUserId: UUID) {
+        // Callers gate on the flag before reaching here; a null flag at this point is a wiring bug, not a benign skip.
+        val flag = checkNotNull(pairChatFlag) { "pairChatFlag required for initiate rate limit" }
+        val key = "chat:initiate:$masterUserId"
+        try {
+            val count = redisTemplate.opsForValue().increment(key) ?: 1
+            if (count == 1L) redisTemplate.expire(key, java.time.Duration.ofDays(1))
+            if (count > flag.props.maxInitiationsPerDay) {
+                throw BusinessRuleException("Слишком много новых диалогов за сегодня", ErrorCode.RATE_LIMITED)
+            }
+        } catch (e: BusinessRuleException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("Redis initiate rate limit check failed, allowing: {}", e.message)
+        }
+    }
+
+    /** MASTER opens (or continues) a direct chat with an existing client. Flag + prior-relationship gated. */
+    @Transactional
+    fun sendDirectMessage(master: User, clientId: UUID, dto: SendChatMessageDto): ChatMessageDto {
+        (pairChatFlag ?: throw BusinessRuleException("Раздел недоступен")).requireEnabled()
+        val policy = relationshipChatPolicy ?: throw BusinessRuleException("Раздел недоступен")
+        val masterProfile = masterProfileRepository?.findByUserId(master.id!!) ?: throw NotFoundException("Профиль мастера не найден")
+        if (!policy.canInitiate(master.id!!, masterProfile.id!!, clientId)) {
+            throw AccessDeniedException("Чат с этим клиентом недоступен")
+        }
+        val v = validateMessageContent(master, dto) // validate before opening a thread
+        val client = userRepository?.findById(clientId)?.orElse(null) ?: throw NotFoundException("Клиент не найден")
+
+        val thread = threadRepository.findByMasterUserIdAndClientIdAndBookingIsNull(master.id!!, clientId) ?: run {
+            checkInitiateRateLimit(master.id!!) // only on OPENING a new conversation
+            val (t, created) = getOrCreateRelationshipThread(master, client)
+            if (created) {
+                // Cross-account-safety + 38-ФЗ trail: audit each real initiate once (no message body).
+                auditService?.log(
+                    "CHAT_PAIR_INITIATED", master.id, "CHAT_THREAD", t.id.toString(),
+                    """{"masterProfileId":"${masterProfile.id}","clientId":"$clientId"}""",
+                )
+            }
+            t
+        }
+        val now = Instant.now(clock)
+        return sendIntoThread(
+            thread, master, dto, v, now,
+            recipientId = clientId, recipientTelegramChatId = client.telegramClientChatId,
+            senderRole = "MASTER", bookingId = null, serviceName = null, responseTimeBooking = null,
+        )
+    }
+
+    /** Reply into an EXISTING thread by threadId (relationship OR booking). Block re-checked on every send. */
+    @Transactional
+    fun sendMessageByThread(user: User, threadId: UUID, dto: SendChatMessageDto): ChatMessageDto {
+        val thread = threadRepository.findById(threadId).orElseThrow { NotFoundException("Тема чата не найдена") }
+        requireThreadParticipant(user, thread)
+        val now = Instant.now(clock)
+        val (masterUserId, clientId) = thread.participants()
+        if (isPairBlocked(masterUserId, clientId)) throw BusinessRuleException("Сообщения в этом чате заблокированы")
+
+        val booking = thread.booking
+        if (booking != null) {
+            if (!chatPolicy.canWrite(user, booking, now)) throw AccessDeniedException("Чат недоступен для этой записи")
+        } else {
+            (pairChatFlag ?: throw BusinessRuleException("Раздел недоступен")).requireEnabled()
+        }
+        val v = validateMessageContent(user, dto)
+        val recipientIsClient = user.id == masterUserId
+        val recipientUser: User = if (recipientIsClient) (booking?.client ?: thread.client!!) else (booking?.master?.user ?: thread.masterUser!!)
+        val recipientTgChatId = if (recipientIsClient) recipientUser.telegramClientChatId
+            else (recipientUser.telegramClientChatId ?: recipientUser.telegramMasterChatId)
+        return sendIntoThread(
+            thread, user, dto, v, now,
+            recipientId = recipientUser.id!!, recipientTelegramChatId = recipientTgChatId,
+            senderRole = if (clientId == user.id) "CLIENT" else "MASTER",
+            bookingId = booking?.id, serviceName = booking?.service?.name, responseTimeBooking = booking,
+        )
+    }
+
+    /** Messages by threadId (relationship OR booking). */
+    @Transactional(readOnly = true)
+    fun getMessagesByThread(user: User, threadId: UUID, afterMessageId: UUID?, limit: Int?): ChatMessagesResponseDto {
+        val thread = threadRepository.findById(threadId).orElseThrow { NotFoundException("Тема чата не найдена") }
+        requireThreadParticipant(user, thread)
+        val booking = thread.booking
+        if (booking == null) (pairChatFlag ?: throw BusinessRuleException("Раздел недоступен")).requireEnabled()
+        val (masterUserId, clientId) = thread.participants()
+        val isMaster = masterUserId == user.id
+        val safeLimit = (limit ?: DEFAULT_PAGE_SIZE).coerceIn(1, MAX_PAGE_SIZE)
+        val pageable = PageRequest.of(0, safeLimit)
+        val messages = if (afterMessageId != null) {
+            val cursorMsg = messageRepository.findById(afterMessageId).orElse(null)?.takeIf { it.thread.id == thread.id }
+            if (cursorMsg != null) messageRepository.findVisibleAfterCursor(thread.id!!, cursorMsg.createdAt, cursorMsg.id!!, isMaster, pageable)
+            else messageRepository.findVisibleByThread(thread.id!!, isMaster, pageable)
+        } else {
+            messageRepository.findVisibleByThread(thread.id!!, isMaster, pageable)
+        }
+        val now = Instant.now(clock)
+        return ChatMessagesResponseDto(
+            messages = messages.map { toDto(it, user) },
+            threadInfo = ChatThreadInfoDto(
+                threadId = thread.id!!,
+                bookingId = booking?.id,
+                chatAvailable = booking?.let { chatPolicy.isChatAvailable(it, now) } ?: true,
+                chatWritable = booking?.let { chatPolicy.canWrite(user, it, now) } ?: !isPairBlocked(masterUserId, clientId),
+                chatWritableUntil = booking?.let { chatPolicy.chatWritableUntil(it) },
+                chatClosed = thread.status == ChatThreadStatus.CLOSED,
+                unreadCount = getUnreadCountForThread(thread.id!!, user.id!!),
+                peerLastReadAt = peerLastReadAt(thread, user),
+                blocked = isPairBlocked(masterUserId, clientId),
+            ),
+        )
+    }
+
+    @Transactional
+    fun markReadByThread(user: User, threadId: UUID): MarkReadResultDto {
+        val thread = threadRepository.findById(threadId).orElseThrow { NotFoundException("Тема чата не найдена") }
+        requireThreadParticipant(user, thread)
+        // Kill-switch parity with get/send: when off, relationship read-receipts must not fire either.
+        if (thread.booking == null) (pairChatFlag ?: throw BusinessRuleException("Раздел недоступен")).requireEnabled()
+        val now = Instant.now(clock)
+        upsertReadCursor(thread.id!!, user.id!!, now)
+        val (masterUserId, clientId) = thread.participants()
+        val peerId = if (clientId == user.id) masterUserId else clientId
+        realtimePublisher?.sendReadReceipt(
+            peerId,
+            com.qleex.chat.ws.ReadReceiptWsDto(bookingId = thread.booking?.id ?: thread.id!!, readerId = user.id!!, lastReadAt = now),
+        )
         return MarkReadResultDto(count = 0)
     }
 

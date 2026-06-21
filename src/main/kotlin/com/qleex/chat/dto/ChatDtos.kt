@@ -50,7 +50,8 @@ data class AdminBookingChatMessageDto(
 
 data class ChatThreadInfoDto(
     val threadId: UUID,
-    val bookingId: UUID,
+    // Null for a relationship (pair-chat) thread.
+    val bookingId: UUID?,
     val chatAvailable: Boolean,
     val chatWritable: Boolean,
     val chatWritableUntil: Instant?,

@@ -102,7 +102,8 @@ class ChatNotificationHandler(
         publisher.sendChatMessage(
             data.recipientId,
             com.qleex.chat.ws.ChatMessageWsDto(
-                bookingId = data.bookingId,
+                // Relationship thread → no booking; route by the thread id instead.
+                bookingId = data.bookingId ?: data.threadId,
                 threadId = data.threadId,
                 messageId = data.messageId,
                 senderId = data.senderId,
@@ -121,8 +122,9 @@ class ChatNotificationHandler(
             type = NotificationType.CHAT_MESSAGE,
             title = "Новое сообщение",
             body = "${data.senderName}: ${data.messagePreview}",
-            entityId = data.bookingId,
-            entityType = NotificationEntityType.BOOKING,
+            // Relationship thread → deep-link to the thread, not a booking.
+            entityId = data.bookingId ?: data.threadId,
+            entityType = if (data.bookingId != null) NotificationEntityType.BOOKING else NotificationEntityType.CHAT_THREAD,
         )
     }
 
@@ -144,7 +146,7 @@ class ChatNotificationHandler(
         // re-running the handler from an outbox replay must not unblock
         // the user's in-burst limit.
         telegramDedup.onceForUser(outboxEventId, data.recipientId, DomainEventType.CHAT_MESSAGE_SENT.name) {
-            val debounceKey = "chat:tg:${data.bookingId}:${data.recipientId}"
+            val debounceKey = "chat:tg:${data.bookingId ?: data.threadId}:${data.recipientId}"
             try {
                 val isFirst = redisTemplate.opsForValue().setIfAbsent(debounceKey, "1", TELEGRAM_DEBOUNCE_TTL) ?: true
                 if (isFirst) {

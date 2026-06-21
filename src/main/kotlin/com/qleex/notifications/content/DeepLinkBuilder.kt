@@ -17,6 +17,12 @@ class DeepLinkBuilder(private val urlProperties: AppUrlProperties) {
         RecipientRole.MASTER -> urlProperties.masterUrl("/master/bookings?open=$bookingId")
     }
 
+    /** Deep-link to a bookingless pair-chat thread (the inbox opens it by threadId). */
+    fun threadChatLink(role: RecipientRole, threadId: UUID): String = when (role) {
+        RecipientRole.CLIENT -> urlProperties.clientUrl("/chats?thread=$threadId")
+        RecipientRole.MASTER -> urlProperties.masterUrl("/master/chats?thread=$threadId")
+    }
+
     /**
      * Client review-request CTA target: opens the booking sheet AND auto-opens the
      * review form (`review=1`) so "Оставить отзыв" lands directly on the form for a

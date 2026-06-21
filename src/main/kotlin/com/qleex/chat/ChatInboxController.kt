@@ -1,14 +1,20 @@
 package com.qleex.chat
 
 import com.qleex.chat.dto.ChatInboxPageDto
+import com.qleex.chat.dto.ChatMessageDto
+import com.qleex.chat.dto.ChatMessagesResponseDto
 import com.qleex.chat.dto.ChatUnreadTotalDto
+import com.qleex.chat.dto.MarkReadResultDto
+import com.qleex.chat.dto.SendChatMessageDto
 import com.qleex.common.response.ApiResponse
 import com.qleex.users.entity.User
+import jakarta.validation.Valid
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
@@ -67,4 +73,31 @@ class ChatInboxController(
         @PathVariable action: String,
     ): ResponseEntity<ApiResponse<Map<String, Boolean>>> =
         ResponseEntity.ok(ApiResponse.success(chatService.toggleThreadPref(user, bookingId, action)))
+
+    // ── threadId-addressed messaging (relationship/pair-chat threads; both participants) ──
+    // The literal `messages` segment wins over the {action} mapping above (Spring prefers literals).
+
+    @GetMapping("/threads/{threadId}/messages")
+    fun threadMessages(
+        @AuthenticationPrincipal user: User,
+        @PathVariable threadId: UUID,
+        @RequestParam(required = false) afterMessageId: UUID?,
+        @RequestParam(required = false) limit: Int?,
+    ): ResponseEntity<ApiResponse<ChatMessagesResponseDto>> =
+        ResponseEntity.ok(ApiResponse.success(chatService.getMessagesByThread(user, threadId, afterMessageId, limit)))
+
+    @PostMapping("/threads/{threadId}/messages")
+    fun threadSend(
+        @AuthenticationPrincipal user: User,
+        @PathVariable threadId: UUID,
+        @Valid @RequestBody dto: SendChatMessageDto,
+    ): ResponseEntity<ApiResponse<ChatMessageDto>> =
+        ResponseEntity.ok(ApiResponse.success(chatService.sendMessageByThread(user, threadId, dto)))
+
+    @PostMapping("/threads/{threadId}/messages/read")
+    fun threadRead(
+        @AuthenticationPrincipal user: User,
+        @PathVariable threadId: UUID,
+    ): ResponseEntity<ApiResponse<MarkReadResultDto>> =
+        ResponseEntity.ok(ApiResponse.success(chatService.markReadByThread(user, threadId)))
 }

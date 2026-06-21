@@ -178,6 +178,16 @@ app:
       # upgrade block is verified with wscat. When false, WebSocketConfig doesn't load
       # and ChatRealtimePublisher is a no-op (polling fallback).
       enabled: ${CHAT_REALTIME_ENABLED:false}
+    pair-chat:
+      # Pair-chat: a master may message an existing client directly from the CRM, NOT
+      # tied to a booking. OFF by default + the kill-switch — flip APP_CHAT_PAIR_CHAT_ENABLED
+      # and recreate the container to stop ALL relationship send/open paths server-side
+      # (the backend gate is authoritative even if a stale FE still shows «Написать»).
+      # DO NOT enable before the 152-ФЗ messaging-consent + retention gates are cleared.
+      enabled: ${APP_CHAT_PAIR_CHAT_ENABLED:false}
+      # Per-master cap on distinct-client conversations OPENED per day (anti-spam / 38-ФЗ),
+      # on top of the per-thread 30/hr message limit.
+      max-initiations-per-day: ${APP_CHAT_PAIR_CHAT_MAX_INITIATIONS:20}
   masters:
     moderation:
       # Master-profile moderation kill-switch. ON by default: new profiles enter

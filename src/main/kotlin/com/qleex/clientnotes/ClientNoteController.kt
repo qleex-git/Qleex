@@ -17,6 +17,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
@@ -31,6 +32,7 @@ class ClientNoteController(
     private val clientNoteService: ClientNoteService,
     private val clientExportService: ClientExportService,
     private val clientLookupService: ClientLookupService,
+    private val chatService: com.qleex.chat.ChatService,
     private val clock: java.time.Clock,
 ) {
     /** Walk-in dup-detection: is this phone already one of my clients? Null if not (scoped). */
@@ -40,6 +42,16 @@ class ClientNoteController(
         @RequestParam phone: String,
     ): ResponseEntity<ApiResponse<com.qleex.clientnotes.dto.ClientLookupDto?>> =
         ResponseEntity.ok(ApiResponse.success(clientLookupService.lookupByPhone(user, phone)))
+
+    /** Pair-chat: master opens (or continues) a direct chat with an existing client (C1 «Написать»).
+     *  Returns the message (carrying its threadId) → the FE switches to threadId addressing. */
+    @PostMapping("/clients/{clientId}/chat")
+    fun openClientChat(
+        @AuthenticationPrincipal user: User,
+        @PathVariable clientId: UUID,
+        @Valid @RequestBody dto: com.qleex.chat.dto.SendChatMessageDto,
+    ): ResponseEntity<ApiResponse<com.qleex.chat.dto.ChatMessageDto>> =
+        ResponseEntity.ok(ApiResponse.success(chatService.sendDirectMessage(user, clientId, dto)))
 
     @PutMapping("/client-notes/{clientId}")
     fun upsertNote(
