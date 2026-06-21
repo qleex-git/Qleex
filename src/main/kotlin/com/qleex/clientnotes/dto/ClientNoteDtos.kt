@@ -78,6 +78,8 @@ data class MasterClientDto(
     val overdueByDays: Int?,
     val lastVisitAt: Instant?,
     val lastVisitNotes: String?,
+    /** The client's most-recent COMPLETED service — preselected by «Записать». Null if no past visit. */
+    val lastServiceId: String? = null,
     val lastSalonMasterName: String? = null,
     val smartLabels: List<String> = emptyList(),
     val hasFormula: Boolean = false,
@@ -120,4 +122,10 @@ interface VisitDateProjection {
 interface LastVisitNoteProjection {
     fun getClientId(): UUID
     fun getMasterNote(): String
+}
+
+/** Each client's most-recent COMPLETED booking's service — for the «Записать» last-service preselect. */
+interface LastServiceProjection {
+    fun getClientId(): UUID
+    fun getServiceId(): UUID
 }

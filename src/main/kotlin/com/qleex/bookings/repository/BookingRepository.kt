@@ -361,6 +361,17 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
     """)
     fun findLastMasterNoteByClientIdsAndMaster(@Param("clientIds") clientIds: List<UUID>, @Param("masterId") masterId: UUID): List<com.qleex.clientnotes.dto.LastVisitNoteProjection>
 
+    @Query("""
+        SELECT b.client.id AS clientId, b.service.id AS serviceId
+        FROM Booking b
+        WHERE b.client.id IN :clientIds AND b.master.id = :masterId AND b.status = 'COMPLETED'
+          AND b.startsAt = (
+              SELECT MAX(b2.startsAt) FROM Booking b2
+              WHERE b2.client.id = b.client.id AND b2.master.id = :masterId AND b2.status = 'COMPLETED'
+          )
+    """)
+    fun findLastServiceIdByClientIdsAndMaster(@Param("clientIds") clientIds: List<UUID>, @Param("masterId") masterId: UUID): List<com.qleex.clientnotes.dto.LastServiceProjection>
+
     // --- Salon CRM: salon-scoped client discovery ---
 
     @Query("""

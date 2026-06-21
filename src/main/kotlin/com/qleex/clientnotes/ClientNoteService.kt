@@ -41,6 +41,14 @@ class ClientNoteService(
     private val clientCrmAssembler: ClientCrmAssembler,
     private val clock: Clock,
 ) {
+    private val log = org.slf4j.LoggerFactory.getLogger(ClientNoteService::class.java)
+
+    companion object {
+        // Bounded full-fetch for the derived-field (spend/rating/segment) sort+filter path. A solo
+        // master's client count sits well under this; the cap just stops a pathological full scan.
+        const val CLIENT_LIST_GLOBAL_CAP = 2000
+    }
+
     @Transactional
     fun upsertNote(user: User, clientId: UUID, dto: UpsertClientNoteDto): ClientNoteDto {
         val master = masterProfileRepository.findByUserId(user.id!!)
@@ -200,66 +208,80 @@ class ClientNoteService(
     ): Page<MasterClientDto> {
         val master = masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Профиль мастера не найден")
-
-        val jpaSort = when (sort) {
-            ClientSort.LAST_VISIT_DESC -> Sort.unsorted() // default ORDER BY in query
-            ClientSort.NAME_ASC -> Sort.by("clientName").ascending()
-            ClientSort.SPEND_DESC -> Sort.unsorted() // handled by query default
-            ClientSort.RATING_DESC -> Sort.unsorted()
-        }
-        val pageable: Pageable = PageRequest.of(page, size, jpaSort)
-
-        val projectionPage: Page<MasterClientProjection> = when {
-            tagId != null -> bookingRepository.findDistinctClientsByMasterAndTag(master.id!!, tagId, pageable)
-            !q.isNullOrBlank() -> bookingRepository.findDistinctClientsByMasterAndName(master.id!!, q.trim(), pageable)
-            else -> bookingRepository.findDistinctClientsByMaster(master.id!!, pageable)
-        }
-
         val now = Instant.now(clock)
-        val summaries = clientCrmAssembler.assembleBatch(master.id!!, projectionPage.content, now)
 
-        var dtos = projectionPage.content.mapNotNull { proj ->
-            summaries[proj.getClientId()]?.let { summary ->
-                MasterClientDto(
-                    clientId = summary.clientId,
-                    name = summary.name,
-                    avatarUrl = summary.avatarUrl,
-                    note = summary.note,
-                    noteExcerpt = summary.noteExcerpt,
-                    alert = summary.alert,
-                    tags = summary.tags,
-                    internalRating = summary.internalRating,
-                    birthday = summary.birthday,
-                    referralSource = summary.referralSource,
-                    segment = summary.segment,
-                    riskLevel = summary.riskLevel,
-                    totalVisits = summary.totalVisits,
-                    totalSpendRubles = summary.totalSpendRubles,
-                    avgSpendRubles = summary.avgSpendRubles,
-                    avgVisitIntervalDays = summary.avgVisitIntervalDays,
-                    predictedNextVisit = summary.predictedNextVisit,
-                    overdueByDays = summary.overdueByDays,
-                    lastVisitAt = summary.lastVisitAt,
-                    lastVisitNotes = summary.lastVisitNotes,
-                    smartLabels = summary.smartLabels,
-                    hasFormula = summary.hasFormula,
-                )
-            }
+        // segment / SPEND_DESC / RATING_DESC are DERIVED fields the assembler computes from aggregates,
+        // not SQL columns. Filtering/sorting them on a single SQL page would only rank that page —
+        // "top spenders" would surface the top of an arbitrary 20 rows, and the segment count would lie.
+        // When one is requested we fetch a bounded full set and filter/sort/paginate in-service; plain
+        // name / last-visit sorts with no segment filter stay on the efficient SQL-paged path.
+        val needsGlobal = segment != null || sort == ClientSort.SPEND_DESC || sort == ClientSort.RATING_DESC
+
+        if (!needsGlobal) {
+            val jpaSort = if (sort == ClientSort.NAME_ASC) Sort.by("clientName").ascending() else Sort.unsorted()
+            val pageable: Pageable = PageRequest.of(page, size, jpaSort)
+            val projectionPage = queryClients(master.id!!, tagId, q, pageable)
+            val summaries = clientCrmAssembler.assembleBatch(master.id!!, projectionPage.content, now)
+            val dtos = projectionPage.content.mapNotNull { mapClientDto(it, summaries) }
+            return PageImpl(dtos, pageable, projectionPage.totalElements)
         }
 
-        // Post-filter by segment if specified
-        if (segment != null) {
-            dtos = dtos.filter { it.segment == segment }
+        val all = queryClients(master.id!!, tagId, q, PageRequest.of(0, CLIENT_LIST_GLOBAL_CAP)).content
+        if (all.size >= CLIENT_LIST_GLOBAL_CAP) {
+            log.warn("Client list hit the {}-row cap for master {} — derived-field sort/filter is over a truncated set", CLIENT_LIST_GLOBAL_CAP, master.id)
         }
-
-        // Post-sort for non-default sorts that can't be done in SQL
+        val summaries = clientCrmAssembler.assembleBatch(master.id!!, all, now)
+        var dtos = all.mapNotNull { mapClientDto(it, summaries) }
+        if (segment != null) dtos = dtos.filter { it.segment == segment }
+        // All four sorts are handled: the global path is also entered for a segment filter paired with
+        // ANY sort (e.g. segment=LOYAL + NAME_ASC), so name/last-visit are live here, not just spend/rating.
         dtos = when (sort) {
             ClientSort.SPEND_DESC -> dtos.sortedByDescending { it.totalSpendRubles }
-            ClientSort.RATING_DESC -> dtos.sortedWith(compareByDescending<MasterClientDto> { it.internalRating ?: 0 })
-            else -> dtos
+            ClientSort.RATING_DESC -> dtos.sortedByDescending { it.internalRating ?: 0 }
+            ClientSort.NAME_ASC -> dtos.sortedBy { it.name?.lowercase() ?: "" }
+            ClientSort.LAST_VISIT_DESC -> dtos.sortedByDescending { it.lastVisitAt ?: Instant.EPOCH }
         }
+        val total = dtos.size.toLong()
+        val from = page * size
+        val pageRows = if (from >= dtos.size) emptyList() else dtos.subList(from, minOf(from + size, dtos.size))
+        return PageImpl(pageRows, PageRequest.of(page, size), total)
+    }
 
-        return PageImpl(dtos, pageable, projectionPage.totalElements)
+    private fun queryClients(masterId: UUID, tagId: UUID?, q: String?, pageable: Pageable): Page<MasterClientProjection> = when {
+        tagId != null -> bookingRepository.findDistinctClientsByMasterAndTag(masterId, tagId, pageable)
+        !q.isNullOrBlank() -> bookingRepository.findDistinctClientsByMasterAndName(masterId, q.trim(), pageable)
+        else -> bookingRepository.findDistinctClientsByMaster(masterId, pageable)
+    }
+
+    private fun mapClientDto(
+        proj: MasterClientProjection,
+        summaries: Map<UUID, com.qleex.clientnotes.ClientCrmSummary>,
+    ): MasterClientDto? = summaries[proj.getClientId()]?.let { summary ->
+        MasterClientDto(
+            clientId = summary.clientId,
+            name = summary.name,
+            avatarUrl = summary.avatarUrl,
+            note = summary.note,
+            noteExcerpt = summary.noteExcerpt,
+            alert = summary.alert,
+            tags = summary.tags,
+            internalRating = summary.internalRating,
+            birthday = summary.birthday,
+            referralSource = summary.referralSource,
+            segment = summary.segment,
+            riskLevel = summary.riskLevel,
+            totalVisits = summary.totalVisits,
+            totalSpendRubles = summary.totalSpendRubles,
+            avgSpendRubles = summary.avgSpendRubles,
+            avgVisitIntervalDays = summary.avgVisitIntervalDays,
+            predictedNextVisit = summary.predictedNextVisit,
+            overdueByDays = summary.overdueByDays,
+            lastVisitAt = summary.lastVisitAt,
+            lastVisitNotes = summary.lastVisitNotes,
+            lastServiceId = summary.lastServiceId?.toString(),
+            smartLabels = summary.smartLabels,
+            hasFormula = summary.hasFormula,
+        )
     }
 
     fun getUpcomingBirthdays(user: User, days: Int): List<BirthdayDto> {

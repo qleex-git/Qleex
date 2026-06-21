@@ -224,6 +224,52 @@ class ClientListServiceTest {
     }
 
     @Test
+    fun `getClientList SPEND_DESC ranks globally, not within the requested page`() {
+        // §13 regression: spend is a derived field, so sorting AFTER SQL pagination would only rank
+        // the current page — "top spenders" would surface the top of an arbitrary page. The fix fetches
+        // the bounded full set, sorts, then paginates. Here Bob (the true top spender) sits SECOND in
+        // default order, so a size-1 page-0 request must still surface Bob, not the default-first Anna.
+        val master = testMasterProfile()
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
+        val proj1 = mockProjection(clientId1, "Anna", 5, 500000, fixedInstant)
+        val proj2 = mockProjection(clientId2, "Bob", 3, 900000, fixedInstant)
+        whenever(bookingRepository.findDistinctClientsByMaster(eq(masterId), any()))
+            .thenReturn(PageImpl(listOf(proj1, proj2), PageRequest.of(0, 2000), 2))
+        whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(
+            clientId1 to mockSummary(clientId1, name = "Anna", totalSpendRubles = 5000L),
+            clientId2 to mockSummary(clientId2, name = "Bob", totalSpendRubles = 9000L),
+        ))
+
+        val result = service.getClientList(masterUser, null, null, null, ClientSort.SPEND_DESC, 0, 1)
+
+        assertEquals(1, result.content.size)
+        assertEquals("Bob", result.content[0].name)
+        assertEquals(9000L, result.content[0].totalSpendRubles)
+        assertEquals(2, result.totalElements) // total reflects the whole set, not the page
+    }
+
+    @Test
+    fun `getClientList segment filter total reflects the filtered count`() {
+        // The old code returned the UNFILTERED page total alongside an in-memory-filtered page → a lying
+        // count. The fix paginates the filtered set, so totalElements is the post-filter count.
+        val master = testMasterProfile()
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
+        val proj1 = mockProjection(clientId1, "Anna", 5, 500000, fixedInstant)
+        val proj2 = mockProjection(clientId2, "Bob", 1, 100000, fixedInstant)
+        whenever(bookingRepository.findDistinctClientsByMaster(eq(masterId), any()))
+            .thenReturn(PageImpl(listOf(proj1, proj2), PageRequest.of(0, 2000), 2))
+        whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(
+            clientId1 to mockSummary(clientId1, segment = ClientSegment.LOYAL),
+            clientId2 to mockSummary(clientId2, segment = ClientSegment.NEW),
+        ))
+
+        val result = service.getClientList(masterUser, null, null, ClientSegment.LOYAL, ClientSort.LAST_VISIT_DESC, 0, 20)
+
+        assertEquals(1, result.content.size)
+        assertEquals(1, result.totalElements) // not 2
+    }
+
+    @Test
     fun `getClientList empty when no bookings`() {
         val master = testMasterProfile()
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)

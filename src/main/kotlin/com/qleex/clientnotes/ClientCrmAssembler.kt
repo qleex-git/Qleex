@@ -35,6 +35,7 @@ data class ClientCrmSummary(
     val overdueByDays: Int?,
     val lastVisitAt: Instant?,
     val lastVisitNotes: String?,
+    val lastServiceId: UUID? = null,
     val hasFormula: Boolean = false,
     val smartLabels: List<String> = emptyList(),
 )
@@ -70,6 +71,8 @@ class ClientCrmAssembler(
             .groupBy { it.getClientId() }
         val lastNotes = bookingRepository.findLastMasterNoteByClientIdsAndMaster(clientIds, masterId)
             .associateBy { it.getClientId() }
+        val lastServices = bookingRepository.findLastServiceIdByClientIdsAndMaster(clientIds, masterId)
+            .associateBy({ it.getClientId() }, { it.getServiceId() })
 
         return projections.associate { proj ->
             val cid = proj.getClientId()
@@ -112,6 +115,7 @@ class ClientCrmAssembler(
                 overdueByDays = overdueByDays,
                 lastVisitAt = proj.getLastVisitAt(),
                 lastVisitNotes = lastNote,
+                lastServiceId = lastServices[cid],
                 hasFormula = note?.formula != null,
                 smartLabels = computeSmartLabels(note?.internalRating?.toInt(), totalVisits, totalSpendRubles, riskLevel, segment, note?.birthday, now),
             )
