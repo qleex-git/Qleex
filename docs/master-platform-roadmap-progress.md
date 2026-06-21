@@ -130,7 +130,7 @@ overdue-бейдж + «Записать»/«Написать». Гэп = **maste
 
 ## Батч 4 — Tier 1 остаток (Трек A, без денежного рельса)
 
-`[████████░░] 75% (3/4 #12)` — собран 2026-06-22 (explore-агент по waitlist-движку). По §6 стратегии Трек A:
+`[██████████] 100% (4/4 #12) ✅` — собран 2026-06-22 (explore-агент по waitlist-движку). По §6 стратегии Трек A:
 «Возврат клиентов» (Батч 3 ✅) → **авто-добивка окон (#12)** → граница/выгорание (#13) → склад/маржа (#11).
 Как и Батч 3 — упаковка уже-готовых движков, не проект с нуля.
 
@@ -151,8 +151,9 @@ Explore-вывод: движок УЖЕ end-to-end — `WaitlistEventHandler` (c
   race-safe на gist anti-double-book). `POST /app/waitlist/{id}/claim`. Метрика `waitlist.claim{result}`. FE:
   `useClaimWaitlist` + claim-кнопка в `WaitlistSheet` OFFERED-состоянии. Тесты: 6 BE (success / race-retry / expired /
   not-offered / slot-taken / wrong-client-404) + FE claim-button. tsc/lint зелёные.
-- [ ] **Инкр.4 — Fill-rate метрика + видимость мастеру (BE):** conversion/fill-rate бизнес-метрика (offered→booked,
-  time-to-fill) + «авто-заполнено N окон» в master surface.
+- [x] **Инкр.4 — Fill-rate метрика (BE)** ✅ — `waitlist.fill_latency` таймер (offer→booking) в `markBookedIfMatching`
+  (только offer-driven конверсии, у которых есть `offeredAt`); fill-rate = offered/booked из существующих счётчиков. +тест.
+  *«Авто-заполнено N окон» master-surface — отложено (тонкий FE-follow-up, не блокирует движок).*
 
 ### #13 — Граница / анти-выгорание (BE+FE) — НЕ детализирован
 maxBookingsPerDay + выходной + анти-овербукинг. 1 миграция (поля `MasterProfile`) + предикаты в `SlotEngine` + FE-настройка.

@@ -131,12 +131,17 @@ class WaitlistService(
             clientId, masterId, serviceId, date, activeStatuses,
         ) ?: return
 
+        val bookedAt = Instant.now(clock)
+        val offeredAt = entry.offeredAt
         entry.status = WaitlistEntryStatus.BOOKED
-        entry.bookedAt = Instant.now(clock)
+        entry.bookedAt = bookedAt
         entry.convertedBookingId = bookingId
         repository.save(entry)
 
         meterRegistry.counter("waitlist.booked").increment()
+        // #12 Инкр.4 — offer→booking latency (auto-fill conversion speed). Only offer-driven
+        // conversions carry offeredAt; an ACTIVE entry converting via a normal booking does not.
+        offeredAt?.let { meterRegistry.timer("waitlist.fill_latency").record(Duration.between(it, bookedAt)) }
         log.info("Waitlist entry {} converted to booking {}", entry.id, bookingId)
     }
 

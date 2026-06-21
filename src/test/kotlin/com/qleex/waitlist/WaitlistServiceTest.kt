@@ -220,4 +220,30 @@ class WaitlistServiceTest {
         assertEquals(bookingId, entry.convertedBookingId)
         assertNotNull(entry.bookedAt)
     }
+
+    @Test
+    fun `markBookedIfMatching records fill_latency for an offer-driven conversion`() {
+        val profile = testMasterProfile()
+        val svc = testMasterService()
+        val entry = WaitlistEntry(
+            client = clientUser, master = profile, service = svc,
+            desiredDate = LocalDate.of(2026, 3, 25),
+            expiresAt = Instant.now(),
+        )
+        // Clock is fixed at 10:00; the offer went out 15 min earlier.
+        entry.offeredAt = Instant.parse("2026-03-22T09:45:00Z")
+        setId(entry, UUID.randomUUID())
+
+        whenever(repository.findByClientIdAndMasterIdAndServiceIdAndDesiredDateAndStatusIn(
+            eq(userId), eq(masterId), eq(serviceId), eq(LocalDate.of(2026, 3, 25)), any(),
+        )).thenReturn(entry)
+        whenever(repository.save(any<WaitlistEntry>())).thenAnswer { it.arguments[0] }
+
+        service.markBookedIfMatching(userId, masterId, serviceId, LocalDate.of(2026, 3, 25), UUID.randomUUID())
+
+        val timer = meterRegistry.find("waitlist.fill_latency").timer()
+        assertNotNull(timer)
+        assertEquals(1L, timer!!.count())
+        assertEquals(15.0, timer.totalTime(java.util.concurrent.TimeUnit.MINUTES), 0.01)
+    }
 }
