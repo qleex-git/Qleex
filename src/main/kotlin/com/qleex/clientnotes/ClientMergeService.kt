@@ -38,10 +38,11 @@ class ClientMergeService(
     private lateinit var em: EntityManager
 
     companion object {
-        // Every table with a client_id FK → users(id), repointed stub→survivor on merge.
+        // Every table with a client_id FK → users(id), repointed stub→survivor on merge. Verified
+        // exhaustive against the live schema by ClientMergeIntegrationTest (information_schema guard).
         // NOTE: add `imported_visit` here when T1.2 lands (it also carries client_id).
-        private val CLIENT_ID_TABLES = listOf(
-            "booking_intents", "bookings", "client_notes", "client_packages",
+        internal val CLIENT_ID_TABLES = listOf(
+            "booking_intents", "bookings", "booking_chat_threads", "client_notes", "client_packages",
             "client_tag_assignments", "recurring_bookings", "retention_reminders",
             "reviews", "visit_photos", "waitlist_entries",
         )
@@ -54,7 +55,9 @@ class ClientMergeService(
             ?: throw NotFoundException("Профиль мастера не найден")
         val masterId = requireNotNull(master.id)
 
-        val stub = userRepository.findById(stubId).orElseThrow { NotFoundException("Клиент не найден") }
+        // Pessimistic-lock the stub: two concurrent merges of the same stub serialise, so the loser
+        // hits the already-merged idempotency guard below instead of double-repointing.
+        val stub = userRepository.findByIdForUpdate(stubId) ?: throw NotFoundException("Клиент не найден")
         val survivor = userRepository.findById(survivorId).orElseThrow { NotFoundException("Целевой клиент не найден") }
 
         // Source MUST be this master's own STUB (404 — don't leak foreign ids).
@@ -65,6 +68,12 @@ class ClientMergeService(
         stub.mergedIntoUserId?.let { existing ->
             if (existing == survivorId) return survivor
             throw BusinessRuleException("Этот клиент уже объединён с другим")
+        }
+        // Survivor must be a LIVE client, never a tombstone — else data is repointed into a dead end
+        // that can't authenticate. A merged stub keeps contactKind=STUB + createdByMasterId, so the
+        // ownership check below would pass; reject the tombstone explicitly first.
+        if (survivor.mergedIntoUserId != null) {
+            throw BusinessRuleException("Целевой клиент уже объединён — выберите актуального клиента")
         }
         // Survivor must also be this master's client (a booking with them, or another of their stubs)
         // — never merge into an arbitrary platform user.
@@ -79,9 +88,11 @@ class ClientMergeService(
             stubId, survivorId,
         )
         exec(
-            "DELETE FROM waitlist_entries WHERE client_id = :stub " +
+            // V44 made the waitlist unique PARTIAL (status IN ACTIVE/OFFERED) — only those collide;
+            // terminal-status rows (CANCELLED/EXPIRED/BOOKED) are repointed by the loop, not deleted.
+            "DELETE FROM waitlist_entries WHERE client_id = :stub AND status IN ('ACTIVE', 'OFFERED') " +
                 "AND (master_id, service_id, desired_date) IN " +
-                "(SELECT master_id, service_id, desired_date FROM waitlist_entries WHERE client_id = :survivor)",
+                "(SELECT master_id, service_id, desired_date FROM waitlist_entries WHERE client_id = :survivor AND status IN ('ACTIVE', 'OFFERED'))",
             stubId, survivorId,
         )
         exec(
@@ -99,6 +110,14 @@ class ClientMergeService(
         )
         exec(
             "DELETE FROM client_notes WHERE client_id = :stub AND master_id IN (SELECT master_id FROM client_notes WHERE client_id = :survivor)",
+            stubId, survivorId,
+        )
+        // booking_chat_threads relationship threads (V37): UNIQUE (master_user_id, client_id) WHERE
+        // booking_id IS NULL. Drop the stub's relationship thread when the survivor already has one
+        // with the same master; booking-scoped threads (booking_id set) have no such unique → repointed.
+        exec(
+            "DELETE FROM booking_chat_threads WHERE client_id = :stub AND booking_id IS NULL " +
+                "AND master_user_id IN (SELECT master_user_id FROM booking_chat_threads WHERE client_id = :survivor AND booking_id IS NULL)",
             stubId, survivorId,
         )
 

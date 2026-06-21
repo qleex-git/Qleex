@@ -39,7 +39,7 @@ class MasterRecurringBookingService(
         val client = userRepository.findById(dto.clientId).orElseThrow { NotFoundException("Клиент не найден") }
         // Ownership: an existing client of this master (booking history) OR this master's own STUB.
         val ownsClient = bookingRepository.existsByMasterIdAndClientId(masterId, dto.clientId) ||
-            (client.contactKind == ContactKind.STUB && client.createdByMasterId == masterId)
+            (client.contactKind == ContactKind.STUB && client.createdByMasterId == masterId && client.mergedIntoUserId == null)
         if (!ownsClient) throw NotFoundException("Клиент не найден")
 
         val service = masterServiceRepository.findByIdAndMasterId(dto.serviceId, masterId)

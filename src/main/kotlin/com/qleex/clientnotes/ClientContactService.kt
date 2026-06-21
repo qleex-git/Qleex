@@ -13,6 +13,7 @@ import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.ContactKind
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.ObjectMapper
@@ -64,15 +65,28 @@ class ClientContactService(
             )
         }
 
-        userAuthIdentityRepository.save(
-            UserAuthIdentity(
-                user = stub,
-                provider = AuthProvider.PHONE,
-                providerUserId = normalized,
-                verified = false, // master-asserted; a real phone-OTP login verifies it later.
-                accountContext = AccountContext.CLIENT,
-            ),
-        )
+        try {
+            userAuthIdentityRepository.save(
+                UserAuthIdentity(
+                    user = stub,
+                    provider = AuthProvider.PHONE,
+                    providerUserId = normalized,
+                    verified = false, // master-asserted; a real phone-OTP login verifies it later.
+                    accountContext = AccountContext.CLIENT,
+                ),
+            )
+        } catch (ex: DataIntegrityViolationException) {
+            // A concurrent promotion raced us to the UNIQUE(provider, provider_user_id, account_context).
+            // Re-surface as the documented 409 (not a 500), mirroring the synchronous collision path.
+            val ownerId = userAuthIdentityRepository
+                .findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, normalized, AccountContext.CLIENT)
+                ?.user?.id
+            throw BusinessRuleException(
+                "Этот телефон уже принадлежит другому клиенту — объедините клиентов",
+                ErrorCode.CLIENT_PHONE_TAKEN,
+                ownerId?.let { mapOf("existingClientId" to it.toString()) },
+            )
+        }
         stub.contactKind = ContactKind.REGISTERED
         stub.stubPhoneE164 = null
         userRepository.save(stub)

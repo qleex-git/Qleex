@@ -60,7 +60,8 @@ class ClientNoteService(
         // to keep notes on it). Load the user only on the no-history branch.
         if (!bookingRepository.existsByMasterIdAndClientId(master.id!!, clientId)) {
             val client = userRepository.findById(clientId).orElseThrow { NotFoundException("Клиент не найден") }
-            val ownStub = client.contactKind == ContactKind.STUB && client.createdByMasterId == master.id
+            val ownStub = client.contactKind == ContactKind.STUB && client.createdByMasterId == master.id &&
+                client.mergedIntoUserId == null // not a merged-away tombstone
             if (!ownStub) throw BusinessRuleException("Нет истории записей с этим клиентом")
         }
 

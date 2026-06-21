@@ -226,6 +226,9 @@ class RateLimitFilter(
         path.startsWith("/api/v1/webhooks/") -> "webhook"
         path.startsWith("/api/v1/app/cards/bind") -> "card_bind"
         path.startsWith("/api/v1/app/cards") -> "card_ops"
+        // T1.1 — walk-in find-or-creates a phone-stub / name-only STUB per call (a master-controlled
+        // write). Own bucket so it can't ride the 100/min "default" for mass identity creation.
+        path == "/api/v1/app/bookings/walk-in" && method == "POST" -> "walk_in"
         path == "/api/v1/app/bookings" && method == "POST" -> "booking_create"
         // Email-management OTP-issuing endpoints (PR-8 of email-system plan §9.1).
         // Per-IP cap orthogonal to per-user limits already enforced by OtpCodeService.
@@ -380,6 +383,7 @@ class RateLimitFilter(
         "card_bind" -> CategoryLimit(5, Duration.ofHours(1))
         "card_ops" -> CategoryLimit(10, Duration.ofHours(1))
         "booking_create" -> CategoryLimit(5, Duration.ofMinutes(1))
+        "walk_in" -> CategoryLimit(30, Duration.ofMinutes(1)) // generous for a busy salon; blocks mass stub creation
         // 10/hr matches the plan §9.1 cap. Legitimate "I'm just adding my email"
         // is one request per user per session — the per-IP cap exists to block
         // an attacker spraying targets, not to throttle the honest path.

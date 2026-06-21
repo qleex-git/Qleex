@@ -97,4 +97,23 @@ class ClientMergeIntegrationTest : AbstractIntegrationTest() {
         clientMergeService.merge(setup.masterUser, stub.id!!, survivor.id!!) // no-op, no exception
         assertEquals(survivor.id.toString(), queryString("SELECT merged_into_user_id FROM users WHERE id='${stub.id}'"))
     }
+
+    @Test
+    fun `CLIENT_ID_TABLES covers every client_id FK to users (schema guard)`() {
+        // Catches a future migration that adds a client_id→users FK without updating the merge list
+        // (this is exactly how booking_chat_threads was initially missed).
+        val fkTables = dataSource.connection.use { c ->
+            c.createStatement().executeQuery(
+                """
+                SELECT DISTINCT tc.table_name
+                FROM information_schema.table_constraints tc
+                JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name
+                JOIN information_schema.constraint_column_usage ccu ON tc.constraint_name = ccu.constraint_name
+                WHERE tc.constraint_type = 'FOREIGN KEY' AND kcu.column_name = 'client_id' AND ccu.table_name = 'users'
+                """.trimIndent(),
+            ).use { rs -> buildList { while (rs.next()) add(rs.getString(1)) } }
+        }
+        val missing = fkTables.toSet() - ClientMergeService.CLIENT_ID_TABLES.toSet()
+        assertTrue(missing.isEmpty(), "client_id→users FK tables NOT handled by ClientMergeService.merge: $missing")
+    }
 }

@@ -1,5 +1,6 @@
 package com.qleex.bookings.recurring.dto
 
+import jakarta.validation.constraints.FutureOrPresent
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotNull
@@ -15,7 +16,9 @@ import java.util.UUID
 data class MasterRecurringBookingDto(
     @field:NotNull val clientId: UUID,
     @field:NotNull val serviceId: UUID,
-    @field:NotNull val startsAt: Instant,
+    // First occurrence must not be in the past (a recurring series schedules forward) — else the
+    // generator would back-fill past occurrences up to the catch-up cap.
+    @field:NotNull @field:FutureOrPresent val startsAt: Instant,
     @field:NotNull @field:Min(1) @field:Max(4) val intervalWeeks: Int,
     val endsOn: LocalDate? = null,
 )
