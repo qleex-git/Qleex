@@ -19,4 +19,9 @@ data class RebookProperties(
     @field:Min(0) @field:Max(23) val quietHoursStart: Int = 10,
     @field:Min(0) @field:Max(23) val quietHoursEnd: Int = 20,
     @field:Positive val slotLookaheadDays: Int = 14,
+    // A booking by a client who got a DISPATCHED rebook reminder within this many days back is
+    // attributed to that reminder (recovered-revenue credit). Mirrors booking-intent conversion.
+    @field:Positive val attributionWindowDays: Int = 30,
+    // Safety cap on a single master-triggered manual bulk win-back send (Инкр.3).
+    @field:Positive val maxManualBatch: Int = 200,
 )

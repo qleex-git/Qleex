@@ -69,6 +69,9 @@ class BookingService(
     // only used when no matching bean exists), and existing positional test
     // constructions that end at `clock` stay valid.
     private val catalogProperties: com.qleex.masters.MasterCatalogProperties = com.qleex.masters.MasterCatalogProperties(),
+    // Trailing-default (Spring injects the @Service; positional test constructions ending at clock /
+    // catalogProperties stay valid). Credits a win-back reminder when its client books (non-fatal).
+    private val rebookAttributionService: com.qleex.retention.RebookAttributionService? = null,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -351,6 +354,11 @@ class BookingService(
 
         val bookingDate = dto.startsAt.atZone(ZoneId.of(master.timezone)).toLocalDate()
         waitlistService.markBookedIfMatching(client.id!!, master.id!!, service.id!!, bookingDate, booking.id!!)
+
+        // Credit a win-back reminder if one brought this client back (recovered-revenue attribution).
+        runCatching {
+            rebookAttributionService?.markConverted(client.id!!, master.id!!, booking.id!!)
+        }.onFailure { log.warn("Failed to attribute rebook reminder for booking {}", booking.id, it) }
 
         return bookingReadEnrichmentService.assembleDto(
             booking,

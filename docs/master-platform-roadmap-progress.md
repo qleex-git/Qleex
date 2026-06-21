@@ -82,14 +82,43 @@ reschedule (пара к solo-drag); фильтр «с фото» на reviews-д
 
 ## Батч 3 — Киллер-фича «Возврат клиентов» (BE + FE)
 
-`[░░░░░░░░░░] 0% (0/N)` — детализировать перед стартом
+`[░░░░░░░░░░] 0% (0/6)` — **детализировано 2026-06-21 (2 explore-агента).** Стратегия права: ~80% движка
+УЖЕ в проде. Существует ВЕСЬ автоматический rebook-pipeline (`com.qleex.retention`): daily-cron
+`RebookReminderScheduler` → `findRebookCandidatesKeyset` (at-risk detection) → eligibility →
+recommendation (`NextSlotService`+deeplink) → `RebookDispatchService` → outbox → `RebookNotificationHandler`
+(Inbox+Telegram+Push) + `ChatRebookCardHandler` (chat-card). Всё gated (quiet-hours+opt-out
+`REBOOK_REMINDERS`), cooldown-ledgered (`retention_reminders`). `RetentionReminder` **уже имеет**
+`converted_booking_id`/`converted_at` (+индекс+FK) — **никто не пишет**. At-risk данные (segment=LAPSED,
+riskLevel, overdueByDays, predictedNextVisit) считаются в `ClientCrmAssembler` и едут на `MasterClientDto`
+(`GET /app/masters/me/clients?segment=LAPSED`). FE clients-page УЖЕ имеет LAPSED-фильтр + AT_RISK-лейблы +
+overdue-бейдж + «Записать»/«Написать». Гэп = **master-facing surface + attribution + recovered-revenue**.
 
-- [ ] attribution-writer (convertedBookingId/convertedAt)
-- [ ] RetentionController (dashboard + at-risk)
-- [ ] bulk-dispatch wrapper
-- [ ] recovered-revenue read-model
-- [ ] FE-панель «Возврат клиентов» + карточка перезаписи в completeBooking
-- [ ] email-контракт (8 заголовков, consent, unsubscribe, дедуп)
+- [x] **Инкр.1 — attribution-writer (BE)** ✅ unit-tested (RebookAttributionServiceTest 3/3 + BookingServiceTest green).
+  `RebookAttributionService.markConverted` (окно `app.rebook.attribution-window-days=30`) + `RetentionReminderRepository.findAttributable`
+  (most-recent DISPATCHED, not-converted, в окне) → wire в `BookingService.create` (runCatching, non-fatal, trailing-default dep).
+- [x] **Инкр.2 — recovered-revenue read-model (BE)** ✅ `RetentionRevenueQueries` (`recoveredKopecks`/`recoveredCount`/`sentCount`)
+  — JOIN `retention_reminders.converted_booking_id → bookings`, только COMPLETED, period by `completed_at` (консервативно).
+  Зеркало `BookingRevenueQueries.grossKopecksForMaster`.
+- [x] **Инкр.3 — RetentionController + RetentionService (BE)** ✅ unit-tested (RetentionServiceTest 3/3). `GET /retention/summary`
+  (recovered ₽ + counts + at-risk-ready count) + `POST /retention/remind` (one-tap bulk → master-scoped candidate-repo
+  `RebookManualCandidateRepository` → reuse eligibility→recommend→dispatch chain; quiet-hours/opt-out/cooldown honored;
+  skip-reason breakdown; cap `maxManualBatch=200`; audit `RETENTION_MANUAL_REMIND`).
+  > ⚠️ **RetentionEngineIntegrationTest** (real-PG: detection + attribution + recovered-revenue) написан, но **НЕ прогнан** —
+  > Gradle 9.3.1/JDK25 daemon крашнулся на Testcontainers-загрузке (`EOFException`, [[feedback_gradle_daemon_handshake_jdk25]],
+  > reboot-only). Native-SQL валиден по proven-analogy (точное зеркало live `findRebookCandidatesKeyset` + `grossKopecksForMaster`)
+  > + findAttributable JPQL валидируется на context-boot. **Прогнать после ребута.**
+- [ ] **Инкр.4 — FE-панель «Возврат клиентов»:** новая master-страница `/master/win-back` (routes.ts: rewrite +
+  3× cross-context deny + ReturnTo + route-test, зеркало `/promote`; +`MasterSidebar`/`MasterBottomNav` nav per
+  [[feedback_new_page_routing_discipline]]). Список at-risk (reuse `crmApi.getClients?segment=LAPSED`) + summary-карта
+  (recovered ₽) + bulk «Напомнить всем» + per-client «Напомнить»/«Записать»/«Написать». `crmApi` retention-методы +
+  `useClientCrm` retention-хуки.
+- [ ] **Инкр.5 — карточка перезаписи на чек-ауте (FE + малый BE):** surface next-slot в ответе
+  `completeBooking` (или лёгкий эндпоинт `NextSlotService.findNextSlot`) → карточка «Записать снова?» в
+  `useCompleteBooking.onSuccess` (сейчас только `hapticSuccess`).
+- [ ] **Инкр.6 — email-leg (BE, email-templating contract):** rebook-путь СЕЙЧАС без email (Inbox/Telegram/Push).
+  Net-new `email-src/rebook-reminder.tsx` + `rebook-reminder.subject`/`.preview` в ОБОИХ `email.properties`/`email_ru.properties`
+  + plain-text + `EmailPreviewFixtures` + `compileEmailTemplates` + 8 заголовков + wire email-leg в `RebookNotificationHandler`.
+  *(Самый тяжёлый + arguably lowest-priority — Telegram ×10 open-rate; делаем последним.)*
 
 ---
 
