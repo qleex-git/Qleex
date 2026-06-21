@@ -2,6 +2,7 @@ package com.qleex.users.entity
 
 import com.qleex.auth.AccountContext
 import com.qleex.users.enums.AuthProvider
+import com.qleex.users.enums.ContactKind
 import com.qleex.users.enums.Language
 import com.qleex.users.enums.Role
 import com.qleex.users.enums.UserStatus
@@ -176,6 +177,33 @@ class User(
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
+
+    /**
+     * T1.1 — discriminates a fully-registered user from a master-created STUB (an off-platform
+     * client logged by a master: no auth identity → can't sign in). Existing phone-stubs keep the
+     * REGISTERED default (they DO have a PHONE identity). A STUB is promotable (phone-add → identity
+     * → REGISTERED) or merged into an existing user; stubs are excluded from analytics/admin
+     * counters and token issuance. See V43, [ContactKind].
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "contact_kind", nullable = false)
+    var contactKind: ContactKind = ContactKind.REGISTERED,
+
+    /** T1.1 — provenance: the master profile that created this STUB. Null for REGISTERED users.
+     *  ON DELETE SET NULL — the stub (and its bookings) survives the master's deletion. */
+    @Column(name = "created_by_master_id")
+    var createdByMasterId: UUID? = null,
+
+    /** T1.1 — recorded E.164 of a STUB that has a phone but no PHONE identity yet (e.g. from import).
+     *  Drives promotion (phone-add) + dedup matching; promotion moves it into a real
+     *  UserAuthIdentity(PHONE) and clears this. */
+    @Column(name = "stub_phone_e164")
+    var stubPhoneE164: String? = null,
+
+    /** T1.1 — merge tombstone: when this stub was merged into another user, points at the survivor.
+     *  Set rows are excluded from counters and cannot authenticate. See ClientMergeService. */
+    @Column(name = "merged_into_user_id")
+    var mergedIntoUserId: UUID? = null,
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
