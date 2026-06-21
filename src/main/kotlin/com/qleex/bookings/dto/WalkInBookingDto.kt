@@ -25,4 +25,10 @@ data class WalkInBookingDto(
     @field:Size(max = 500) val clientRequest: String? = null,
     /** Send the client a confirmation. Only honoured for a consented registered client. */
     val notifyClient: Boolean = false,
+    /**
+     * T0.4 — set when a salon OWNER logs a walk-in for one of their salon's masters. The booking
+     * is on the owner's profile; this only adds salon_master_id so the no_salon_master_double_booking
+     * GIST fires. Ignored unless the caller's profile is SALON_OWNER and the salonMaster is theirs.
+     */
+    val salonMasterId: UUID? = null,
 )

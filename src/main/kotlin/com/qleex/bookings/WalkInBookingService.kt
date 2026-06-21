@@ -14,7 +14,9 @@ import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.TextNormalizer
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.masters.enums.MasterProfileType
 import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.UserRepository
@@ -46,6 +48,7 @@ import java.util.UUID
 class WalkInBookingService(
     private val bookingRepository: BookingRepository,
     private val masterProfileRepository: MasterProfileRepository,
+    private val salonMasterRepository: SalonMasterRepository,
     private val serviceBundleResolver: ServiceBundleResolver,
     private val slotAvailabilityService: SlotAvailabilityService,
     private val bookingReadEnrichmentService: BookingReadEnrichmentService,
@@ -90,6 +93,24 @@ class WalkInBookingService(
         slotAvailabilityService.assertBookable(master, dto.startsAt, endsAt)
 
         val primaryResolved = bundle.resolvedItems.first()
+
+        // T0.4 — salon walk-in: a SALON_OWNER may log a walk-in for one of their salon's masters.
+        // Mirrors BookingService.createBooking: the booking stays on the owner's profile (already
+        // `master`), the service/schedule/overlap use the owner path; we only additionally set
+        // salon_master_id so the no_salon_master_double_booking GIST fires atomically on INSERT.
+        // Ownership is validated so a master can never attach a salonMaster that isn't theirs.
+        val salonMaster = if (dto.salonMasterId != null && master.profileType == MasterProfileType.SALON_OWNER) {
+            val sm = salonMasterRepository.findById(dto.salonMasterId)
+                .orElseThrow { BusinessRuleException("Мастер салона не найден") }
+            if (!sm.isActive) throw BusinessRuleException("Мастер салона неактивен")
+            if (sm.salon.owner.id != master.user.id) {
+                throw BusinessRuleException("Мастер салона не принадлежит вашему салону")
+            }
+            sm
+        } else {
+            null
+        }
+
         val booking = try {
             bookingRepository.saveAndFlush(
                 Booking(
@@ -106,7 +127,7 @@ class WalkInBookingService(
                     bookingNumber = bookingRepository.nextBookingNumber(),
                     variant = primaryResolved.variant,
                     variantNameSnapshot = primaryResolved.variant?.name,
-                )
+                ).also { it.salonMaster = salonMaster }
             )
         } catch (ex: DataIntegrityViolationException) {
             if (BookingConstraintHelper.isOverlapViolation(ex)) {

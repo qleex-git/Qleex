@@ -12,6 +12,9 @@ import com.qleex.fixtures.MasterTestFixtures
 import com.qleex.fixtures.TestIdHelper
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
+import com.qleex.masters.enums.MasterProfileType
+import com.qleex.salons.entity.Salon
+import com.qleex.salons.entity.SalonMaster
 import com.qleex.testUser
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
@@ -41,6 +44,7 @@ class WalkInBookingServiceTest {
 
     @Mock lateinit var bookingRepository: BookingRepository
     @Mock lateinit var masterProfileRepository: com.qleex.masters.repository.MasterProfileRepository
+    @Mock lateinit var salonMasterRepository: com.qleex.salons.repository.SalonMasterRepository
     @Mock lateinit var serviceBundleResolver: ServiceBundleResolver
     @Mock lateinit var slotAvailabilityService: SlotAvailabilityService
     @Mock lateinit var registrationService: RegistrationService
@@ -90,7 +94,7 @@ class WalkInBookingServiceTest {
             bookingRepository, clock,
         )
         service = WalkInBookingService(
-            bookingRepository, masterProfileRepository, serviceBundleResolver, slotAvailabilityService,
+            bookingRepository, masterProfileRepository, salonMasterRepository, serviceBundleResolver, slotAvailabilityService,
             enrichment, registrationService, userRepository, auditService, meterRegistry, objectMapper, clock,
         )
 
@@ -193,6 +197,52 @@ class WalkInBookingServiceTest {
     fun `walk-in with both clientId and phone is rejected`() {
         assertThrows(BusinessRuleException::class.java) {
             service.createWalkIn(masterUser, dto(clientId = clientId, clientPhone = "+79991234567"))
+        }
+        verify(bookingRepository, never()).saveAndFlush(any<Booking>())
+    }
+
+    @Test
+    fun `salon-owner walk-in sets salonMaster on the booking (ownership validated)`() {
+        master.profileType = MasterProfileType.SALON_OWNER
+        val existing = testUser(id = clientId, role = Role.CLIENT)
+        whenever(userRepository.findById(clientId)).thenReturn(Optional.of(existing))
+        whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientId)).thenReturn(true)
+        val salonMasterId = UUID.fromString("00000000-0000-0000-0000-000000000099")
+        val salonMock = mock<Salon> { on { owner } doReturn masterUser }
+        val sm = mock<SalonMaster> {
+            on { isActive } doReturn true
+            on { salon } doReturn salonMock
+        }
+        whenever(salonMasterRepository.findById(salonMasterId)).thenReturn(Optional.of(sm))
+
+        service.createWalkIn(
+            masterUser,
+            WalkInBookingDto(serviceId = serviceId, startsAt = walkInStart, clientId = clientId, salonMasterId = salonMasterId),
+        )
+
+        verify(bookingRepository).saveAndFlush(argThat<Booking> { salonMaster === sm && source == BookingSource.WALK_IN })
+    }
+
+    @Test
+    fun `salon walk-in for a salonMaster of another owner is rejected`() {
+        master.profileType = MasterProfileType.SALON_OWNER
+        val existing = testUser(id = clientId, role = Role.CLIENT)
+        whenever(userRepository.findById(clientId)).thenReturn(Optional.of(existing))
+        whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientId)).thenReturn(true)
+        val salonMasterId = UUID.fromString("00000000-0000-0000-0000-000000000098")
+        val otherOwner = testUser(id = UUID.fromString("000000ff-0000-0000-0000-000000000000"), role = Role.MASTER)
+        val salonMock = mock<Salon> { on { owner } doReturn otherOwner }
+        val sm = mock<SalonMaster> {
+            on { isActive } doReturn true
+            on { salon } doReturn salonMock
+        }
+        whenever(salonMasterRepository.findById(salonMasterId)).thenReturn(Optional.of(sm))
+
+        assertThrows(BusinessRuleException::class.java) {
+            service.createWalkIn(
+                masterUser,
+                WalkInBookingDto(serviceId = serviceId, startsAt = walkInStart, clientId = clientId, salonMasterId = salonMasterId),
+            )
         }
         verify(bookingRepository, never()).saveAndFlush(any<Booking>())
     }
