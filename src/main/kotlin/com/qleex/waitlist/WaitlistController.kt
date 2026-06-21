@@ -1,5 +1,6 @@
 package com.qleex.waitlist
 
+import com.qleex.bookings.dto.BookingDto
 import com.qleex.common.response.ApiResponse
 import com.qleex.users.entity.User
 import com.qleex.waitlist.dto.AddToWaitlistDto
@@ -20,6 +21,7 @@ import java.util.UUID
 @RequestMapping("/api/v1/app/waitlist")
 class WaitlistController(
     private val waitlistService: WaitlistService,
+    private val claimService: WaitlistClaimService,
 ) {
 
     @PostMapping
@@ -43,4 +45,12 @@ class WaitlistController(
         waitlistService.removeFromWaitlist(user, id)
         return ResponseEntity.ok(ApiResponse.success(null))
     }
+
+    /** #12 Инкр.3 — race-safe one-tap claim of an OFFERED slot → books the client. */
+    @PostMapping("/{id}/claim")
+    fun claimOffer(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+    ): ResponseEntity<ApiResponse<BookingDto>> =
+        ResponseEntity.ok(ApiResponse.success(claimService.claim(user, id)))
 }

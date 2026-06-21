@@ -130,7 +130,7 @@ overdue-бейдж + «Записать»/«Написать». Гэп = **maste
 
 ## Батч 4 — Tier 1 остаток (Трек A, без денежного рельса)
 
-`[█████░░░░░] 50% (2/4 #12)` — собран 2026-06-22 (explore-агент по waitlist-движку). По §6 стратегии Трек A:
+`[████████░░] 75% (3/4 #12)` — собран 2026-06-22 (explore-агент по waitlist-движку). По §6 стратегии Трек A:
 «Возврат клиентов» (Батч 3 ✅) → **авто-добивка окон (#12)** → граница/выгорание (#13) → склад/маржа (#11).
 Как и Батч 3 — упаковка уже-готовых движков, не проект с нуля.
 
@@ -145,10 +145,12 @@ Explore-вывод: движок УЖЕ end-to-end — `WaitlistEventHandler` (c
   (его FIFO-тест зелёный). Метрика `waitlist.offer_rank{segment}`.
 - [x] **Инкр.2 — No-show тоже триггерит (BE)** ✅ — BOOKING_NO_SHOW добавлен в `WaitlistEventHandler.supportedTypes` +
   DRY-extract `handleFreedSlot(payload, reason)` (cancel/no-show шарят) → освободившийся по неявке слот переотдаётся листу. +тест.
-- [ ] **Инкр.3 — Race-safe one-tap claim (BE+FE, единственный реальный build):** сейчас offer диплинкует в обычный
-  booking-флоу (гонка; OFFERED не резервирует). Claim-эндпоинт бронирует offered-слот для offered-клиента в окне
-  `offerExpiresAt`, race-safe (поверх gist anti-double-book + OFFERED-hold). FE: claim-кнопка в `WaitlistSheet`
-  OFFERED-состоянии (сейчас только текст «Запишитесь скорее»).
+- [x] **Инкр.3 — Race-safe one-tap claim (BE+FE)** ✅ — `WaitlistClaimService` (намеренно **non-@Transactional**:
+  каждый `createBooking` — своя tx, gist-проигрыш на слоте → пробуем следующий) валидирует offer (owns / OFFERED /
+  не истёк) → `getAvailableSlots` → `createBooking` (бронит + конвертит entry через существующий `markBookedIfMatching`,
+  race-safe на gist anti-double-book). `POST /app/waitlist/{id}/claim`. Метрика `waitlist.claim{result}`. FE:
+  `useClaimWaitlist` + claim-кнопка в `WaitlistSheet` OFFERED-состоянии. Тесты: 6 BE (success / race-retry / expired /
+  not-offered / slot-taken / wrong-client-404) + FE claim-button. tsc/lint зелёные.
 - [ ] **Инкр.4 — Fill-rate метрика + видимость мастеру (BE):** conversion/fill-rate бизнес-метрика (offered→booked,
   time-to-fill) + «авто-заполнено N окон» в master surface.
 
