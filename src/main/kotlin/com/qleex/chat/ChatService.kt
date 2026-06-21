@@ -539,15 +539,21 @@ class ChatService(
             meterRegistry?.counter("pair_chat.initiate", "result", "reused")?.increment()
             existing
         } else {
-            checkInitiateRateLimit(master.id!!) // only on OPENING a new conversation
             val (t, created) = getOrCreateRelationshipThread(master, client)
-            meterRegistry?.counter("pair_chat.initiate", "result", if (created) "created" else "reused")?.increment()
             if (created) {
+                // Charge the per-master daily cap only on the row WE actually inserted — a TOCTOU loser
+                // that catch-rereads the winner's thread reports created=false and must not be charged
+                // (else two concurrent first-messages burn two slots for one conversation). Over-cap
+                // throws here, after the save; the @Transactional rolls the orphan thread back.
+                checkInitiateRateLimit(master.id!!)
+                meterRegistry?.counter("pair_chat.initiate", "result", "created")?.increment()
                 // Cross-account-safety + 38-ФЗ trail: audit each real initiate once (no message body).
                 auditService?.log(
                     "CHAT_PAIR_INITIATED", master.id, "CHAT_THREAD", t.id.toString(),
                     """{"masterProfileId":"${masterProfile.id}","clientId":"$clientId"}""",
                 )
+            } else {
+                meterRegistry?.counter("pair_chat.initiate", "result", "reused")?.increment()
             }
             t
         }
