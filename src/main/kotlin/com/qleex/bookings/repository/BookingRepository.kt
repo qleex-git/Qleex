@@ -16,7 +16,7 @@ import java.time.Instant
 import java.util.Optional
 import java.util.UUID
 
-interface BookingRepository : JpaRepository<Booking, UUID> {
+interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRepository {
 
     @Query("SELECT nextval('booking_number_seq')", nativeQuery = true)
     fun nextBookingNumber(): Long

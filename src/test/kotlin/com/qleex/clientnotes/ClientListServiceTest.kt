@@ -160,14 +160,14 @@ class ClientListServiceTest {
         val master = testMasterProfile()
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
 
+        // T0.1 — segment filtering runs in SQL; the fragment returns only matching clients.
         val proj1 = mockProjection(clientId1, "Anna", 5, 500000, fixedInstant)
-        val proj2 = mockProjection(clientId2, "Bob", 1, 100000, fixedInstant)
-        val page = PageImpl(listOf(proj1, proj2), PageRequest.of(0, 20), 2)
-        whenever(bookingRepository.findActiveClientsByMaster(eq(masterId), any())).thenReturn(page)
-        whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(
-            clientId1 to mockSummary(clientId1, segment = ClientSegment.LOYAL),
-            clientId2 to mockSummary(clientId2, segment = ClientSegment.NEW),
-        ))
+        whenever(
+            bookingRepository.findClientListPage(eq(masterId), anyOrNull(), anyOrNull(), anyOrNull(), eq("LOYAL"), any(), any(), eq(0), eq(20)),
+        ).thenReturn(PageImpl(listOf(proj1), PageRequest.of(0, 20), 1))
+        whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(
+            mapOf(clientId1 to mockSummary(clientId1, segment = ClientSegment.LOYAL)),
+        )
 
         val result = service.getClientList(masterUser, null, null, ClientSegment.LOYAL, ClientSort.LAST_VISIT_DESC, 0, 20)
         assertEquals(1, result.content.size)
@@ -193,14 +193,18 @@ class ClientListServiceTest {
         val master = testMasterProfile()
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
 
-        val proj1 = mockProjection(clientId1, "Anna", 5, 500000, fixedInstant)
-        val proj2 = mockProjection(clientId2, "Bob", 3, 900000, fixedInstant)
-        val page = PageImpl(listOf(proj1, proj2), PageRequest.of(0, 20), 2)
-        whenever(bookingRepository.findActiveClientsByMaster(eq(masterId), any())).thenReturn(page)
-        whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(
-            clientId1 to mockSummary(clientId1, totalSpendRubles = 5000L),
-            clientId2 to mockSummary(clientId2, totalSpendRubles = 9000L),
-        ))
+        // T0.1 — SQL returns rows already ranked by spend; the service preserves the order.
+        val projBob = mockProjection(clientId2, "Bob", 3, 900000, fixedInstant)
+        val projAnna = mockProjection(clientId1, "Anna", 5, 500000, fixedInstant)
+        whenever(
+            bookingRepository.findClientListPage(eq(masterId), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), eq(ClientSort.SPEND_DESC), eq(0), eq(20)),
+        ).thenReturn(PageImpl(listOf(projBob, projAnna), PageRequest.of(0, 20), 2))
+        whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(
+            mapOf(
+                clientId1 to mockSummary(clientId1, totalSpendRubles = 5000L),
+                clientId2 to mockSummary(clientId2, totalSpendRubles = 9000L),
+            ),
+        )
 
         val result = service.getClientList(masterUser, null, null, null, ClientSort.SPEND_DESC, 0, 20)
         assertEquals(9000L, result.content[0].totalSpendRubles)
@@ -212,14 +216,18 @@ class ClientListServiceTest {
         val master = testMasterProfile()
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
 
-        val proj1 = mockProjection(clientId1, "Anna", 5, 500000, fixedInstant)
-        val proj2 = mockProjection(clientId2, "Bob", 3, 300000, fixedInstant)
-        val page = PageImpl(listOf(proj1, proj2), PageRequest.of(0, 20), 2)
-        whenever(bookingRepository.findActiveClientsByMaster(eq(masterId), any())).thenReturn(page)
-        whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(
-            clientId1 to mockSummary(clientId1, internalRating = 3),
-            clientId2 to mockSummary(clientId2, internalRating = 5),
-        ))
+        // T0.1 — SQL returns rows already ranked by internal rating; service preserves order.
+        val projBob = mockProjection(clientId2, "Bob", 3, 300000, fixedInstant)
+        val projAnna = mockProjection(clientId1, "Anna", 5, 500000, fixedInstant)
+        whenever(
+            bookingRepository.findClientListPage(eq(masterId), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), eq(ClientSort.RATING_DESC), eq(0), eq(20)),
+        ).thenReturn(PageImpl(listOf(projBob, projAnna), PageRequest.of(0, 20), 2))
+        whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(
+            mapOf(
+                clientId1 to mockSummary(clientId1, internalRating = 3),
+                clientId2 to mockSummary(clientId2, internalRating = 5),
+            ),
+        )
 
         val result = service.getClientList(masterUser, null, null, null, ClientSort.RATING_DESC, 0, 20)
         assertEquals(5, result.content[0].internalRating)
@@ -227,21 +235,18 @@ class ClientListServiceTest {
     }
 
     @Test
-    fun `getClientList SPEND_DESC ranks globally, not within the requested page`() {
-        // §13 regression: spend is a derived field, so sorting AFTER SQL pagination would only rank
-        // the current page — "top spenders" would surface the top of an arbitrary page. The fix fetches
-        // the bounded full set, sorts, then paginates. Here Bob (the true top spender) sits SECOND in
-        // default order, so a size-1 page-0 request must still surface Bob, not the default-first Anna.
+    fun `getClientList SPEND_DESC delegates ranking and paging to SQL`() {
+        // T0.1 — the fragment ranks + paginates in SQL (no in-memory 2000-cap). A size-1 page-0
+        // SPEND_DESC request returns the SQL-ranked first row; totalElements is the full count.
         val master = testMasterProfile()
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
-        val proj1 = mockProjection(clientId1, "Anna", 5, 500000, fixedInstant)
-        val proj2 = mockProjection(clientId2, "Bob", 3, 900000, fixedInstant)
-        whenever(bookingRepository.findActiveClientsByMaster(eq(masterId), any()))
-            .thenReturn(PageImpl(listOf(proj1, proj2), PageRequest.of(0, 2000), 2))
-        whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(
-            clientId1 to mockSummary(clientId1, name = "Anna", totalSpendRubles = 5000L),
-            clientId2 to mockSummary(clientId2, name = "Bob", totalSpendRubles = 9000L),
-        ))
+        val projBob = mockProjection(clientId2, "Bob", 3, 900000, fixedInstant)
+        whenever(
+            bookingRepository.findClientListPage(eq(masterId), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), eq(ClientSort.SPEND_DESC), eq(0), eq(1)),
+        ).thenReturn(PageImpl(listOf(projBob), PageRequest.of(0, 1), 2))
+        whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(
+            mapOf(clientId2 to mockSummary(clientId2, name = "Bob", totalSpendRubles = 9000L)),
+        )
 
         val result = service.getClientList(masterUser, null, null, null, ClientSort.SPEND_DESC, 0, 1)
 
@@ -252,19 +257,18 @@ class ClientListServiceTest {
     }
 
     @Test
-    fun `getClientList segment filter total reflects the filtered count`() {
-        // The old code returned the UNFILTERED page total alongside an in-memory-filtered page → a lying
-        // count. The fix paginates the filtered set, so totalElements is the post-filter count.
+    fun `getClientList segment filter total reflects the SQL-filtered count`() {
+        // T0.1 — the fragment's count is over the grouped+HAVING subquery, so totalElements is the
+        // post-filter client count (not the unfiltered total the old in-memory path returned).
         val master = testMasterProfile()
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
-        val proj1 = mockProjection(clientId1, "Anna", 5, 500000, fixedInstant)
-        val proj2 = mockProjection(clientId2, "Bob", 1, 100000, fixedInstant)
-        whenever(bookingRepository.findActiveClientsByMaster(eq(masterId), any()))
-            .thenReturn(PageImpl(listOf(proj1, proj2), PageRequest.of(0, 2000), 2))
-        whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(
-            clientId1 to mockSummary(clientId1, segment = ClientSegment.LOYAL),
-            clientId2 to mockSummary(clientId2, segment = ClientSegment.NEW),
-        ))
+        val projLoyal = mockProjection(clientId1, "Anna", 5, 500000, fixedInstant)
+        whenever(
+            bookingRepository.findClientListPage(eq(masterId), anyOrNull(), anyOrNull(), anyOrNull(), eq("LOYAL"), any(), any(), eq(0), eq(20)),
+        ).thenReturn(PageImpl(listOf(projLoyal), PageRequest.of(0, 20), 1))
+        whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(
+            mapOf(clientId1 to mockSummary(clientId1, segment = ClientSegment.LOYAL)),
+        )
 
         val result = service.getClientList(masterUser, null, null, ClientSegment.LOYAL, ClientSort.LAST_VISIT_DESC, 0, 20)
 

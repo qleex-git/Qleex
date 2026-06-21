@@ -44,14 +44,6 @@ class ClientNoteService(
     private val clientCrmAssembler: ClientCrmAssembler,
     private val clock: Clock,
 ) {
-    private val log = org.slf4j.LoggerFactory.getLogger(ClientNoteService::class.java)
-
-    companion object {
-        // Bounded full-fetch for the derived-field (spend/rating/segment) sort+filter path. A solo
-        // master's client count sits well under this; the cap just stops a pathological full scan.
-        const val CLIENT_LIST_GLOBAL_CAP = 2000
-    }
-
     @Transactional
     fun upsertNote(user: User, clientId: UUID, dto: UpsertClientNoteDto): ClientNoteDto {
         val master = masterProfileRepository.findByUserId(user.id!!)
@@ -230,26 +222,20 @@ class ClientNoteService(
             return PageImpl(dtos, pageable, projectionPage.totalElements)
         }
 
-        val all = queryClients(master.id!!, tagId, q, PageRequest.of(0, CLIENT_LIST_GLOBAL_CAP)).content
-        if (all.size >= CLIENT_LIST_GLOBAL_CAP) {
-            log.warn("Client list hit the {}-row cap for master {} — derived-field sort/filter is over a truncated set", CLIENT_LIST_GLOBAL_CAP, master.id)
-        }
-        val summaries = clientCrmAssembler.assembleBatch(master.id!!, all, now)
-        val phoneTails = loadPhoneTails(all.map { it.getClientId() })
-        var dtos = all.mapNotNull { mapClientDto(it, summaries, phoneTails) }
-        if (segment != null) dtos = dtos.filter { it.segment == segment }
-        // All four sorts are handled: the global path is also entered for a segment filter paired with
-        // ANY sort (e.g. segment=LOYAL + NAME_ASC), so name/last-visit are live here, not just spend/rating.
-        dtos = when (sort) {
-            ClientSort.SPEND_DESC -> dtos.sortedByDescending { it.totalSpendRubles }
-            ClientSort.RATING_DESC -> dtos.sortedByDescending { it.internalRating ?: 0 }
-            ClientSort.NAME_ASC -> dtos.sortedBy { it.name?.lowercase() ?: "" }
-            ClientSort.LAST_VISIT_DESC -> dtos.sortedByDescending { it.lastVisitAt ?: Instant.EPOCH }
-        }
-        val total = dtos.size.toLong()
-        val from = page * size
-        val pageRows = if (from >= dtos.size) emptyList() else dtos.subList(from, minOf(from + size, dtos.size))
-        return PageImpl(pageRows, PageRequest.of(page, size), total)
+        // T0.1 — derived sort (spend/rating) + segment filter run in Postgres via the
+        // BookingClientListRepository fragment: no in-memory 2000-row cap, and totals + ranking
+        // are correct at any client-base size. Segment naming + the LAPSED cutoff mirror
+        // ClientCrmAssembler.computeSegment so the SQL filter matches the displayed segment.
+        val trimmed = q?.trim()?.ifBlank { null }
+        val qDigits = trimmed?.filter { it.isDigit() }?.ifBlank { null }
+        val lapsedCutoff = now.minus(ClientCrmAssembler.LAPSED_DAYS, ChronoUnit.DAYS)
+        val projPage = bookingRepository.findClientListPage(
+            master.id!!, tagId, trimmed, qDigits, segment?.name, lapsedCutoff, sort, page, size,
+        )
+        val summaries = clientCrmAssembler.assembleBatch(master.id!!, projPage.content, now)
+        val phoneTails = loadPhoneTails(projPage.content.map { it.getClientId() })
+        val dtos = projPage.content.mapNotNull { mapClientDto(it, summaries, phoneTails) }
+        return PageImpl(dtos, PageRequest.of(page, size), projPage.totalElements)
     }
 
     // T0.2 — the client list includes clients with ANY non-CANCELLED booking, so a
