@@ -2,6 +2,7 @@ package com.qleex.bookings.dto
 
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.qleex.bookings.entity.Booking
+import com.qleex.bookings.enums.BookingSource
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.enums.RescheduleBlockedReason
@@ -43,6 +44,9 @@ data class BookingDto(
     val startsAt: Instant,
     val endsAt: Instant,
     val status: BookingStatus,
+    // Booking origin (DIRECT / SEARCH / WALK_IN / RECURRING / SALON / …). Surfaced so the
+    // master calendar can badge off-platform (WALK_IN) bookings distinctly. T0.3.
+    val source: BookingSource = BookingSource.DIRECT,
     val cancelledBy: CancelledBy?,
     val cancelReason: String?,
     @get:JsonProperty("lateCancellation") val isLateCancellation: Boolean,
@@ -140,6 +144,7 @@ data class BookingDto(
             startsAt = b.startsAt,
             endsAt = b.endsAt,
             status = b.status,
+            source = b.source,
             cancelledBy = b.cancelledBy,
             cancelReason = b.cancelReason,
             isLateCancellation = b.isLateCancellation,
