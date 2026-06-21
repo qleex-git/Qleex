@@ -1,6 +1,7 @@
 package com.qleex.users.repository
 
 import com.qleex.users.entity.User
+import com.qleex.users.enums.ContactKind
 import com.qleex.users.enums.Role
 import com.qleex.users.enums.UserStatus
 import jakarta.persistence.LockModeType
@@ -49,6 +50,13 @@ interface UserRepository : JpaRepository<User, UUID> {
 
     // Paged role filter for the admin account-management tabs (Пользователи / Мастера).
     fun findByRoleIn(roles: Collection<Role>, pageable: Pageable): Page<User>
+
+    // T1.1 — stub isolation: master-created STUB contacts (off-platform CRM rows, not platform
+    // accounts) are excluded from the admin user list (default + role tabs) and the "total users"
+    // stat. They surface only via direct lookup / the master's own CRM.
+    fun countByContactKindNot(contactKind: ContactKind): Long
+    fun findByContactKindNot(contactKind: ContactKind, pageable: Pageable): Page<User>
+    fun findByRoleInAndContactKindNot(roles: Collection<Role>, contactKind: ContactKind, pageable: Pageable): Page<User>
 
     /**
      * Admin "needs attention" filter. Matches the per-row `needsAttention` flag in

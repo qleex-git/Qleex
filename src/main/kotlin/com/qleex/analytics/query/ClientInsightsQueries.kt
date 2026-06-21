@@ -15,13 +15,15 @@ import java.time.LocalDate
 class ClientInsightsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
 
     fun getClientInsights(period: AnalyticsPeriod): ClientInsightsDto {
-        val totalClients = queryLong("SELECT COUNT(*) FROM users WHERE role = 'CLIENT'")
+        // T1.1 — exclude master-created STUB contacts from the registered-client counts (the
+        // bookings-based metrics below intentionally KEEP stubs: a stub walk-in is real activity).
+        val totalClients = queryLong("SELECT COUNT(*) FROM users WHERE role = 'CLIENT' AND contact_kind <> 'STUB'")
         val newClients = queryLong(
-            "SELECT COUNT(*) FROM users WHERE role = 'CLIENT' AND created_at >= ?1 AND created_at < ?2",
+            "SELECT COUNT(*) FROM users WHERE role = 'CLIENT' AND contact_kind <> 'STUB' AND created_at >= ?1 AND created_at < ?2",
             period.fromInstant, period.toInstant,
         )
         val prevNewClients = queryLong(
-            "SELECT COUNT(*) FROM users WHERE role = 'CLIENT' AND created_at >= ?1 AND created_at < ?2",
+            "SELECT COUNT(*) FROM users WHERE role = 'CLIENT' AND contact_kind <> 'STUB' AND created_at >= ?1 AND created_at < ?2",
             period.comparisonFromInstant, period.fromInstant,
         )
 
@@ -64,7 +66,7 @@ class ClientInsightsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
         val timelineRaw = em.nativeQueryRows(
             """
             SELECT DATE(created_at) AS d, COUNT(*) AS c
-            FROM users WHERE role = 'CLIENT' AND created_at >= ?1 AND created_at < ?2
+            FROM users WHERE role = 'CLIENT' AND contact_kind <> 'STUB' AND created_at >= ?1 AND created_at < ?2
             GROUP BY DATE(created_at) ORDER BY d
             """.trimIndent(),
             period.fromInstant, period.toInstant,
@@ -105,7 +107,7 @@ class ClientInsightsQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
             SELECT uai.provider, COUNT(DISTINCT uai.user_id)
             FROM user_auth_identities uai
             JOIN users u ON u.id = uai.user_id
-            WHERE u.role = 'CLIENT' AND u.created_at >= ?1 AND u.created_at < ?2
+            WHERE u.role = 'CLIENT' AND u.contact_kind <> 'STUB' AND u.created_at >= ?1 AND u.created_at < ?2
             GROUP BY uai.provider ORDER BY COUNT(*) DESC
             """.trimIndent(),
             period.fromInstant, period.toInstant,

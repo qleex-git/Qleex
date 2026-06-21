@@ -29,7 +29,7 @@ class UserQueries(
             """
             SELECT DATE(created_at) AS d, COUNT(*) AS c
             FROM users
-            WHERE created_at >= ?1 AND created_at < ?2
+            WHERE created_at >= ?1 AND created_at < ?2 AND contact_kind <> 'STUB'
             GROUP BY DATE(created_at) ORDER BY d
             """.trimIndent(),
             period.fromInstant, period.toInstant,
@@ -60,7 +60,7 @@ class UserQueries(
         )
         val usersByProvider = providerRaw.associate { it[0] as String to (it[1] as Number).toLong() }
 
-        val roleRaw = em.nativeQueryRows("SELECT role, COUNT(*) FROM users GROUP BY role")
+        val roleRaw = em.nativeQueryRows("SELECT role, COUNT(*) FROM users WHERE contact_kind <> 'STUB' GROUP BY role")
         val usersByRole = roleRaw.associate { it[0] as String to (it[1] as Number).toLong() }
 
         val retentionCohorts = getRetentionCohorts(period)
@@ -82,7 +82,7 @@ class UserQueries(
             WITH cohorts AS (
                 SELECT id AS user_id, DATE_TRUNC('week', created_at)::date AS cohort_week
                 FROM users
-                WHERE created_at >= ?1 AND created_at < ?2
+                WHERE created_at >= ?1 AND created_at < ?2 AND contact_kind <> 'STUB'
             ),
             activity AS (
                 SELECT DISTINCT user_id, DATE_TRUNC('week', created_at)::date AS activity_week

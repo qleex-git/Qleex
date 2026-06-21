@@ -22,9 +22,10 @@ class OverviewQueries(
 ) : AnalyticsQuerySupport(em) {
 
     fun getOverview(period: AnalyticsPeriod): OverviewDto {
-        val totalUsers = queryLong("SELECT COUNT(*) FROM users")
-        val newUsers = countInPeriod("users", period)
-        val prevNewUsers = countInComparison("users", period)
+        // T1.1 — exclude master-created STUB contacts from the platform user-base counts.
+        val totalUsers = queryLong("SELECT COUNT(*) FROM users WHERE contact_kind <> 'STUB'")
+        val newUsers = countInPeriod("users", period, "contact_kind <> 'STUB'")
+        val prevNewUsers = countInComparison("users", period, "contact_kind <> 'STUB'")
 
         val todayStart = LocalDate.now(clock).atStartOfDay().toInstant(ZoneOffset.UTC)
         val todayEnd = LocalDate.now(clock).plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)

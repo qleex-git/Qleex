@@ -26,6 +26,7 @@ open class AnalyticsQuerySupport(
             "created_at", "updated_at", "completed_at", "starts_at", "ends_at",
             "captured_at", "amount_kopecks", "captured_amount_kopecks", "status", "cancelled_by",
             "service_price_snapshot_kopecks", "discount_amount_kopecks", "gift_card_amount_kopecks",
+            "contact_kind", // T1.1 — exclude master-created STUB contacts from user-base counts
         )
         private val ALLOWED_ORDER_COLUMNS = setOf(
             "total_revenue", "booking_count", "avg_rating", "client_count",

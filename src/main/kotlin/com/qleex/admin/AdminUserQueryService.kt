@@ -7,6 +7,7 @@ import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
+import com.qleex.users.enums.ContactKind
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import org.springframework.data.domain.PageRequest
@@ -27,7 +28,8 @@ class AdminUserQueryService(
 
     @Transactional(readOnly = true)
     fun getStats(): StatsDto = StatsDto(
-        totalUsers = userRepository.count(),
+        // T1.1 — exclude master-created STUB contacts (off-platform CRM rows, not platform accounts).
+        totalUsers = userRepository.countByContactKindNot(ContactKind.STUB),
         totalMasters = masterRepository.count(),
         totalBookings = bookingRepository.count(),
         pendingBookings = bookingRepository.countByStatus(BookingStatus.PENDING),
@@ -45,8 +47,11 @@ class AdminUserQueryService(
             // needsAttention is a content-moderation queue replacement → master signals only;
             // ignore the role filter (these are masters by construction).
             needsAttention -> userRepository.findNeedingAttention(pageable)
-            role != null -> userRepository.findByRoleIn(setOf(role), pageable)
-            else -> userRepository.findAll(pageable)
+            // T1.1 — exclude STUB contacts from the admin account list (default + role tabs); they are
+            // off-platform CRM rows managed by the master, not platform accounts. needsAttention is
+            // master-only by construction (stubs are CLIENT-role), so it needs no filter.
+            role != null -> userRepository.findByRoleInAndContactKindNot(setOf(role), ContactKind.STUB, pageable)
+            else -> userRepository.findByContactKindNot(ContactKind.STUB, pageable)
         }
         return assembler.assemble(usersPage.content)
     }
