@@ -9,6 +9,7 @@ import com.qleex.chat.dto.ChatMessageDto
 import com.qleex.chat.dto.ChatMessagesResponseDto
 import com.qleex.chat.dto.ChatThreadInfoDto
 import com.qleex.chat.dto.MarkReadResultDto
+import com.qleex.chat.dto.OpenDirectChatResultDto
 import com.qleex.chat.dto.SendChatMessageDto
 import com.qleex.chat.dto.UnreadCountDto
 import com.qleex.chat.entity.BookingChatThread
@@ -504,7 +505,7 @@ class ChatService(
 
     /** MASTER opens (or continues) a direct chat with an existing client. Flag + prior-relationship gated. */
     @Transactional
-    fun sendDirectMessage(master: User, clientId: UUID, dto: SendChatMessageDto): ChatMessageDto {
+    fun sendDirectMessage(master: User, clientId: UUID, dto: SendChatMessageDto): OpenDirectChatResultDto {
         (pairChatFlag ?: throw BusinessRuleException("Раздел недоступен")).requireEnabled()
         val policy = relationshipChatPolicy ?: throw BusinessRuleException("Раздел недоступен")
         val masterProfile = masterProfileRepository?.findByUserId(master.id!!) ?: throw NotFoundException("Профиль мастера не найден")
@@ -527,11 +528,12 @@ class ChatService(
             t
         }
         val now = Instant.now(clock)
-        return sendIntoThread(
+        val message = sendIntoThread(
             thread, master, dto, v, now,
             recipientId = clientId, recipientTelegramChatId = client.telegramClientChatId,
             senderRole = "MASTER", bookingId = null, serviceName = null, responseTimeBooking = null,
         )
+        return OpenDirectChatResultDto(threadId = thread.id!!, message = message)
     }
 
     /** Reply into an EXISTING thread by threadId (relationship OR booking). Block re-checked on every send. */

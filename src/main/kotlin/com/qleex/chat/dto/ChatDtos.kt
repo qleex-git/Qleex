@@ -73,6 +73,16 @@ data class UnreadCountDto(
     val count: Int,
 )
 
+/**
+ * Result of opening (or continuing) a direct pair-chat from a client card. Carries the resolved
+ * threadId so the frontend can switch from clientId-addressing (initiate) to threadId-addressing
+ * (read/reply) for the rest of the conversation, plus the sent message itself.
+ */
+data class OpenDirectChatResultDto(
+    val threadId: UUID,
+    val message: ChatMessageDto,
+)
+
 data class MarkReadResultDto(
     val count: Int,
 )

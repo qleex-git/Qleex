@@ -44,13 +44,13 @@ class ClientNoteController(
         ResponseEntity.ok(ApiResponse.success(clientLookupService.lookupByPhone(user, phone)))
 
     /** Pair-chat: master opens (or continues) a direct chat with an existing client (C1 «Написать»).
-     *  Returns the message (carrying its threadId) → the FE switches to threadId addressing. */
+     *  Returns { threadId, message } → the FE switches from clientId- to threadId-addressing. */
     @PostMapping("/clients/{clientId}/chat")
     fun openClientChat(
         @AuthenticationPrincipal user: User,
         @PathVariable clientId: UUID,
         @Valid @RequestBody dto: com.qleex.chat.dto.SendChatMessageDto,
-    ): ResponseEntity<ApiResponse<com.qleex.chat.dto.ChatMessageDto>> =
+    ): ResponseEntity<ApiResponse<com.qleex.chat.dto.OpenDirectChatResultDto>> =
         ResponseEntity.ok(ApiResponse.success(chatService.sendDirectMessage(user, clientId, dto)))
 
     @PutMapping("/client-notes/{clientId}")
