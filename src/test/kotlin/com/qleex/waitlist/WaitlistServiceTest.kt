@@ -39,6 +39,8 @@ class WaitlistServiceTest {
 
     @Mock lateinit var offerService: WaitlistOfferService
 
+    @Mock lateinit var rankingService: WaitlistRankingService
+
     @Mock lateinit var lockService: SchedulerLockService
 
     private val meterRegistry = SimpleMeterRegistry()
@@ -79,7 +81,7 @@ class WaitlistServiceTest {
     fun setUp() {
         service = WaitlistService(
             repository, masterProfileRepository, masterServiceRepository,
-            matchingService, offerService, lockService,
+            matchingService, offerService, rankingService, lockService,
             properties, meterRegistry, clock,
         )
     }

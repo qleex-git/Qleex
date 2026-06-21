@@ -30,6 +30,7 @@ class WaitlistService(
     private val masterServiceRepository: MasterServiceRepository,
     private val matchingService: WaitlistMatchingService,
     private val offerService: WaitlistOfferService,
+    private val rankingService: WaitlistRankingService,
     private val lockService: SchedulerLockService,
     private val properties: WaitlistProperties,
     private val meterRegistry: MeterRegistry,
@@ -157,7 +158,9 @@ class WaitlistService(
                 return@withLock
             }
 
-            offerService.issueOffer(eligible.first())
+            // #12 Инкр.1 — предлагаем слот самому лояльному из тех, у кого он реально доступен
+            // (раньше было строго FIFO `eligible.first()`); FIFO остаётся tiebreaker внутри ранкера.
+            offerService.issueOffer(rankingService.rank(masterId, eligible).first())
         }
     }
 }

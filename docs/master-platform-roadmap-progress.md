@@ -128,6 +128,38 @@ overdue-бейдж + «Записать»/«Написать». Гэп = **maste
 
 ---
 
+## Батч 4 — Tier 1 остаток (Трек A, без денежного рельса)
+
+`[██░░░░░░░░] 25% (1/4 #12)` — собран 2026-06-22 (explore-агент по waitlist-движку). По §6 стратегии Трек A:
+«Возврат клиентов» (Батч 3 ✅) → **авто-добивка окон (#12)** → граница/выгорание (#13) → склад/маржа (#11).
+Как и Батч 3 — упаковка уже-готовых движков, не проект с нуля.
+
+### #12 — Авто-добивка окон из waitlist (BE+FE)
+Explore-вывод: движок УЖЕ end-to-end — `WaitlistEventHandler` (cancel/reschedule) → `WaitlistService.evaluateWaitlistForDate`
+(lock per master+date, skip-if-offer-pending) → `WaitlistMatchingService.findMatchingEntries` (реальная доступность через
+`SlotEngine`) → `WaitlistOfferService.issueOffer` (OFFERED+60мин, optimistic-lock) → `WaitlistNotificationHandler`
+(Inbox/TG/Push/Email) + hourly `WaitlistScheduler` progression-to-next. Funnel-метрики есть. Гэпы узкие:
+- [x] **Инкр.1 — Loyalty-ranked offer (BE)** ✅ — был FIFO (`eligible.first()`). Новый `WaitlistRankingService` ранжирует
+  eligible по детерминированному loyalty-скору (reuse `ClientCrmAssembler.assembleSlim`: segment + totalVisits +
+  internalRating, FIFO как tiebreaker); вклинён в `evaluateWaitlistForDate` перед offer. Matcher не тронут
+  (его FIFO-тест зелёный). Метрика `waitlist.offer_rank{segment}`.
+- [ ] **Инкр.2 — No-show тоже триггерит (BE):** сейчас только BOOKING_CANCELLED+RESCHEDULED. Добавить BOOKING_NO_SHOW в
+  `WaitlistEventHandler` → освободившийся по неявке слот переотдаётся листу (+тест).
+- [ ] **Инкр.3 — Race-safe one-tap claim (BE+FE, единственный реальный build):** сейчас offer диплинкует в обычный
+  booking-флоу (гонка; OFFERED не резервирует). Claim-эндпоинт бронирует offered-слот для offered-клиента в окне
+  `offerExpiresAt`, race-safe (поверх gist anti-double-book + OFFERED-hold). FE: claim-кнопка в `WaitlistSheet`
+  OFFERED-состоянии (сейчас только текст «Запишитесь скорее»).
+- [ ] **Инкр.4 — Fill-rate метрика + видимость мастеру (BE):** conversion/fill-rate бизнес-метрика (offered→booked,
+  time-to-fill) + «авто-заполнено N окон» в master surface.
+
+### #13 — Граница / анти-выгорание (BE+FE) — НЕ детализирован
+maxBookingsPerDay + выходной + анти-овербукинг. 1 миграция (поля `MasterProfile`) + предикаты в `SlotEngine` + FE-настройка.
+
+### #11 — Складской учёт → истинная маржа (BE+FE) — НЕ детализирован (самый большой)
+Списание материалов + себестоимость. Подписка на `BookingCompleted`, BOM-таблицы, rollup в аналитику.
+
+---
+
 ## Разбивка на батчи
 
 - **Батч 1 — Quick wins + активация (FE, дни).** combo · shoppable-чип · фото-отзывы · кликабельный CRM+rebook · overflow · clobber-фикс · оптимистичный reschedule+Undo · keepPreviousData · шорткаты.
