@@ -343,6 +343,105 @@ interface BookingRepository : JpaRepository<Booking, UUID> {
         pageable: Pageable,
     ): Page<com.qleex.clientnotes.dto.MasterClientProjection>
 
+    // --- CRM: ACTIVE client list (T0.2) ---
+    // Mirrors findDistinctClientsByMaster* but includes clients with ANY non-CANCELLED
+    // booking, so a freshly-logged walk-in / off-platform client appears in the CRM
+    // immediately — before the visit is marked COMPLETED. visits / spend / lastVisit stay
+    // COMPLETED-only (money + visit metrics must reflect real completed visits); the row
+    // merely EXISTS for any non-cancelled booking. Ordered by most-recent-or-upcoming
+    // activity (MAX over non-cancelled) so just-added clients surface at the top. The
+    // COMPLETED-only variants above are kept verbatim for the CSV export path.
+    @Query("""
+        SELECT b.client.id AS clientId, b.client.name AS clientName, b.client.avatarUrl AS clientAvatarUrl,
+               SUM(CASE WHEN b.status = 'COMPLETED' THEN 1 ELSE 0 END) AS totalVisits,
+               COALESCE(SUM(CASE WHEN b.status = 'COMPLETED' THEN b.servicePriceSnapshotKopecks ELSE 0 END), 0) AS totalSpendKopecks,
+               MAX(CASE WHEN b.status = 'COMPLETED' THEN b.startsAt END) AS lastVisitAt
+        FROM Booking b
+        WHERE b.master.id = :masterId AND b.status <> 'CANCELLED'
+        GROUP BY b.client.id, b.client.name, b.client.avatarUrl
+        ORDER BY MAX(b.startsAt) DESC
+    """,
+        countQuery = """
+        SELECT COUNT(DISTINCT b.client.id)
+        FROM Booking b
+        WHERE b.master.id = :masterId AND b.status <> 'CANCELLED'
+    """)
+    fun findActiveClientsByMaster(
+        @Param("masterId") masterId: UUID,
+        pageable: Pageable,
+    ): Page<com.qleex.clientnotes.dto.MasterClientProjection>
+
+    @Query("""
+        SELECT b.client.id AS clientId, b.client.name AS clientName, b.client.avatarUrl AS clientAvatarUrl,
+               SUM(CASE WHEN b.status = 'COMPLETED' THEN 1 ELSE 0 END) AS totalVisits,
+               COALESCE(SUM(CASE WHEN b.status = 'COMPLETED' THEN b.servicePriceSnapshotKopecks ELSE 0 END), 0) AS totalSpendKopecks,
+               MAX(CASE WHEN b.status = 'COMPLETED' THEN b.startsAt END) AS lastVisitAt
+        FROM Booking b
+        WHERE b.master.id = :masterId AND b.status <> 'CANCELLED'
+          AND b.client.id IN (
+              SELECT cta.client.id FROM com.qleex.clientnotes.entity.ClientTagAssignment cta
+              WHERE cta.master.id = :masterId AND cta.tag.id = :tagId
+          )
+        GROUP BY b.client.id, b.client.name, b.client.avatarUrl
+        ORDER BY MAX(b.startsAt) DESC
+    """,
+        countQuery = """
+        SELECT COUNT(DISTINCT b.client.id)
+        FROM Booking b
+        WHERE b.master.id = :masterId AND b.status <> 'CANCELLED'
+          AND b.client.id IN (
+              SELECT cta.client.id FROM com.qleex.clientnotes.entity.ClientTagAssignment cta
+              WHERE cta.master.id = :masterId AND cta.tag.id = :tagId
+          )
+    """)
+    fun findActiveClientsByMasterAndTag(
+        @Param("masterId") masterId: UUID,
+        @Param("tagId") tagId: UUID,
+        pageable: Pageable,
+    ): Page<com.qleex.clientnotes.dto.MasterClientProjection>
+
+    // Matches name OR phone: :q is the raw query (name LIKE), :qDigits is the digits-only
+    // form (phone LIKE against the PHONE identity) — null when the query has no digits, so a
+    // pure-name search never matches every phone. Phone search lets a master find a nameless
+    // stub / Telegram client by number (T0.2). Scoped to this master's own clients.
+    @Query("""
+        SELECT b.client.id AS clientId, b.client.name AS clientName, b.client.avatarUrl AS clientAvatarUrl,
+               SUM(CASE WHEN b.status = 'COMPLETED' THEN 1 ELSE 0 END) AS totalVisits,
+               COALESCE(SUM(CASE WHEN b.status = 'COMPLETED' THEN b.servicePriceSnapshotKopecks ELSE 0 END), 0) AS totalSpendKopecks,
+               MAX(CASE WHEN b.status = 'COMPLETED' THEN b.startsAt END) AS lastVisitAt
+        FROM Booking b
+        WHERE b.master.id = :masterId AND b.status <> 'CANCELLED'
+          AND (
+            LOWER(b.client.name) LIKE LOWER(CONCAT('%', :q, '%'))
+            OR (:qDigits IS NOT NULL AND EXISTS (
+                SELECT 1 FROM com.qleex.users.entity.UserAuthIdentity i
+                WHERE i.user.id = b.client.id AND i.provider = 'PHONE'
+                  AND i.providerUserId LIKE CONCAT('%', :qDigits, '%')
+            ))
+          )
+        GROUP BY b.client.id, b.client.name, b.client.avatarUrl
+        ORDER BY MAX(b.startsAt) DESC
+    """,
+        countQuery = """
+        SELECT COUNT(DISTINCT b.client.id)
+        FROM Booking b
+        WHERE b.master.id = :masterId AND b.status <> 'CANCELLED'
+          AND (
+            LOWER(b.client.name) LIKE LOWER(CONCAT('%', :q, '%'))
+            OR (:qDigits IS NOT NULL AND EXISTS (
+                SELECT 1 FROM com.qleex.users.entity.UserAuthIdentity i
+                WHERE i.user.id = b.client.id AND i.provider = 'PHONE'
+                  AND i.providerUserId LIKE CONCAT('%', :qDigits, '%')
+            ))
+          )
+    """)
+    fun findActiveClientsByMasterAndName(
+        @Param("masterId") masterId: UUID,
+        @Param("q") q: String,
+        @Param("qDigits") qDigits: String?,
+        pageable: Pageable,
+    ): Page<com.qleex.clientnotes.dto.MasterClientProjection>
+
     // --- CRM: batch visit dates + last note ---
 
     @Query("SELECT b.client.id AS clientId, b.startsAt AS startsAt FROM Booking b WHERE b.client.id IN :clientIds AND b.master.id = :masterId AND b.status = 'COMPLETED' ORDER BY b.startsAt")

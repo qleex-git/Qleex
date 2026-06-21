@@ -16,6 +16,8 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.users.entity.User
+import com.qleex.users.enums.AuthProvider
+import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageImpl
@@ -37,6 +39,7 @@ class ClientNoteService(
     private val masterProfileRepository: MasterProfileRepository,
     private val bookingRepository: BookingRepository,
     private val userRepository: UserRepository,
+    private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val auditService: AuditService,
     private val clientCrmAssembler: ClientCrmAssembler,
     private val clock: Clock,
@@ -222,7 +225,8 @@ class ClientNoteService(
             val pageable: Pageable = PageRequest.of(page, size, jpaSort)
             val projectionPage = queryClients(master.id!!, tagId, q, pageable)
             val summaries = clientCrmAssembler.assembleBatch(master.id!!, projectionPage.content, now)
-            val dtos = projectionPage.content.mapNotNull { mapClientDto(it, summaries) }
+            val phoneTails = loadPhoneTails(projectionPage.content.map { it.getClientId() })
+            val dtos = projectionPage.content.mapNotNull { mapClientDto(it, summaries, phoneTails) }
             return PageImpl(dtos, pageable, projectionPage.totalElements)
         }
 
@@ -231,7 +235,8 @@ class ClientNoteService(
             log.warn("Client list hit the {}-row cap for master {} — derived-field sort/filter is over a truncated set", CLIENT_LIST_GLOBAL_CAP, master.id)
         }
         val summaries = clientCrmAssembler.assembleBatch(master.id!!, all, now)
-        var dtos = all.mapNotNull { mapClientDto(it, summaries) }
+        val phoneTails = loadPhoneTails(all.map { it.getClientId() })
+        var dtos = all.mapNotNull { mapClientDto(it, summaries, phoneTails) }
         if (segment != null) dtos = dtos.filter { it.segment == segment }
         // All four sorts are handled: the global path is also entered for a segment filter paired with
         // ANY sort (e.g. segment=LOYAL + NAME_ASC), so name/last-visit are live here, not just spend/rating.
@@ -247,19 +252,32 @@ class ClientNoteService(
         return PageImpl(pageRows, PageRequest.of(page, size), total)
     }
 
+    // T0.2 — the client list includes clients with ANY non-CANCELLED booking, so a
+    // freshly-logged walk-in / off-platform client appears immediately (before the visit is
+    // marked COMPLETED). visits/spend stay COMPLETED-only inside the aggregate. The
+    // COMPLETED-only findDistinctClientsByMaster* variants remain for the CSV export path.
     private fun queryClients(masterId: UUID, tagId: UUID?, q: String?, pageable: Pageable): Page<MasterClientProjection> = when {
-        tagId != null -> bookingRepository.findDistinctClientsByMasterAndTag(masterId, tagId, pageable)
-        !q.isNullOrBlank() -> bookingRepository.findDistinctClientsByMasterAndName(masterId, q.trim(), pageable)
-        else -> bookingRepository.findDistinctClientsByMaster(masterId, pageable)
+        tagId != null -> bookingRepository.findActiveClientsByMasterAndTag(masterId, tagId, pageable)
+        !q.isNullOrBlank() -> {
+            val trimmed = q.trim()
+            bookingRepository.findActiveClientsByMasterAndName(
+                masterId, trimmed, trimmed.filter { it.isDigit() }.ifBlank { null }, pageable,
+            )
+        }
+        else -> bookingRepository.findActiveClientsByMaster(masterId, pageable)
     }
 
     private fun mapClientDto(
         proj: MasterClientProjection,
         summaries: Map<UUID, com.qleex.clientnotes.ClientCrmSummary>,
+        phoneTails: Map<UUID, String>,
     ): MasterClientDto? = summaries[proj.getClientId()]?.let { summary ->
         MasterClientDto(
             clientId = summary.clientId,
-            name = summary.name,
+            // T0.2 — nameless stub / Telegram clients render as «Клиент …1234» (last 4 of phone,
+            // owner-scoped internal label; NOT used in the masked CSV export path).
+            name = summary.name?.takeIf { it.isNotBlank() }
+                ?: phoneTails[summary.clientId]?.let { "Клиент …$it" },
             avatarUrl = summary.avatarUrl,
             note = summary.note,
             noteExcerpt = summary.noteExcerpt,
@@ -282,6 +300,19 @@ class ClientNoteService(
             smartLabels = summary.smartLabels,
             hasFormula = summary.hasFormula,
         )
+    }
+
+    /** T0.2 — last-4 phone digits per client (PHONE identity), for the «Клиент …1234» display
+     *  fallback when a client has no name. Owner-scoped: only this master's client ids are passed in. */
+    private fun loadPhoneTails(clientIds: List<UUID>): Map<UUID, String> {
+        if (clientIds.isEmpty()) return emptyMap()
+        return userAuthIdentityRepository.findAllByUserIdInAndProvider(clientIds, AuthProvider.PHONE)
+            .mapNotNull { identity ->
+                val uid = identity.user.id ?: return@mapNotNull null
+                val tail = identity.providerUserId.filter { it.isDigit() }.takeLast(4)
+                if (tail.isBlank()) null else uid to tail
+            }
+            .toMap()
     }
 
     fun getUpcomingBirthdays(user: User, days: Int): List<BirthdayDto> {

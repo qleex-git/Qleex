@@ -12,6 +12,7 @@ import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.testUser
 import com.qleex.users.enums.Role
+import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -42,6 +43,8 @@ class ClientListServiceTest {
     @Mock lateinit var bookingRepository: BookingRepository
 
     @Mock lateinit var userRepository: UserRepository
+
+    @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
 
     @Mock lateinit var auditService: AuditService
 
@@ -112,7 +115,7 @@ class ClientListServiceTest {
     fun setUp() {
         service = ClientNoteService(
             clientNoteRepository, clientTagAssignmentRepository,
-            masterProfileRepository, bookingRepository, userRepository,
+            masterProfileRepository, bookingRepository, userRepository, userAuthIdentityRepository,
             auditService, clientCrmAssembler, fixedClock,
         )
     }
@@ -124,7 +127,7 @@ class ClientListServiceTest {
 
         val proj1 = mockProjection(clientId1, "Anna", 5, 500000, fixedInstant.minusSeconds(86400))
         val page = PageImpl(listOf(proj1), PageRequest.of(0, 20), 1)
-        whenever(bookingRepository.findDistinctClientsByMaster(eq(masterId), any())).thenReturn(page)
+        whenever(bookingRepository.findActiveClientsByMaster(eq(masterId), any())).thenReturn(page)
 
         val summary = mockSummary(clientId1, "Anna", ClientSegment.LOYAL)
         whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(clientId1 to summary))
@@ -145,7 +148,7 @@ class ClientListServiceTest {
         val tagId = UUID.randomUUID()
         val proj = mockProjection(clientId1, "Anna", 3, 300000, fixedInstant)
         val page = PageImpl(listOf(proj), PageRequest.of(0, 20), 1)
-        whenever(bookingRepository.findDistinctClientsByMasterAndTag(eq(masterId), eq(tagId), any())).thenReturn(page)
+        whenever(bookingRepository.findActiveClientsByMasterAndTag(eq(masterId), eq(tagId), any())).thenReturn(page)
         whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(clientId1 to mockSummary(clientId1)))
 
         val result = service.getClientList(masterUser, tagId, null, null, ClientSort.LAST_VISIT_DESC, 0, 20)
@@ -160,7 +163,7 @@ class ClientListServiceTest {
         val proj1 = mockProjection(clientId1, "Anna", 5, 500000, fixedInstant)
         val proj2 = mockProjection(clientId2, "Bob", 1, 100000, fixedInstant)
         val page = PageImpl(listOf(proj1, proj2), PageRequest.of(0, 20), 2)
-        whenever(bookingRepository.findDistinctClientsByMaster(eq(masterId), any())).thenReturn(page)
+        whenever(bookingRepository.findActiveClientsByMaster(eq(masterId), any())).thenReturn(page)
         whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(
             clientId1 to mockSummary(clientId1, segment = ClientSegment.LOYAL),
             clientId2 to mockSummary(clientId2, segment = ClientSegment.NEW),
@@ -178,7 +181,7 @@ class ClientListServiceTest {
 
         val proj = mockProjection(clientId1, "Anna", 3, 300000, fixedInstant)
         val page = PageImpl(listOf(proj), PageRequest.of(0, 20), 1)
-        whenever(bookingRepository.findDistinctClientsByMasterAndName(eq(masterId), eq("Ann"), any())).thenReturn(page)
+        whenever(bookingRepository.findActiveClientsByMasterAndName(eq(masterId), eq("Ann"), anyOrNull(), any())).thenReturn(page)
         whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(clientId1 to mockSummary(clientId1)))
 
         val result = service.getClientList(masterUser, null, "Ann", null, ClientSort.LAST_VISIT_DESC, 0, 20)
@@ -193,7 +196,7 @@ class ClientListServiceTest {
         val proj1 = mockProjection(clientId1, "Anna", 5, 500000, fixedInstant)
         val proj2 = mockProjection(clientId2, "Bob", 3, 900000, fixedInstant)
         val page = PageImpl(listOf(proj1, proj2), PageRequest.of(0, 20), 2)
-        whenever(bookingRepository.findDistinctClientsByMaster(eq(masterId), any())).thenReturn(page)
+        whenever(bookingRepository.findActiveClientsByMaster(eq(masterId), any())).thenReturn(page)
         whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(
             clientId1 to mockSummary(clientId1, totalSpendRubles = 5000L),
             clientId2 to mockSummary(clientId2, totalSpendRubles = 9000L),
@@ -212,7 +215,7 @@ class ClientListServiceTest {
         val proj1 = mockProjection(clientId1, "Anna", 5, 500000, fixedInstant)
         val proj2 = mockProjection(clientId2, "Bob", 3, 300000, fixedInstant)
         val page = PageImpl(listOf(proj1, proj2), PageRequest.of(0, 20), 2)
-        whenever(bookingRepository.findDistinctClientsByMaster(eq(masterId), any())).thenReturn(page)
+        whenever(bookingRepository.findActiveClientsByMaster(eq(masterId), any())).thenReturn(page)
         whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(
             clientId1 to mockSummary(clientId1, internalRating = 3),
             clientId2 to mockSummary(clientId2, internalRating = 5),
@@ -233,7 +236,7 @@ class ClientListServiceTest {
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
         val proj1 = mockProjection(clientId1, "Anna", 5, 500000, fixedInstant)
         val proj2 = mockProjection(clientId2, "Bob", 3, 900000, fixedInstant)
-        whenever(bookingRepository.findDistinctClientsByMaster(eq(masterId), any()))
+        whenever(bookingRepository.findActiveClientsByMaster(eq(masterId), any()))
             .thenReturn(PageImpl(listOf(proj1, proj2), PageRequest.of(0, 2000), 2))
         whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(
             clientId1 to mockSummary(clientId1, name = "Anna", totalSpendRubles = 5000L),
@@ -256,7 +259,7 @@ class ClientListServiceTest {
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
         val proj1 = mockProjection(clientId1, "Anna", 5, 500000, fixedInstant)
         val proj2 = mockProjection(clientId2, "Bob", 1, 100000, fixedInstant)
-        whenever(bookingRepository.findDistinctClientsByMaster(eq(masterId), any()))
+        whenever(bookingRepository.findActiveClientsByMaster(eq(masterId), any()))
             .thenReturn(PageImpl(listOf(proj1, proj2), PageRequest.of(0, 2000), 2))
         whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(
             clientId1 to mockSummary(clientId1, segment = ClientSegment.LOYAL),
@@ -275,7 +278,7 @@ class ClientListServiceTest {
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
 
         val page = PageImpl(emptyList<MasterClientProjection>(), PageRequest.of(0, 20), 0)
-        whenever(bookingRepository.findDistinctClientsByMaster(eq(masterId), any())).thenReturn(page)
+        whenever(bookingRepository.findActiveClientsByMaster(eq(masterId), any())).thenReturn(page)
         whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(emptyMap())
 
         val result = service.getClientList(masterUser, null, null, null, ClientSort.LAST_VISIT_DESC, 0, 20)
@@ -293,7 +296,7 @@ class ClientListServiceTest {
 
         val proj = mockProjection(clientId1, "Anna", 1, 100000, fixedInstant)
         val page = PageImpl(listOf(proj), PageRequest.of(0, 20), 1)
-        whenever(bookingRepository.findDistinctClientsByMaster(eq(masterId), any())).thenReturn(page)
+        whenever(bookingRepository.findActiveClientsByMaster(eq(masterId), any())).thenReturn(page)
 
         val summary = mockSummary(clientId1, noteExcerpt = truncated)
         whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(clientId1 to summary))
@@ -335,7 +338,7 @@ class ClientListServiceTest {
         val decClock = Clock.fixed(Instant.parse("2025-12-29T08:00:00Z"), ZoneOffset.UTC)
         val decService = ClientNoteService(
             clientNoteRepository, clientTagAssignmentRepository,
-            masterProfileRepository, bookingRepository, userRepository,
+            masterProfileRepository, bookingRepository, userRepository, userAuthIdentityRepository,
             auditService, clientCrmAssembler, decClock,
         )
 

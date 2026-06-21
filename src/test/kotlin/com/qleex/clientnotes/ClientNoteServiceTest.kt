@@ -12,6 +12,7 @@ import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.testUser
 import com.qleex.users.enums.Role
+import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -38,6 +39,8 @@ class ClientNoteServiceTest {
     @Mock lateinit var bookingRepository: BookingRepository
 
     @Mock lateinit var userRepository: UserRepository
+
+    @Mock lateinit var userAuthIdentityRepository: UserAuthIdentityRepository
 
     @Mock lateinit var auditService: AuditService
 
@@ -72,7 +75,7 @@ class ClientNoteServiceTest {
     fun setUp() {
         service = ClientNoteService(
             clientNoteRepository, clientTagAssignmentRepository,
-            masterProfileRepository, bookingRepository, userRepository,
+            masterProfileRepository, bookingRepository, userRepository, userAuthIdentityRepository,
             auditService, clientCrmAssembler, fixedClock,
         )
     }
