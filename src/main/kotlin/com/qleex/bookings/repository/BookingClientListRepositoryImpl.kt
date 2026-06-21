@@ -62,7 +62,9 @@ class BookingClientListRepositoryImpl : BookingClientListRepository {
                 filters.append(
                     " OR EXISTS (SELECT 1 FROM user_auth_identities i" +
                         " WHERE i.user_id = b.client_id AND i.provider = 'PHONE'" +
-                        " AND i.provider_user_id LIKE :qDigitsLike)",
+                        " AND i.provider_user_id LIKE :qDigitsLike)" +
+                        // T1.1 — also match a stub's recorded phone (no identity yet, e.g. imported).
+                        " OR (u.stub_phone_e164 IS NOT NULL AND u.stub_phone_e164 LIKE :qDigitsLike)",
                 )
             }
             filters.append(")")

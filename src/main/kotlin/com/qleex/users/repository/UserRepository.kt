@@ -62,6 +62,10 @@ interface UserRepository : JpaRepository<User, UUID> {
     // idx_users_stub_by_master. Caps unbounded `users` growth via the name-only walk-in path.
     fun countByCreatedByMasterIdAndContactKindAndMergedIntoUserIdIsNull(masterId: UUID, contactKind: ContactKind): Long
 
+    // T1.1 — stubs that recorded a phone but have no PHONE identity yet (e.g. imported): used for
+    // the «Клиент …1234» last-4 fallback. Only returns rows that actually carry a stub phone.
+    fun findByIdInAndStubPhoneE164IsNotNull(ids: Collection<UUID>): List<User>
+
     /**
      * Admin "needs attention" filter. Matches the per-row `needsAttention` flag in
      * AdminUserDto exactly: a master awaiting moderation, a master address needing

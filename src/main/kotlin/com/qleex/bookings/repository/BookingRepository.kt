@@ -418,6 +418,7 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
                 WHERE i.user.id = b.client.id AND i.provider = 'PHONE'
                   AND i.providerUserId LIKE CONCAT('%', :qDigits, '%')
             ))
+            OR (:qDigits IS NOT NULL AND b.client.stubPhoneE164 LIKE CONCAT('%', :qDigits, '%'))
           )
         GROUP BY b.client.id, b.client.name, b.client.avatarUrl
         ORDER BY MAX(b.startsAt) DESC
@@ -433,6 +434,7 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
                 WHERE i.user.id = b.client.id AND i.provider = 'PHONE'
                   AND i.providerUserId LIKE CONCAT('%', :qDigits, '%')
             ))
+            OR (:qDigits IS NOT NULL AND b.client.stubPhoneE164 LIKE CONCAT('%', :qDigits, '%'))
           )
     """)
     fun findActiveClientsByMasterAndName(

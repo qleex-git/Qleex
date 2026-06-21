@@ -298,13 +298,25 @@ class ClientNoteService(
      *  fallback when a client has no name. Owner-scoped: only this master's client ids are passed in. */
     private fun loadPhoneTails(clientIds: List<UUID>): Map<UUID, String> {
         if (clientIds.isEmpty()) return emptyMap()
-        return userAuthIdentityRepository.findAllByUserIdInAndProvider(clientIds, AuthProvider.PHONE)
+        val byIdentity = userAuthIdentityRepository.findAllByUserIdInAndProvider(clientIds, AuthProvider.PHONE)
             .mapNotNull { identity ->
                 val uid = identity.user.id ?: return@mapNotNull null
                 val tail = identity.providerUserId.filter { it.isDigit() }.takeLast(4)
                 if (tail.isBlank()) null else uid to tail
             }
             .toMap()
+        // T1.1 — a stub may carry a recorded phone in users.stub_phone_e164 without a PHONE identity
+        // yet (e.g. imported). Fall back to it for ids the identity lookup didn't cover.
+        val missing = clientIds.filter { it !in byIdentity }
+        if (missing.isEmpty()) return byIdentity
+        val byStub = userRepository.findByIdInAndStubPhoneE164IsNotNull(missing)
+            .mapNotNull { u ->
+                val uid = u.id ?: return@mapNotNull null
+                val tail = (u.stubPhoneE164 ?: "").filter { it.isDigit() }.takeLast(4)
+                if (tail.isBlank()) null else uid to tail
+            }
+            .toMap()
+        return byIdentity + byStub
     }
 
     fun getUpcomingBirthdays(user: User, days: Int): List<BirthdayDto> {
