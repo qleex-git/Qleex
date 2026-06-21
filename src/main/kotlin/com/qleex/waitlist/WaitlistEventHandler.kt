@@ -22,6 +22,8 @@ class WaitlistEventHandler(
 
     override fun supportedTypes() = setOf(
         DomainEventType.BOOKING_CANCELLED,
+        // #12 Инкр.2 — a no-show also frees the slot for that day; re-offer it to the waitlist.
+        DomainEventType.BOOKING_NO_SHOW,
         DomainEventType.BOOKING_RESCHEDULED,
     )
 
@@ -32,7 +34,9 @@ class WaitlistEventHandler(
     override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
         try {
             when (type) {
-                DomainEventType.BOOKING_CANCELLED -> handleCancellation(payload)
+                // A freed slot (cancellation OR no-show) is re-offered to that day's waitlist.
+                DomainEventType.BOOKING_CANCELLED -> handleFreedSlot(payload, "BOOKING_CANCELLED")
+                DomainEventType.BOOKING_NO_SHOW -> handleFreedSlot(payload, "BOOKING_NO_SHOW")
                 DomainEventType.BOOKING_RESCHEDULED -> handleReschedule(payload)
                 else -> {}
             }
@@ -41,12 +45,13 @@ class WaitlistEventHandler(
         }
     }
 
-    private fun handleCancellation(payload: String) {
+    /** A slot freed by a cancellation OR a no-show — re-offer that day to the waitlist. */
+    private fun handleFreedSlot(payload: String, reason: String) {
         val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
         val masterProfile = masterProfileRepository.findByUserId(data.masterId) ?: return
         val zone = try { ZoneId.of(data.masterTimezone) } catch (_: Exception) { ZoneId.of("UTC") }
         val date = data.startsAt.atZone(zone).toLocalDate()
-        waitlistService.evaluateWaitlistForDate(masterProfile.id!!, date, "BOOKING_CANCELLED")
+        waitlistService.evaluateWaitlistForDate(masterProfile.id!!, date, reason)
     }
 
     private fun handleReschedule(payload: String) {

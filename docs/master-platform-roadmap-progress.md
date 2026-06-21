@@ -130,7 +130,7 @@ overdue-бейдж + «Записать»/«Написать». Гэп = **maste
 
 ## Батч 4 — Tier 1 остаток (Трек A, без денежного рельса)
 
-`[██░░░░░░░░] 25% (1/4 #12)` — собран 2026-06-22 (explore-агент по waitlist-движку). По §6 стратегии Трек A:
+`[█████░░░░░] 50% (2/4 #12)` — собран 2026-06-22 (explore-агент по waitlist-движку). По §6 стратегии Трек A:
 «Возврат клиентов» (Батч 3 ✅) → **авто-добивка окон (#12)** → граница/выгорание (#13) → склад/маржа (#11).
 Как и Батч 3 — упаковка уже-готовых движков, не проект с нуля.
 
@@ -143,8 +143,8 @@ Explore-вывод: движок УЖЕ end-to-end — `WaitlistEventHandler` (c
   eligible по детерминированному loyalty-скору (reuse `ClientCrmAssembler.assembleSlim`: segment + totalVisits +
   internalRating, FIFO как tiebreaker); вклинён в `evaluateWaitlistForDate` перед offer. Matcher не тронут
   (его FIFO-тест зелёный). Метрика `waitlist.offer_rank{segment}`.
-- [ ] **Инкр.2 — No-show тоже триггерит (BE):** сейчас только BOOKING_CANCELLED+RESCHEDULED. Добавить BOOKING_NO_SHOW в
-  `WaitlistEventHandler` → освободившийся по неявке слот переотдаётся листу (+тест).
+- [x] **Инкр.2 — No-show тоже триггерит (BE)** ✅ — BOOKING_NO_SHOW добавлен в `WaitlistEventHandler.supportedTypes` +
+  DRY-extract `handleFreedSlot(payload, reason)` (cancel/no-show шарят) → освободившийся по неявке слот переотдаётся листу. +тест.
 - [ ] **Инкр.3 — Race-safe one-tap claim (BE+FE, единственный реальный build):** сейчас offer диплинкует в обычный
   booking-флоу (гонка; OFFERED не резервирует). Claim-эндпоинт бронирует offered-слот для offered-клиента в окне
   `offerExpiresAt`, race-safe (поверх gist anti-double-book + OFFERED-hold). FE: claim-кнопка в `WaitlistSheet`

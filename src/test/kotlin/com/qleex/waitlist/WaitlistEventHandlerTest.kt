@@ -78,6 +78,32 @@ class WaitlistEventHandlerTest {
     }
 
     @Test
+    fun `BOOKING_NO_SHOW also triggers evaluateWaitlistForDate (freed slot)`() {
+        val profile = testMasterProfile()
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(profile)
+
+        val data = BookingNotificationData(
+            masterChatId = null,
+            clientChatId = null,
+            masterId = masterUserId,
+            clientId = UUID.randomUUID(),
+            masterDisplayName = "Мастер",
+            serviceName = "Маникюр",
+            startsAt = Instant.parse("2026-03-25T10:00:00Z"),
+            masterTimezone = "Europe/Moscow",
+        )
+        val payload = objectMapper.writeValueAsString(data)
+
+        handler.handle(DomainEventType.BOOKING_NO_SHOW, payload, UUID.randomUUID())
+
+        verify(waitlistService).evaluateWaitlistForDate(
+            eq(masterId),
+            eq(LocalDate.of(2026, 3, 25)),
+            eq("BOOKING_NO_SHOW"),
+        )
+    }
+
+    @Test
     fun `BOOKING_RESCHEDULED triggers evaluateWaitlistForDate with old date`() {
         val profile = testMasterProfile()
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(profile)
