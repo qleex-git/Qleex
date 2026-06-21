@@ -265,6 +265,8 @@ class EmailTemplateRenderer(
                 "recurring-series-created" to ENGAGEMENT,
                 "recurring-series-cancelled" to ENGAGEMENT,
                 "waitlist-slot-available" to ENGAGEMENT,
+                "rebook-reminder" to ENGAGEMENT, // Batch 3 win-back retention nudge
+
                 // GIFT_CARD_RECIPIENT: special — recipient is NOT a Qleex account holder
                 "gift-card-activated" to GIFT_CARD_RECIPIENT,
                 // MARKETING: admin marketing-stream campaigns (PR-§11.5)

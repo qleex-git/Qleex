@@ -82,7 +82,7 @@ reschedule (пара к solo-drag); фильтр «с фото» на reviews-д
 
 ## Батч 3 — Киллер-фича «Возврат клиентов» (BE + FE)
 
-`[░░░░░░░░░░] 0% (0/6)` — **детализировано 2026-06-21 (2 explore-агента).** Стратегия права: ~80% движка
+`[██████████] 100% (6/6)` ✅ — **завершён 2026-06-21 (детализировано 2 explore-агента).** Стратегия права: ~80% движка
 УЖЕ в проде. Существует ВЕСЬ автоматический rebook-pipeline (`com.qleex.retention`): daily-cron
 `RebookReminderScheduler` → `findRebookCandidatesKeyset` (at-risk detection) → eligibility →
 recommendation (`NextSlotService`+deeplink) → `RebookDispatchService` → outbox → `RebookNotificationHandler`
@@ -103,22 +103,28 @@ overdue-бейдж + «Записать»/«Написать». Гэп = **maste
   (recovered ₽ + counts + at-risk-ready count) + `POST /retention/remind` (one-tap bulk → master-scoped candidate-repo
   `RebookManualCandidateRepository` → reuse eligibility→recommend→dispatch chain; quiet-hours/opt-out/cooldown honored;
   skip-reason breakdown; cap `maxManualBatch=200`; audit `RETENTION_MANUAL_REMIND`).
-  > ⚠️ **RetentionEngineIntegrationTest** (real-PG: detection + attribution + recovered-revenue) написан, но **НЕ прогнан** —
-  > Gradle 9.3.1/JDK25 daemon крашнулся на Testcontainers-загрузке (`EOFException`, [[feedback_gradle_daemon_handshake_jdk25]],
-  > reboot-only). Native-SQL валиден по proven-analogy (точное зеркало live `findRebookCandidatesKeyset` + `grossKopecksForMaster`)
-  > + findAttributable JPQL валидируется на context-boot. **Прогнать после ребута.**
-- [ ] **Инкр.4 — FE-панель «Возврат клиентов»:** новая master-страница `/master/win-back` (routes.ts: rewrite +
-  3× cross-context deny + ReturnTo + route-test, зеркало `/promote`; +`MasterSidebar`/`MasterBottomNav` nav per
-  [[feedback_new_page_routing_discipline]]). Список at-risk (reuse `crmApi.getClients?segment=LAPSED`) + summary-карта
-  (recovered ₽) + bulk «Напомнить всем» + per-client «Напомнить»/«Записать»/«Написать». `crmApi` retention-методы +
-  `useClientCrm` retention-хуки.
-- [ ] **Инкр.5 — карточка перезаписи на чек-ауте (FE + малый BE):** surface next-slot в ответе
-  `completeBooking` (или лёгкий эндпоинт `NextSlotService.findNextSlot`) → карточка «Записать снова?» в
-  `useCompleteBooking.onSuccess` (сейчас только `hapticSuccess`).
-- [ ] **Инкр.6 — email-leg (BE, email-templating contract):** rebook-путь СЕЙЧАС без email (Inbox/Telegram/Push).
-  Net-new `email-src/rebook-reminder.tsx` + `rebook-reminder.subject`/`.preview` в ОБОИХ `email.properties`/`email_ru.properties`
-  + plain-text + `EmailPreviewFixtures` + `compileEmailTemplates` + 8 заголовков + wire email-leg в `RebookNotificationHandler`.
-  *(Самый тяжёлый + arguably lowest-priority — Telegram ×10 open-rate; делаем последним.)*
+  > ✅ **RetentionEngineIntegrationTest 3/3 real-PG** (detection + attribution + recovered-revenue) — прогнан 2026-06-21
+  > (daemon починился на Gradle 9.5.1). Закрыт пропуск из коммита `8b5c07a6`.
+- [x] **Инкр.4 — FE-панель «Возврат клиентов»** ✅ (FE `69fb00b`): новая master-страница `/master/win-back` (routes.ts: rewrite +
+  3× cross-context deny + route-test, зеркало `/promote`; +`MasterSidebar`/`MasterBottomNav` nav per
+  [[feedback_new_page_routing_discipline]]). Список at-risk (reuse `useInfiniteClients?segment=LAPSED`) + summary-карта
+  (recovered ₽) + bulk «Напомнить всем» (`useRemindAll`) + tap-row→ClientCardSheet «Записать»/«Написать». `retentionApi`
+  (`summary`/`remind`) + `useRetention` хуки. Гейты: tsc/lint/vitest/build зелёные; typescript-review применён.
+- [x] **Инкр.5 — карточка перезаписи на чек-ауте (FE)** ✅ (FE `69fb00b`, pure-FE). `RebookAtCheckout` — после
+  master-COMPLETE в `BookingDetailSheet` всплывает «Записать [клиента] снова?» → переоткрывает walk-in preset
+  (тот же клиент + последняя услуга). BE-эндпоинт не понадобился (переиспользует существующий walk-in flow).
+- [x] **Инкр.6 — email-leg (BE, email-templating contract)** ✅ (BE — в этом коммите). Net-new
+  `email-src/rebook-reminder.tsx` (зеркало abandoned-recovery, без urgency) → compiled `rebook-reminder.html` +
+  hand-written `.txt` + **arg-free** i18n (`rebook-reminder.subject/preview` + `rebookReminder.smallCapsLabel/heading/intro`,
+  time-row reuses `booking.when`) в ОБОИХ бандлах + `RebookReminderContentBuilder` (nullable serviceName/nextSlotAt
+  fallbacks, master-tz slot, AUTO_GENERATED RFC-3834) + façade + `EmailPreviewFixtures` seed + ALL_TEMPLATES +
+  PurposeCategory `ENGAGEMENT` + golden snapshot (RU/EN). **Wired не в `RebookNotificationHandler`, а в
+  `BookingEmailSmsNotificationHandler`** (там вся email-оркестрация; abandoned-recovery — тот же прецедент):
+  `REBOOK_REMINDER`→`supportedTypes`+`handleRebookReminder`→`processDelivery`. Outbox фанит каждый event на ВСЕ
+  matching handlers → inbox/TG/push из `RebookNotificationHandler` продолжают работать рядом. 38-ФЗ marketing-gate +
+  `REBOOK_REMINDERS` unsubscribe уже были (count==5). Тесты: render×locale + snapshot + registry-audit +
+  `RebookReminderContentBuilderTest` (8) + handler-wiring (2). **DARK by default** — реально шлёт только когда
+  `EMAIL_FEATURE_ENABLED_CATEGORIES` ⊇ `REBOOK_REMINDER`/`ALL` (staged-rollout по дизайну).
 
 ---
 

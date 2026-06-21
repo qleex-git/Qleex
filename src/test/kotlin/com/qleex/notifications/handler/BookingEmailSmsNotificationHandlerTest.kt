@@ -17,6 +17,7 @@ import com.qleex.notifications.transport.ConfigurationSetPicker
 import com.qleex.notifications.transport.EmailFeatureFlag
 import com.qleex.notifications.transport.postbox.PostboxProperties
 import com.qleex.notifications.unsubscribe.UnsubscribeTokenService
+import com.qleex.retention.dto.RebookReminderEventData
 import com.qleex.users.repository.UserRepository
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -105,6 +106,26 @@ class BookingEmailSmsNotificationHandlerTest {
 
     private val masterId = UUID.fromString("11111111-1111-1111-1111-111111111111")
     private val aggregateId = UUID.fromString("22222222-2222-2222-2222-222222222222")
+    private val clientId = UUID.fromString("33333333-3333-3333-3333-333333333333")
+
+    private fun rebookReminderPayload(): String = objectMapper.writeValueAsString(
+        RebookReminderEventData(
+            reminderId = UUID.fromString("44444444-4444-4444-4444-444444444444"),
+            clientId = clientId,
+            clientChatId = null,
+            clientTimezone = null,
+            masterId = masterId,
+            masterProfileId = UUID.fromString("55555555-5555-5555-5555-555555555555"),
+            masterDisplayName = "Анна Тестова",
+            masterSlug = "anna-testova",
+            serviceId = null,
+            serviceName = "Маникюр",
+            nextSlotAt = Instant.parse("2026-05-30T11:00:00Z"),
+            overdueDays = 45,
+            masterTimezone = "Europe/Moscow",
+            deepLinkUrl = "https://qleex.com/masters/anna-testova?source=rebook",
+        ),
+    )
 
     private fun dailySummaryPayload(): String = objectMapper.writeValueAsString(
         DailySummaryEventData(
@@ -153,6 +174,37 @@ class BookingEmailSmsNotificationHandlerTest {
         handler.handle(DomainEventType.DAILY_SUMMARY, dailySummaryPayload(), aggregateId)
 
         verify(contactResolver).resolveVerifiedContacts(eq(masterId))
+    }
+
+    @Test
+    fun `REBOOK_REMINDER routes to handleRebookReminder, addressing the CLIENT recipient`() {
+        // Batch 3 Инкр.6 — the win-back email leg. Proves the new dispatch
+        // branch deserialises RebookReminderEventData (not the generic
+        // BookingNotificationData, which would throw) and resolves the
+        // CLIENT's contacts (data.clientId), not the master's.
+        whenever(marketingConsentGate.isMarketing(eq(DomainEventType.REBOOK_REMINDER.name))).thenReturn(true)
+        whenever(marketingConsentGate.mayReceiveMarketing(eq(clientId), eq(DomainEventType.REBOOK_REMINDER.name)))
+            .thenReturn(true)
+        whenever(contactResolver.resolveVerifiedContacts(eq(clientId)))
+            .thenReturn(UserContactResolver.ContactInfo(email = null, phone = null))
+
+        handler.handle(DomainEventType.REBOOK_REMINDER, rebookReminderPayload(), aggregateId)
+
+        verify(contactResolver).resolveVerifiedContacts(eq(clientId))
+    }
+
+    @Test
+    fun `REBOOK_REMINDER with no marketing consent — gate blocks before any DB or send`() {
+        // REBOOK_REMINDER is a 38-ФЗ marketing-class event; a non-consenting
+        // client must not have their contact row read or an email sent.
+        whenever(marketingConsentGate.isMarketing(eq(DomainEventType.REBOOK_REMINDER.name))).thenReturn(true)
+        whenever(marketingConsentGate.mayReceiveMarketing(eq(clientId), eq(DomainEventType.REBOOK_REMINDER.name)))
+            .thenReturn(false)
+
+        handler.handle(DomainEventType.REBOOK_REMINDER, rebookReminderPayload(), aggregateId)
+
+        verify(contactResolver, never()).resolveVerifiedContacts(any())
+        verify(emailDeliveryService, never()).send(any(), any())
     }
 
     @Test

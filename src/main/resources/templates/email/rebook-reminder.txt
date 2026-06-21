@@ -1,0 +1,16 @@
+[[#{rebookReminder.heading}]]
+
+[[#{rebookReminder.intro}]]
+
+[[#{booking.service}]]: [[${serviceName}]]
+[[#{booking.master}]]: [[${masterDisplayName}]]
+[[#{booking.when}]]: [[${suggestedTimeDisplay}]]
+
+[[${ctaLabel}]]: [[${ctaUrl}]]
+
+— — —
+[[${reasonForReceipt}]]
+[[${manageLabel}]]: [[${manageUrl}]]
+
+[[${legalEntityName}]]
+[[${supportEmail}]] · [[#{footer.privacy}]]: [[${privacyUrl}]] · [[#{footer.terms}]]: [[${termsUrl}]]

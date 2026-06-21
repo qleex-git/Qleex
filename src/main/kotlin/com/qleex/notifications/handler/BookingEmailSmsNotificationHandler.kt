@@ -34,6 +34,7 @@ import com.qleex.notifications.transport.EmailFeatureFlag
 import com.qleex.notifications.transport.OutgoingEmail
 import com.qleex.notifications.transport.postbox.PostboxProperties
 import com.qleex.notifications.unsubscribe.UnsubscribeTokenService
+import com.qleex.retention.dto.RebookReminderEventData
 import com.qleex.retention.enums.SuppressionCategory
 import com.qleex.users.entity.User
 import com.qleex.users.repository.UserRepository
@@ -110,6 +111,11 @@ class BookingEmailSmsNotificationHandler(
         // PR-18 — booking reassigned (client-only — salon owner who initiated
         // the action already knows; master-side variant deferred per plan §4).
         DomainEventType.BOOKING_REASSIGNED,
+        // Batch 3 Инкр.6 — win-back rebook-reminder (client-only EMAIL leg).
+        // Inbox/Telegram/push for this event are handled independently by
+        // RebookNotificationHandler; the outbox fans every event to ALL
+        // matching handlers, so both run.
+        DomainEventType.REBOOK_REMINDER,
     )
 
     override fun handle(type: DomainEventType, payload: String) {
@@ -172,6 +178,10 @@ class BookingEmailSmsNotificationHandler(
             }
             if (type == DomainEventType.BOOKING_REASSIGNED) {
                 handleBookingReassigned(payload, aggregateId)
+                return
+            }
+            if (type == DomainEventType.REBOOK_REMINDER) {
+                handleRebookReminder(payload, aggregateId)
                 return
             }
             val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
@@ -369,6 +379,25 @@ class BookingEmailSmsNotificationHandler(
                 // "complete your booking" nudge for users with chats; SMS
                 // adds copy budget pressure (~70 chars usable after the
                 // sender prefix and unsubscribe footer).
+                else -> null
+            }
+        }
+    }
+
+    private fun handleRebookReminder(payload: String, aggregateId: UUID) {
+        val data = objectMapper.readValue(payload, RebookReminderEventData::class.java)
+        // Recipient + CTA come straight off the event — the rebook engine
+        // already resolved the next-slot deep link. REBOOK_REMINDERS is the
+        // unsubscribe/suppression category; this eventType is also in
+        // MarketingConsentGate (38-ФЗ), which processDelivery already enforces.
+        processDelivery(aggregateId, data.clientId, RecipientRole.CLIENT, DomainEventType.REBOOK_REMINDER.name, SuppressionCategory.REBOOK_REMINDERS) { channel, deliveryId, locale, unsubscribeUrl, _ ->
+            when (channel) {
+                NotificationChannel.EMAIL -> RenderedContent.Email(
+                    contentBuilder.buildRebookReminderEmail(data, locale, deliveryId, unsubscribeUrl, data.deepLinkUrl),
+                )
+                // SMS deferred — Telegram + push (RebookNotificationHandler)
+                // already cover the win-back nudge; SMS adds copy-budget
+                // pressure with no measurable lift.
                 else -> null
             }
         }

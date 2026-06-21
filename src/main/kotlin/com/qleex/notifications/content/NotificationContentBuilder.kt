@@ -11,6 +11,7 @@ import com.qleex.common.outbox.RescheduleEventData
 import com.qleex.notifications.calendar.IcsCalendarBuilder
 import com.qleex.notifications.transport.postbox.PostboxProperties
 import com.qleex.payments.PaymentsFeatureFlag
+import com.qleex.retention.dto.RebookReminderEventData
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.Instant
@@ -66,6 +67,8 @@ class NotificationContentBuilder(
     private val bookingSmsContentBuilder: BookingSmsContentBuilder? = null,
     // Phase C3.8 — booking-family email dispatcher (+ ICS attachment).
     private val bookingEmailContentBuilder: BookingEmailContentBuilder? = null,
+    // Batch 3 Инкр.6 — win-back rebook-reminder email leg.
+    private val rebookReminderContentBuilder: RebookReminderContentBuilder? = null,
 ) {
     private val log = LoggerFactory.getLogger(NotificationContentBuilder::class.java)
 
@@ -87,6 +90,10 @@ class NotificationContentBuilder(
 
     private val abandoned: AbandonedBookingContentBuilder by lazy {
         abandonedBookingContentBuilder ?: AbandonedBookingContentBuilder(pipeline)
+    }
+
+    private val rebookReminder: RebookReminderContentBuilder by lazy {
+        rebookReminderContentBuilder ?: RebookReminderContentBuilder(pipeline)
     }
 
     private val reassigned: BookingReassignedContentBuilder by lazy {
@@ -273,6 +280,21 @@ class NotificationContentBuilder(
         unsubscribeUrl: String,
         ctaUrl: String,
     ): EmailContent = abandoned.buildAbandonedBookingRecoveryEmail(
+        data, locale, deliveryId, unsubscribeUrl, ctaUrl,
+    )
+
+    /**
+     * Rebook-reminder email — single recipient (client). Batch 3 Инкр.6.
+     * Win-back nudge from the automated rebook engine; mirrors the
+     * abandoned-recovery shape (scheduler-fired, AUTO_GENERATED).
+     */
+    fun buildRebookReminderEmail(
+        data: RebookReminderEventData,
+        locale: Locale,
+        deliveryId: UUID,
+        unsubscribeUrl: String,
+        ctaUrl: String,
+    ): EmailContent = rebookReminder.buildRebookReminderEmail(
         data, locale, deliveryId, unsubscribeUrl, ctaUrl,
     )
 

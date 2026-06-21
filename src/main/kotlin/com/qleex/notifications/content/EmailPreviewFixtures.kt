@@ -509,6 +509,14 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/masters/anna-testova?date=2026-05-15&service=preview&source=recovery"
                 base["ctaLabel"] = if (locale.language == "en") "Finish booking" else "Завершить бронь"
             }
+            "rebook-reminder" -> {
+                // heading + intro live in i18n (arg-free). InfoCard Vars only.
+                base["serviceName"] = "Маникюр + покрытие"
+                base["masterDisplayName"] = "Анна Тестова"
+                base["suggestedTimeDisplay"] = fmt(FIXED_INSTANT.plusSeconds(3 * 86_400))
+                base["ctaUrl"] = "https://qleex.com/masters/anna-testova?source=rebook"
+                base["ctaLabel"] = if (locale.language == "en") "Book again" else "Записаться снова"
+            }
             "daily-summary" -> {
                 // heading + intro live in i18n. {0}=masterName.
                 // Booking-number format matches BookingNumberFormatter.format
@@ -681,6 +689,8 @@ object EmailPreviewFixtures {
         "daily-summary",
         // Abandoned booking recovery wired in PR-16 of email-system plan §3:
         "abandoned-booking-recovery",
+        // Rebook-reminder (win-back) email leg — Batch 3 Инкр.6:
+        "rebook-reminder",
         // Booking reassigned wired in PR-18 of email-system plan §3:
         "booking-reassigned",
         // Account-lockout email wired in PR-31 of email-system plan §9.4:
