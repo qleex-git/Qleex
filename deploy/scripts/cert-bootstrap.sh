@@ -25,8 +25,8 @@
 # domains.
 #
 # Usage:
-#   sudo bash deploy/scripts/cert-bootstrap.sh                          # default qleex.com set (5 hosts)
-#   sudo bash deploy/scripts/cert-bootstrap.sh --domain qleex.ru --domain www.qleex.ru
+#   sudo bash deploy/scripts/cert-bootstrap.sh                          # default set: 7 qleex.com hosts + qleex.ru/www.qleex.ru (2 certs)
+#   sudo bash deploy/scripts/cert-bootstrap.sh --domain example.com     # override default set entirely with explicit hosts
 #   sudo bash deploy/scripts/cert-bootstrap.sh --email ops@qleex.com    # ACME contact
 #   sudo bash deploy/scripts/cert-bootstrap.sh --staging                # use Let's Encrypt staging API (test runs)
 #   sudo bash deploy/scripts/cert-bootstrap.sh --skip-final-config      # leave minimal HTTP-only nginx in place (testing)
@@ -52,6 +52,12 @@ DEFAULT_DOMAINS=(
   admin.qleex.com
   support.qleex.com
   mta-sts.qleex.com
+  # qleex.ru zone — the hardened nginx (qleex.conf.hardened) hard-references
+  # /etc/letsencrypt/live/qleex.ru/, so a no-arg run MUST issue this cert too
+  # or `nginx -t` aborts the reload. Zone-grouping (see CERT_GROUPS below)
+  # splits these into their own cert-name `qleex.ru`.
+  qleex.ru
+  www.qleex.ru
 )
 
 DOMAINS=()
