@@ -8,7 +8,7 @@ import org.junit.jupiter.api.assertThrows
 
 class ClientFileParserTest {
 
-    private val parser = ClientFileParser(CsvClientParser(), VCardClientParser())
+    private val parser = ClientFileParser(CsvClientParser(), VCardClientParser(), XlsxClientParser(CsvClientParser()))
 
     @Test
     fun `routes CSV content to the CSV parser`() {
@@ -25,10 +25,17 @@ class ClientFileParserTest {
     }
 
     @Test
-    fun `rejects a ZIP-magic (xlsx) file with a friendly save-as-CSV message`() {
-        val zip = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x00, 0x00) // "PK\x03\x04"
-        val ex = assertThrows<BusinessRuleException> { parser.parse(zip) }
-        assertTrue(ex.message!!.contains("CSV"))
+    fun `routes ZIP-OOXML (xlsx) content to the xlsx parser`() {
+        val out = java.io.ByteArrayOutputStream()
+        org.apache.poi.xssf.usermodel.XSSFWorkbook().use { wb ->
+            val s = wb.createSheet("clients")
+            s.createRow(0).also { it.createCell(0).setCellValue("Имя"); it.createCell(1).setCellValue("Телефон") }
+            s.createRow(1).also { it.createCell(0).setCellValue("Галина"); it.createCell(1).setCellValue("+79003334455") }
+            wb.write(out)
+        }
+        val res = parser.parse(out.toByteArray())
+        assertEquals("Галина", res.rows[0].name)
+        assertEquals("+79003334455", res.rows[0].phoneE164)
     }
 
     @Test

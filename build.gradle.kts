@@ -130,6 +130,11 @@ dependencies {
     // unlike xlsx). dependencyCheck CVSS gate validates.
     implementation("com.googlecode.ez-vcard:ez-vcard:0.12.1")
 
+    // Client-base import — xlsx (Excel / YCLIENTS / DIKIDI export). 5.5.1 fixes the pre-5.4.0 OOXML
+    // duplicate-zip-entry CVE; the parser additionally caps ZipSecureFile entry size + POI byte-array
+    // allocation (zip-bomb) and never uses any XML-export path (XXE). dependencyCheck CVSS gate validates.
+    implementation("org.apache.poi:poi-ooxml:5.5.1")
+
     // Test
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")

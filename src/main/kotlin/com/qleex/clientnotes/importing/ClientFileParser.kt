@@ -7,21 +7,19 @@ import java.nio.charset.StandardCharsets
 /**
  * T1.2 — routes an uploaded client file to the right parser by sniffing its CONTENT (not the
  * filename, which a client controls and can lie about): a vCard (`BEGIN:VCARD`) → [VCardClientParser];
- * a ZIP/OOXML container (xlsx) → a friendly "save as CSV" message until the POI-based xlsx parser
- * lands (a separate, security-hardened increment); otherwise → [CsvClientParser]. Returns the common
+ * a ZIP/OOXML container (xlsx) → [XlsxClientParser]; otherwise → [CsvClientParser]. Returns the common
  * [CsvParseResult] so the preview / commit / revert flow stays format-agnostic.
  */
 @Component
 class ClientFileParser(
     private val csvClientParser: CsvClientParser,
     private val vCardClientParser: VCardClientParser,
+    private val xlsxClientParser: XlsxClientParser,
 ) {
     fun parse(bytes: ByteArray): CsvParseResult {
         if (bytes.isEmpty()) throw BusinessRuleException("Файл пуст")
         return when {
-            isZip(bytes) -> throw BusinessRuleException(
-                "Excel-файлы (.xlsx) пока не поддерживаются — сохраните таблицу как CSV и загрузите её",
-            )
+            isZip(bytes) -> xlsxClientParser.parse(bytes)
             isVCard(bytes) -> vCardClientParser.parse(bytes)
             else -> csvClientParser.parse(bytes)
         }
