@@ -142,6 +142,18 @@ class ClientImportServiceTest {
         verify(importDedupRepository, never()).findExistingClientPhones(any(), any())
     }
 
+    @Test
+    fun `preview flags a CREATE row whose name already matches an existing client (soft warning, stays CREATE)`() {
+        whenever(importDedupRepository.findExistingClientPhones(eq(masterId), any())).thenReturn(emptyList())
+        whenever(importDedupRepository.findExistingClientNames(eq(masterId), any())).thenReturn(listOf("анна"))
+
+        val preview = service().preview(masterUser, "name,phone\nАнна,+79001119999".toByteArray())
+
+        val row = preview.rows.first { it.name == "Анна" }
+        assertEquals(ImportRowAction.CREATE, row.action) // soft signal — never auto-links on a name
+        assertTrue(row.issues.any { it.contains("дубль") })
+    }
+
     // ───────────────────────── commit ─────────────────────────
 
     private fun stubRedisAcquire(acquired: Boolean) {

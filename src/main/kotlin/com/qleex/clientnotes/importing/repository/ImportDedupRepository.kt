@@ -36,4 +36,27 @@ interface ImportDedupRepository : Repository<User, UUID> {
         @Param("masterId") masterId: UUID,
         @Param("phones") phones: Collection<String>,
     ): List<Array<Any>>
+
+    /**
+     * Name dedup: of the given lower-cased names, return those that already match (case-insensitive
+     * exact) one of THIS master's live clients — so the preview can warn "possible duplicate" on a
+     * CREATE row. Soft signal only (we never auto-link on a name). Scoped + tombstone-excluded like
+     * the phone dedup. (Typo-tolerant trgm fuzziness is a future refinement — batch-binding a text[]
+     * for pg_trgm `%` is non-trivial via JPA, and case/space-normalized exact covers the common case.)
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            SELECT DISTINCT lower(u.name)
+            FROM users u
+            WHERE u.name IS NOT NULL AND lower(u.name) IN (:lowerNames)
+              AND u.merged_into_user_id IS NULL
+              AND (u.created_by_master_id = :masterId
+                   OR EXISTS (SELECT 1 FROM bookings b WHERE b.master_id = :masterId AND b.client_id = u.id))
+        """,
+    )
+    fun findExistingClientNames(
+        @Param("masterId") masterId: UUID,
+        @Param("lowerNames") lowerNames: Collection<String>,
+    ): List<String>
 }

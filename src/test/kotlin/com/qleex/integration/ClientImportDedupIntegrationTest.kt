@@ -61,4 +61,18 @@ class ClientImportDedupIntegrationTest : AbstractIntegrationTest() {
         assertEquals(viaIdentity.id, result["+79001112233"])
         assertEquals(viaStubPhone.id, result["+79005554433"])
     }
+
+    @Test
+    fun `findExistingClientNames matches this master's clients case-insensitively, excludes strangers`() {
+        val setup = setupMasterWithSchedule()
+        val masterId = setup.masterId
+        userRepository.save(
+            User(role = Role.CLIENT, name = "Анна").apply { contactKind = ContactKind.STUB; createdByMasterId = masterId },
+        )
+        userRepository.save(User(role = Role.CLIENT, name = "Борис")) // a stranger, NOT this master's
+
+        val matched = importDedupRepository.findExistingClientNames(masterId, listOf("анна", "борис"))
+
+        assertEquals(listOf("анна"), matched) // master's «Анна» matched (case-insensitive); stranger «Борис» excluded
+    }
 }

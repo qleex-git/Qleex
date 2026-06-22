@@ -74,6 +74,10 @@ class ClientImportService(
         // Batch phone dedup against this master's existing clients (one query, not per-row).
         val phones = parsed.rows.mapNotNull { it.phoneE164 }.toSet()
         val existing = lookupExistingByPhone(masterId, phones)
+        // Batch name dedup (soft): names that already match one of this master's clients → warn on a
+        // CREATE row (never auto-link on a name). One query.
+        val nameLowers = parsed.rows.mapNotNull { it.name?.lowercase()?.takeIf { n -> n.isNotBlank() } }.toSet()
+        val existingNames = if (nameLowers.isEmpty()) emptySet() else importDedupRepository.findExistingClientNames(masterId, nameLowers).toHashSet()
 
         val seenInFile = HashSet<String>()
         val rows = parsed.rows.map { r ->
@@ -87,11 +91,13 @@ class ClientImportService(
                 existingId != null -> ImportRowAction.LINK_EXISTING
                 else -> ImportRowAction.CREATE // a new phone, or a name-only row (nothing to dedup)
             }
+            val nameClash = action == ImportRowAction.CREATE && r.name != null && existingNames.contains(r.name.lowercase())
+            val issues = if (nameClash) r.issues + "Возможный дубль: клиент с таким именем уже есть — проверьте перед импортом" else r.issues
             ImportPreviewRowDto(
                 rowNumber = r.rowNumber, name = r.name, phone = r.phoneRaw, email = r.email,
                 action = action,
                 existingClientId = if (action == ImportRowAction.LINK_EXISTING) existingId else null,
-                degraded = r.degraded, issues = r.issues,
+                degraded = r.degraded, issues = issues,
             )
         }
 
