@@ -122,6 +122,10 @@ dependencies {
     // outbound send rate against Postbox TPS quota (PR-§11.5 B3).
     implementation("com.google.guava:guava:33.3.1-jre")
 
+    // Client-base import (T1.2): RFC-4180 CSV parsing of master-uploaded files.
+    // 1.14.1 has no known CVEs; the dependencyCheck failBuildOnCVSS=7.0 gate validates.
+    implementation("org.apache.commons:commons-csv:1.14.1")
+
     // Test
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
