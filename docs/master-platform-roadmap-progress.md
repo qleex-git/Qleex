@@ -130,8 +130,8 @@ overdue-бейдж + «Записать»/«Написать». Гэп = **maste
 
 ## Батч 4 — Tier 1 остаток (Трек A, без денежного рельса)
 
-`[██████████] 100% (4/4 #12) ✅` — собран 2026-06-22 (explore-агент по waitlist-движку). По §6 стратегии Трек A:
-«Возврат клиентов» (Батч 3 ✅) → **авто-добивка окон (#12)** → граница/выгорание (#13) → склад/маржа (#11).
+`[██████████] 100%` — **#12 ✅ · #11 ✅ · #13 ✅ — весь Tier 1 / Трек A закрыт (2026-06-22).** По §6 стратегии Трек A:
+«Возврат клиентов» (Батч 3 ✅) → **авто-добивка окон (#12)** → граница/выгорание (#13) → склад/маржа (#11). Дальше — Tier 2/3 за гейтами (платёжный рельс / AI-провайдер).
 Как и Батч 3 — упаковка уже-готовых движков, не проект с нуля.
 
 ### #12 — Авто-добивка окон из waitlist (BE+FE)
@@ -163,8 +163,24 @@ C1 partial unique + waitlist/retention `converted_booking_id` ON DELETE SET NULL
 (H5) + chat last-sender index (M1) + `moderation_reason_category` CHECK (M2) — applies clean (real-PG int-test).
 *Отложено с обоснованием: H2 (PII — NOT NULL audit-FK, теоретично при soft-delete), H4/M3/M4/M6 (premature / concurrent-area / test-infra).*
 
-### #13 — Граница / анти-выгорание (BE+FE) — детализирован (explore 2026-06-22): maxBookingsPerDay чисто аддитивен; «выходной» уже готов (DAY_OFF schedule-exception)
-maxBookingsPerDay + выходной + анти-овербукинг. 1 миграция (поля `MasterProfile`) + предикаты в `SlotEngine` + FE-настройка.
+### #13 — Граница / анти-выгорание (BE+FE) ✅ COMPLETE Инкр.1–3 (2026-06-22)
+maxBookingsPerDay (null = без лимита; фича инертна до opt-in, **без флага**; «выходной» уже был — DAY_OFF
+schedule-exception). Только **individual**-профили (`effectiveDailyBookingCap`; для SALON_OWNER счёт был бы
+salon-wide → вне scope).
+- [x] **Инкр.1 — модель + race-safe write-reject (BE)** ✅ (`cb5d74c1`) — V49 `master_profiles.max_bookings_per_day`
+  int + CHECK(NULL OR 1..50); entity + `effectiveDailyBookingCap`; Upsert/Response/Set DTO (0=без лимита→NULL
+  sentinel); updateProfile preserve-on-omit + таргет `PUT /max-bookings-per-day` (зеркало /buffer; поле скрыто на
+  public-view). Два слоя: **SlotEngine** скрывает полный день (read) + **BookingDailyCapGuard** режектит client
+  create/reschedule (write, race-safe `pg_advisory_xact_lock(masterHash, epochDay)` до COUNT — create-путь НЕ
+  держит per-master lock, только gist EXCLUDE на overlap). Client-shield: walk-in/move мастера НЕ кэпятся, но
+  считаются. Тесты unit + real-PG integration (V49/advisory-lock/count/slot-hide/e2e reject); kotlin+database
+  review **APPROVE** (0 crit/high).
+- [x] **Инкр.2 — slot-hide на остальных поверхностях (BE)** ✅ (`77b52e5d`) — next-slot / reschedule-suggestions /
+  waitlist-matching / any-master через `effectiveDailyBookingCap`. Отложено (TODO в коде): каталог
+  (MasterSearchProjection-геттер нужен) — forward-looking, бэкстопится /slots + write-guard.
+- [x] **Инкр.3 — FE настройка (web)** ✅ (`da89939`) — `MaxBookingsSelector` на /master/schedule (зеркало
+  BufferSelector, debounced `PUT`, пресеты [0,3,5,8,10,15], **individual-only**). `maxBookingsPerDay` hand-widened
+  в api.ts (native после след. OpenAPI regen). tsc/lint/build/тест green.
 
 ### #11 — Складской учёт → истинная маржа (BE+FE)
 Детализирован explore 2026-06-22. **Полностью изолирован** (новый пакет `com.qleex.inventory`; `InventoryDeductionHandler`
