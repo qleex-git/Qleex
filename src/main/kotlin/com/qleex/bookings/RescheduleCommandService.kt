@@ -213,6 +213,10 @@ class RescheduleCommandService(
                     source = com.qleex.bookings.enums.BookingSource.REBOOK,
                     paymentMode = oldBooking.paymentMode,
                     servicePriceSnapshotKopecks = totalPriceKopecks,
+                    // TODO(deposit-risk #1): when app.deposit.risk.enabled is flipped ON before a prod
+                    // launch, re-evaluate DepositRiskService here (or copy the old booking's risk_level/
+                    // recommended_deposit_percent) — a rescheduled HIGH-risk booking currently loses the
+                    // signal + reverts to the flat deposit %. Harmless while the flag is OFF.
                     depositPercentSnapshot = paymentFlowProperties.depositPercent,
                     rescheduleCount = oldBooking.rescheduleCount + 1,
                     bookingNumber = bookingRepository.nextBookingNumber(),

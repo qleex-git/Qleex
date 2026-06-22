@@ -76,6 +76,10 @@ class BookingService(
     // on the client booking path. Null in older positional test constructions = cap not enforced
     // (equivalent to no cap); Spring always injects the @Component in prod.
     private val bookingDailyCapGuard: BookingDailyCapGuard? = null,
+    // Trailing-default (same rationale). feature #1 «Депозит по риску» — deterministic client-reliability
+    // deposit decision (own flag, default OFF). Null in older positional test constructions / when the
+    // feature is off → the booking keeps the flat depositPercent.
+    private val depositRiskService: com.qleex.deposit.DepositRiskService? = null,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -221,6 +225,10 @@ class BookingService(
             null
         }
 
+        // feature #1 «Депозит по риску» — deterministic client-reliability decision (own flag; null
+        // when off). Drives depositPercentSnapshot; the actual charge stays gated by paymentsEnabled.
+        val depositRisk = depositRiskService?.evaluate(clientId, master.id!!, dto.startsAt)
+
         val booking = try {
             bookingRepository.saveAndFlush(
                 Booking(
@@ -239,7 +247,12 @@ class BookingService(
                         ?: if (paymentsEnabled && dto.giftCardCode != null) BookingSource.GIFT_CARD else BookingSource.DIRECT,
                     paymentMode = paymentMode,
                     servicePriceSnapshotKopecks = bundle.totalPriceKopecks,
-                    depositPercentSnapshot = paymentFlowProperties.depositPercent,
+                    // Risk-based % when the engine ran (harmless when payments off — nothing charges),
+                    // else the flat policy %. The 3 risk columns below record the decision basis.
+                    depositPercentSnapshot = depositRisk?.recommendedDepositPercent ?: paymentFlowProperties.depositPercent,
+                    riskLevel = depositRisk?.riskLevel,
+                    depositRequired = depositRisk?.depositRequired,
+                    recommendedDepositPercent = depositRisk?.recommendedDepositPercent,
                     clientRequest = TextNormalizer.normalizeOrNull(dto.clientRequest, 500),
                     bookingNumber = bookingRepository.nextBookingNumber(),
                     variant = primaryResolved.variant,

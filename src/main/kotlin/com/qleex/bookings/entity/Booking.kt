@@ -92,6 +92,19 @@ class Booking(
     @Column(name = "deposit_percent_snapshot", nullable = false)
     val depositPercentSnapshot: Int = 20,
 
+    // feature #1 «Депозит по риску» — the risk DECISION captured once at booking-create (null when the
+    // deposit-risk feature was off). The CHARGED % is depositPercentSnapshot; these are its basis
+    // (idempotent per booking + the master-facing CRM reliability signal).
+    @Enumerated(EnumType.STRING)
+    @Column(name = "risk_level")
+    val riskLevel: com.qleex.deposit.DepositRiskLevel? = null,
+
+    @Column(name = "deposit_required")
+    val depositRequired: Boolean? = null,
+
+    @Column(name = "recommended_deposit_percent")
+    val recommendedDepositPercent: Int? = null,
+
     @Column(name = "reminder_24h_sent_at")
     var reminder24hSentAt: Instant? = null,
 

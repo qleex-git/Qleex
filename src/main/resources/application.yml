@@ -115,6 +115,9 @@ info:
     name: qleex
     environment: ${SPRING_PROFILES_ACTIVE:local}
     payments-enabled: ${app.payments.enabled:false}
+    # feature #1 «Депозит по риску» — the reliability signal/decision (gated separately from the
+    # charge, which follows app.payments.enabled). Ops reads this to verify the deployed flag state.
+    deposit-risk-enabled: ${app.deposit.risk.enabled:false}
     # Frontend / ops reads this to verify the backend half of the phone-auth
     # two-layer flag. Default false until ИП registered + SmsSender wired. See
     # docs/runbooks/phone-auth-toggle.md.
