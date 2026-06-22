@@ -12,8 +12,11 @@ package com.qleex.common
  *
  * Use [field] for EVERY cell built from user-/client-/master-controlled text in any CSV export
  * (`ClientExportService`, `SalonClientExportService`, `payments.CsvExportService`,
- * `AdminSalonExportController`). Numeric/date/enum cells are safe to pass through it too — they never
- * begin with a trigger char, so they are returned unchanged.
+ * `AdminSalonExportController`). Non-negative numeric, date, and enum cells are safe to pass through
+ * too — they never begin with a trigger char. NOTE: a NEGATIVE number like `-5` WOULD be neutralized
+ * to `'-5` (rendered as text, not summable in a spreadsheet); current callers only emit non-negative
+ * money/counts, so this is not an issue today — keep numeric columns non-negative or format them
+ * outside [field] if that ever changes.
  *
  * See: https://owasp.org/www-community/attacks/CSV_Injection
  */

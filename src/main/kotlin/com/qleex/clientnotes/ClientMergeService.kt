@@ -40,10 +40,13 @@ class ClientMergeService(
     companion object {
         // Every table with a client_id FK → users(id), repointed stub→survivor on merge. Verified
         // exhaustive against the live schema by ClientMergeIntegrationTest (information_schema guard).
-        // NOTE: add `imported_visit` here when T1.2 lands (it also carries client_id).
+        // imported_visit (V46) carries client_id with ON DELETE CASCADE and has NO UNIQUE on
+        // (master_id, client_id) → plain repoint, no collision step. Omitting it would orphan a
+        // master's manually-recorded past visits under the tombstoned stub (and risk a cascade-delete
+        // of that history if the stub row is ever removed).
         internal val CLIENT_ID_TABLES = listOf(
             "booking_intents", "bookings", "booking_chat_threads", "client_notes", "client_packages",
-            "client_tag_assignments", "recurring_bookings", "retention_reminders",
+            "client_tag_assignments", "imported_visit", "recurring_bookings", "retention_reminders",
             "reviews", "visit_photos", "waitlist_entries",
         )
     }
@@ -58,7 +61,10 @@ class ClientMergeService(
         // Pessimistic-lock the stub: two concurrent merges of the same stub serialise, so the loser
         // hits the already-merged idempotency guard below instead of double-repointing.
         val stub = userRepository.findByIdForUpdate(stubId) ?: throw NotFoundException("Клиент не найден")
-        val survivor = userRepository.findById(survivorId).orElseThrow { NotFoundException("Целевой клиент не найден") }
+        // Lock the survivor too: two concurrent merges into the SAME survivor would otherwise both
+        // read its client_notes in snapshot and the collision text-merge of the second would clobber
+        // the first. Stub is always locked first (above) so the lock order is stub→survivor.
+        val survivor = userRepository.findByIdForUpdate(survivorId) ?: throw NotFoundException("Целевой клиент не найден")
 
         // Source MUST be this master's own STUB (404 — don't leak foreign ids).
         if (stub.contactKind != ContactKind.STUB || stub.createdByMasterId != masterId) {

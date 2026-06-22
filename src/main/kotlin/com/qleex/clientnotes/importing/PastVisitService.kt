@@ -11,7 +11,6 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.users.entity.User
-import com.qleex.users.enums.ContactKind
 import com.qleex.users.repository.UserRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -52,9 +51,11 @@ class PastVisitService(
         }
 
         val client = userRepository.findById(clientId).orElseThrow { NotFoundException("Клиент не найден") }
-        // Ownership: an existing client of this master (booking history) OR this master's own live STUB.
+        // Ownership: a booking with this master, OR a live client THIS master created. created_by
+        // persists through promotion (STUB→REGISTERED) → don't require STUB, else the master can't add
+        // a past visit to a client they just promoted by adding a phone.
         val owns = bookingRepository.existsByMasterIdAndClientId(masterId, clientId) ||
-            (client.contactKind == ContactKind.STUB && client.createdByMasterId == masterId && client.mergedIntoUserId == null)
+            (client.createdByMasterId == masterId && client.mergedIntoUserId == null)
         if (!owns) throw NotFoundException("Клиент не найден")
 
         val serviceName = TextNormalizer.normalizeOrNull(dto.serviceName, 200)

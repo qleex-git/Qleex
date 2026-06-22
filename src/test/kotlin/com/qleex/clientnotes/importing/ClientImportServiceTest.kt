@@ -77,6 +77,26 @@ class ClientImportServiceTest {
     }
 
     @Test
+    fun `a phone already in the DB that also repeats in the file links once then flags repeats as duplicates`() {
+        // Regression: the 1st occurrence LINKs; the 2nd+ must be DUPLICATE_IN_FILE, not extra LINKs
+        // (the old ordering recorded the phone in seenInFile only on the CREATE path → over-counted).
+        whenever(importDedupRepository.findExistingClientPhones(eq(masterId), any()))
+            .thenReturn(listOf(arrayOf<Any>("+79002223344", existingClientId)))
+
+        val csv = "name,phone\nБорис,+79002223344\nБорис-2,+79002223344\nБорис-3,+79002223344".toByteArray()
+
+        val preview = service().preview(masterUser, csv)
+
+        assertEquals(1, preview.toLink)
+        assertEquals(2, preview.toSkip) // the two repeats (DUPLICATE_IN_FILE count toward toSkip)
+        assertEquals(0, preview.toCreate)
+        assertEquals(ImportRowAction.LINK_EXISTING, preview.rows[0].action)
+        assertEquals(existingClientId, preview.rows[0].existingClientId)
+        assertEquals(ImportRowAction.DUPLICATE_IN_FILE, preview.rows[1].action)
+        assertEquals(ImportRowAction.DUPLICATE_IN_FILE, preview.rows[2].action)
+    }
+
+    @Test
     fun `preview skips the dedup query when there are no phones`() {
         val csv = "name\nАнна\nБорис".toByteArray()
 

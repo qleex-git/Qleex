@@ -3,6 +3,7 @@ package com.qleex.clientnotes
 import com.qleex.audit.AuditService
 import com.qleex.auth.AccountContext
 import com.qleex.auth.sender.PhoneNormalizer
+import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ErrorCode
@@ -35,6 +36,7 @@ class ClientContactService(
     private val userRepository: UserRepository,
     private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val masterProfileRepository: MasterProfileRepository,
+    private val bookingRepository: BookingRepository,
     private val auditService: AuditService,
     private val objectMapper: ObjectMapper,
 ) {
@@ -57,12 +59,7 @@ class ClientContactService(
         val existing = userAuthIdentityRepository
             .findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, normalized, AccountContext.CLIENT)
         if (existing != null) {
-            val ownerId = requireNotNull(existing.user.id)
-            throw BusinessRuleException(
-                "Этот телефон уже принадлежит другому клиенту — объедините клиентов",
-                ErrorCode.CLIENT_PHONE_TAKEN,
-                mapOf("existingClientId" to ownerId.toString()),
-            )
+            throw phoneTakenException(masterId, existing.user)
         }
 
         try {
@@ -78,14 +75,11 @@ class ClientContactService(
         } catch (ex: DataIntegrityViolationException) {
             // A concurrent promotion raced us to the UNIQUE(provider, provider_user_id, account_context).
             // Re-surface as the documented 409 (not a 500), mirroring the synchronous collision path.
-            val ownerId = userAuthIdentityRepository
+            val owner = userAuthIdentityRepository
                 .findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, normalized, AccountContext.CLIENT)
-                ?.user?.id
-            throw BusinessRuleException(
-                "Этот телефон уже принадлежит другому клиенту — объедините клиентов",
-                ErrorCode.CLIENT_PHONE_TAKEN,
-                ownerId?.let { mapOf("existingClientId" to it.toString()) },
-            )
+                ?.user
+            throw owner?.let { phoneTakenException(masterId, it) }
+                ?: BusinessRuleException("Этот телефон уже принадлежит другому клиенту", ErrorCode.CLIENT_PHONE_TAKEN)
         }
         stub.contactKind = ContactKind.REGISTERED
         stub.stubPhoneE164 = null
@@ -96,5 +90,23 @@ class ClientContactService(
             objectMapper.writeValueAsString(mapOf("masterId" to masterId.toString())),
         )
         return stub
+    }
+
+    /**
+     * Build the 409 for a phone already owned by another account. Disclose `existingClientId` ONLY
+     * when that account is already THIS master's client (a booking with them OR a stub they created)
+     * — then a merge is possible and the FE offers it. For a stranger's account, withhold the id and
+     * the "объедините" hint: the master can't merge with someone they've never served, and leaking
+     * the id would turn this endpoint into a phone→Qleex-user enumeration oracle (152-ФЗ minimisation).
+     */
+    private fun phoneTakenException(masterId: UUID, owner: User): BusinessRuleException {
+        val ownerId = requireNotNull(owner.id)
+        val isMyClient = owner.createdByMasterId == masterId ||
+            bookingRepository.existsByMasterIdAndClientId(masterId, ownerId)
+        return BusinessRuleException(
+            "Этот телефон уже принадлежит другому клиенту" + if (isMyClient) " — объедините клиентов" else "",
+            ErrorCode.CLIENT_PHONE_TAKEN,
+            if (isMyClient) mapOf("existingClientId" to ownerId.toString()) else null,
+        )
     }
 }

@@ -118,7 +118,7 @@ class BookingClientListRepositoryImpl : BookingClientListRepository {
             SELECT a.client_id AS clientId, u.name AS clientName, u.avatar_url AS clientAvatarUrl,
                    a.visits AS totalVisits, a.spend AS totalSpendKopecks, a.last_visit AS lastVisitAt
             FROM agg a
-            JOIN users u ON u.id = a.client_id
+            JOIN users u ON u.id = a.client_id AND u.merged_into_user_id IS NULL
             LEFT JOIN client_notes cn ON cn.master_id = :masterId AND cn.client_id = a.client_id
             $filters$segmentPred
             ORDER BY $orderBy, a.client_id
@@ -127,7 +127,7 @@ class BookingClientListRepositoryImpl : BookingClientListRepository {
         val countSql = """
             $aggCte
             SELECT COUNT(*) FROM agg a
-            JOIN users u ON u.id = a.client_id
+            JOIN users u ON u.id = a.client_id AND u.merged_into_user_id IS NULL
             $filters$segmentPred
         """.trimIndent()
 

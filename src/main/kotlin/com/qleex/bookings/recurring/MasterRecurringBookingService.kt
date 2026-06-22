@@ -9,7 +9,6 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.users.entity.User
-import com.qleex.users.enums.ContactKind
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -37,9 +36,10 @@ class MasterRecurringBookingService(
         val masterId = requireNotNull(master.id)
 
         val client = userRepository.findById(dto.clientId).orElseThrow { NotFoundException("Клиент не найден") }
-        // Ownership: an existing client of this master (booking history) OR this master's own STUB.
+        // Ownership: a booking with this master, OR a live client THIS master created. created_by
+        // persists through promotion (STUB→REGISTERED) → don't require STUB.
         val ownsClient = bookingRepository.existsByMasterIdAndClientId(masterId, dto.clientId) ||
-            (client.contactKind == ContactKind.STUB && client.createdByMasterId == masterId && client.mergedIntoUserId == null)
+            (client.createdByMasterId == masterId && client.mergedIntoUserId == null)
         if (!ownsClient) throw NotFoundException("Клиент не найден")
 
         val service = masterServiceRepository.findByIdAndMasterId(dto.serviceId, masterId)
@@ -58,7 +58,7 @@ class MasterRecurringBookingService(
             action = "RECURRING_BOOKING_CREATED_BY_MASTER",
             actorId = masterUser.id,
             entityType = "RECURRING_BOOKING",
-            entityId = series.id.toString(),
+            entityId = requireNotNull(series.id) { "persisted recurring booking has no id" }.toString(),
         )
         return series
     }

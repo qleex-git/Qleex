@@ -48,16 +48,23 @@ class ClientImportService(
         val seenInFile = HashSet<String>()
         val rows = parsed.rows.map { r ->
             val existingId = r.phoneE164?.let { existing[it] }
+            // Record the phone FIRST (for every phone-bearing row), so a phone repeated within the
+            // file is flagged DUPLICATE_IN_FILE on its 2nd+ occurrence EVEN WHEN the 1st occurrence
+            // was LINK_EXISTING. The old order checked LINK_EXISTING before adding to seenInFile, so a
+            // phone already in the DB was never recorded → all its in-file repeats showed as separate
+            // LINK_EXISTING rows (over-counting toLink, mis-counting toSkip).
+            val repeatedInFile = r.phoneE164 != null && !seenInFile.add(r.phoneE164)
             val action = when {
                 !r.usable -> ImportRowAction.SKIP
+                repeatedInFile -> ImportRowAction.DUPLICATE_IN_FILE
                 existingId != null -> ImportRowAction.LINK_EXISTING
-                r.phoneE164 == null -> ImportRowAction.CREATE // name-only, nothing to dedup
-                !seenInFile.add(r.phoneE164) -> ImportRowAction.DUPLICATE_IN_FILE // add() == false → already seen
-                else -> ImportRowAction.CREATE
+                else -> ImportRowAction.CREATE // a new phone, or a name-only row (nothing to dedup)
             }
             ImportPreviewRowDto(
                 rowNumber = r.rowNumber, name = r.name, phone = r.phoneRaw, email = r.email,
-                action = action, existingClientId = existingId, degraded = r.degraded, issues = r.issues,
+                action = action,
+                existingClientId = if (action == ImportRowAction.LINK_EXISTING) existingId else null,
+                degraded = r.degraded, issues = r.issues,
             )
         }
 

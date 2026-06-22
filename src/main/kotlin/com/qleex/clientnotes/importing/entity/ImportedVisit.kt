@@ -27,13 +27,13 @@ class ImportedVisit(
     @Column(name = "client_id", nullable = false)
     var clientId: UUID,
 
-    @Column(name = "service_name", nullable = false)
+    @Column(name = "service_name", nullable = false, updatable = false)
     val serviceName: String,
 
-    @Column(name = "starts_at", nullable = false)
+    @Column(name = "starts_at", nullable = false, updatable = false)
     val startsAt: Instant,
 
-    @Column(name = "price_kopecks", nullable = false)
+    @Column(name = "price_kopecks", nullable = false, updatable = false)
     val priceKopecks: Long = 0,
 
     @Enumerated(EnumType.STRING)

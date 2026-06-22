@@ -154,6 +154,10 @@ class RateLimitFilter(
                 // Staff passkey self-management — factor changes are privileged events; a Redis
                 // blip must not uncap a stolen-AT enroll/strip/recovery-regenerate loop.
                 "mfa_mgmt",
+                // T1.1 walk-in + T1.2 client-import both create `users` rows (stubs) and/or buffer
+                // a large multipart body in memory. A Redis blip must NOT uncap mass stub-creation
+                // or a memory-pressure flood from a single IP → fail-CLOSED (503), not fail-open.
+                "walk_in", "csv_import",
             )
 
         /**
@@ -184,6 +188,7 @@ class RateLimitFilter(
     // booking_create   | POST /app/bookings                                    | 5/min   | Booking spam prevention
     // gift_card_check  | /app/gift-cards/check                                 | 5/min   | Gift card enumeration
     // csv_export       | /admin/audit/export                                   | 1/hr    | Resource-intensive export
+    // csv_import       | /app/masters/me/clients/import                        | 10/hr   | Multipart parse + stub creation (fail-closed)
     // campaign_preview | /admin/email-campaigns/{id}/preview                   | 30/min  | EXISTS-heavy audience query
     // campaign_schedule| /admin/email-campaigns/{id}/schedule                  | 5/hr    | SERIALIZABLE bulk-INSERT
     // analytics        | POST /public/events                                   | 20/min  | Anonymous analytics ingest
@@ -286,6 +291,10 @@ class RateLimitFilter(
             "session_revoke"
         path.startsWith("/api/v1/admin/audit/export") -> "csv_export"
         path == "/api/v1/admin/staff/access-review.csv" -> "csv_export"
+        // T1.2 — client-base import (first backend multipart endpoint). Each call buffers up to 6MB
+        // and parses it. Own tight bucket, fail-CLOSED (SECURITY_CRITICAL) so a Redis blip can't
+        // uncap a memory-pressure flood. Distinct from csv_export (read) — this WRITES.
+        path.startsWith("/api/v1/app/masters/me/clients/import") -> "csv_import"
         // 152-ФЗ data-export endpoint surfaced на /settings/privacy. DB-level cooldown 1/24h
         // блокирует actual ZIP generation, но без category каждый IP может делать 100 fruitless
         // FOR UPDATE acquisitions/min. Категория ограничивает на edge.
@@ -384,6 +393,7 @@ class RateLimitFilter(
         "card_ops" -> CategoryLimit(10, Duration.ofHours(1))
         "booking_create" -> CategoryLimit(5, Duration.ofMinutes(1))
         "walk_in" -> CategoryLimit(30, Duration.ofMinutes(1)) // generous for a busy salon; blocks mass stub creation
+        "csv_import" -> CategoryLimit(10, Duration.ofHours(1)) // heavy multipart parse; a master imports their base rarely
         // 10/hr matches the plan §9.1 cap. Legitimate "I'm just adding my email"
         // is one request per user per session — the per-IP cap exists to block
         // an attacker spraying targets, not to throttle the honest path.

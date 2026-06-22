@@ -18,7 +18,6 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
-import com.qleex.users.enums.ContactKind
 import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import org.springframework.data.domain.Page
@@ -53,14 +52,16 @@ class ClientNoteService(
             throw NotFoundException("Клиент не найден")
         }
 
-        // Gate: a real booking history with this master, OR this master's own STUB (T1.1 — an
-        // off-platform / imported client may have no booking yet, but the master must still be able
-        // to keep notes on it). Load the user only on the no-history branch.
+        // Gate: a real booking history with this master, OR a client THIS master created (T1.1 — an
+        // off-platform / imported client may have no booking yet, but the master must keep notes on
+        // it). created_by_master_id is set only by the creating master and PERSISTS through promotion
+        // (STUB→REGISTERED), so it's the durable ownership signal — don't also require STUB, else the
+        // master loses note access the instant they add a phone. Load the user only on the no-history branch.
         if (!bookingRepository.existsByMasterIdAndClientId(master.id!!, clientId)) {
             val client = userRepository.findById(clientId).orElseThrow { NotFoundException("Клиент не найден") }
-            val ownStub = client.contactKind == ContactKind.STUB && client.createdByMasterId == master.id &&
+            val ownClient = client.createdByMasterId == master.id &&
                 client.mergedIntoUserId == null // not a merged-away tombstone
-            if (!ownStub) throw BusinessRuleException("Нет истории записей с этим клиентом")
+            if (!ownClient) throw BusinessRuleException("Нет истории записей с этим клиентом")
         }
 
         // Validate birthday not in future
@@ -112,7 +113,7 @@ class ClientNoteService(
             )
         }
 
-        auditService.log("CLIENT_NOTE_UPSERT", user.id, "CLIENT_NOTE", note.id.toString())
+        auditService.log("CLIENT_NOTE_UPSERT", user.id, "CLIENT_NOTE", requireNotNull(note.id) { "persisted note has no id" }.toString())
 
         val tags = clientTagAssignmentRepository.findAllByMasterIdAndClientId(master.id!!, clientId)
             .map { TagDto(id = it.tag.id!!, name = it.tag.name, color = it.tag.color) }

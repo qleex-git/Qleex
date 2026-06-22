@@ -36,6 +36,7 @@ class ClientContactServiceTest {
     @Mock lateinit var userRepository: com.qleex.users.repository.UserRepository
     @Mock lateinit var userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository
     @Mock lateinit var masterProfileRepository: com.qleex.masters.repository.MasterProfileRepository
+    @Mock lateinit var bookingRepository: com.qleex.bookings.repository.BookingRepository
     @Mock lateinit var auditService: AuditService
     private val objectMapper = tools.jackson.databind.json.JsonMapper.builder().build()
 
@@ -50,7 +51,7 @@ class ClientContactServiceTest {
     fun setUp() {
         val master = MasterTestFixtures.masterProfile(user = masterUser, timezone = "Europe/Moscow", id = masterId)
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
-        service = ClientContactService(userRepository, userAuthIdentityRepository, masterProfileRepository, auditService, objectMapper)
+        service = ClientContactService(userRepository, userAuthIdentityRepository, masterProfileRepository, bookingRepository, auditService, objectMapper)
     }
 
     private fun stub() = testUser(id = stubId, role = Role.CLIENT).apply {
@@ -78,9 +79,11 @@ class ClientContactServiceTest {
     }
 
     @Test
-    fun `addPhone rejects with CLIENT_PHONE_TAKEN when the phone belongs to another user`() {
+    fun `addPhone rejects with CLIENT_PHONE_TAKEN + discloses id when the phone is another OF THIS MASTER'S clients`() {
         val s = stub()
+        // `other` is another client THIS master created → a merge is possible → the id is disclosed.
         val other = testUser(id = UUID.fromString("0000000a-0000-0000-0000-000000000000"), role = Role.CLIENT)
+            .apply { createdByMasterId = masterId }
         whenever(userRepository.findById(stubId)).thenReturn(Optional.of(s))
         whenever(
             userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(eq(AuthProvider.PHONE), eq("+79991234567"), any()),
@@ -91,6 +94,24 @@ class ClientContactServiceTest {
         assertEquals(other.id.toString(), ex.details?.get("existingClientId"))
         verify(userAuthIdentityRepository, never()).save(any())
         assertEquals(ContactKind.STUB, s.contactKind) // unchanged
+    }
+
+    @Test
+    fun `addPhone WITHHOLDS existingClientId when the phone belongs to a stranger (no enumeration leak)`() {
+        val s = stub()
+        // A global user the master has never served (no createdByMasterId, no booking) → no merge
+        // possible → the id must NOT be leaked (152-ФЗ minimisation / anti-enumeration).
+        val stranger = testUser(id = UUID.fromString("0000000b-0000-0000-0000-000000000000"), role = Role.CLIENT)
+        whenever(userRepository.findById(stubId)).thenReturn(Optional.of(s))
+        whenever(
+            userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(eq(AuthProvider.PHONE), eq("+79991234567"), any()),
+        ).thenReturn(UserAuthIdentity(user = stranger, provider = AuthProvider.PHONE, providerUserId = "+79991234567"))
+        whenever(bookingRepository.existsByMasterIdAndClientId(masterId, stranger.id!!)).thenReturn(false)
+
+        val ex = assertThrows(BusinessRuleException::class.java) { service.addPhone(masterUser, stubId, "+79991234567") }
+        assertEquals(ErrorCode.CLIENT_PHONE_TAKEN, ex.errorCode)
+        assertNull(ex.details) // no existingClientId disclosed for a stranger
+        verify(userAuthIdentityRepository, never()).save(any())
     }
 
     @Test
