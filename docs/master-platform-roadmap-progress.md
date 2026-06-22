@@ -166,8 +166,27 @@ C1 partial unique + waitlist/retention `converted_booking_id` ON DELETE SET NULL
 ### #13 — Граница / анти-выгорание (BE+FE) — детализирован (explore 2026-06-22): maxBookingsPerDay чисто аддитивен; «выходной» уже готов (DAY_OFF schedule-exception)
 maxBookingsPerDay + выходной + анти-овербукинг. 1 миграция (поля `MasterProfile`) + предикаты в `SlotEngine` + FE-настройка.
 
-### #11 — Складской учёт → истинная маржа (BE+FE) — НЕ детализирован (самый большой)
-Списание материалов + себестоимость. Подписка на `BookingCompleted`, BOM-таблицы, rollup в аналитику.
+### #11 — Складской учёт → истинная маржа (BE+FE)
+Детализирован explore 2026-06-22. **Полностью изолирован** (новый пакет `com.qleex.inventory`; `InventoryDeductionHandler`
+аддитивен через outbox-fanout — BookingService не трогаем; COGS в отдельной ledger-таблице, не колонкой на
+`BookingServiceItem`, который правит параллельная сессия → zero file-collision). Деньги — kopecks BIGINT (Long); количество —
+**integer milliunits** (1 unit = 1000, как kopecks; без float/BigDecimal). COGS = `unit_cost_kopecks * qty_milliunits / 1000`
+(Long, делим последним).
+- [x] **Инкр.1 — Инвентарь-модель + CRUD (BE)** ✅ — V45 (`inventory_items` master_id→master_profiles + `service_materials`
+  BOM service_id→master_services × item; CHECK + full FK-индексы (не partial, урок H5); `@Version` на stock) + entities +
+  repos + `InventoryService` (CRUD материалов + BOM per-service, master-scoped ownership, flag-gated; dedupe BOM-строк) +
+  `InventoryController` (`/app/masters/me/inventory`, MASTER) + DTOs (kopecks/milliunits integer, без float) +
+  `InventoryProperties` (`app.inventory.enabled` default OFF). 9 unit-тестов + V45 применяется чисто (real-PG int-test). ktlint-чисто.
+- [ ] **Инкр.2 — Списание на BookingCompleted (BE):** V46 `material_consumptions` ledger (booking_id→bookings ON DELETE
+  SET NULL, master_id, service_id, `material_cost_kopecks` snapshot, UNIQUE(booking_id,service_id)) + `InventoryDeductionHandler`
+  (BOOKING_COMPLETED/AUTO_COMPLETED → перезагрузка booking с serviceItems → per-item: BOM-стоимость → списать stock
+  (`@Version`) + записать consumption; **идемпотентно** existsByBookingId + UNIQUE-backstop). Flag-gated. +тесты.
+- [ ] **Инкр.3 — Истинная маржа в аналитике (BE):** `materialCostKopecksForMaster(period)` (зеркало `grossKopecksForMaster`,
+  по `consumed_at`/completed_at) + `materialCostKopecks`/`marginKopecks` в `MasterServiceBreakdownDto` + `MasterDashboardDto`;
+  margin = revenue − cost в Kotlin (не в SQL, по контракту BookingRevenueQueries). +тесты.
+- [ ] **Инкр.4 — FE:** `/master/inventory` (CRUD материалов, mirror services-page) + BOM-редактор per-service +
+  «Себестоимость»/«Маржа» колонки в `analytics/page.tsx` (DTO-поля авто-приходят из OpenAPI). routes.ts discipline
+  ([[feedback_new_page_routing_discipline]]). +тесты.
 
 ---
 

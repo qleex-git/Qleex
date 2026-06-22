@@ -1,0 +1,76 @@
+package com.qleex.inventory.dto
+
+import com.qleex.inventory.entity.InventoryItem
+import com.qleex.inventory.entity.ServiceMaterial
+import jakarta.validation.Valid
+import jakarta.validation.constraints.Min
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.NotNull
+import jakarta.validation.constraints.Size
+import java.util.UUID
+
+/**
+ * #11 inventory wire-format. Money in **kopecks** (Long; ₽ = kopecks/100 — material cost can be
+ * sub-ruble, so kopecks not whole-ruble Int), quantity in **milliunits** (Long; unit = milliunits/1000).
+ * The FE formats both; the contract stays integer-precise (no float).
+ */
+data class InventoryItemDto(
+    val id: UUID,
+    val name: String,
+    val unit: String,
+    val unitCostKopecks: Long,
+    val stockMilliunits: Long,
+    val lowStockThresholdMilliunits: Long?,
+    val lowStock: Boolean,
+    val isActive: Boolean,
+) {
+    companion object {
+        fun from(item: InventoryItem): InventoryItemDto {
+            val threshold = item.lowStockThresholdMilliunits
+            return InventoryItemDto(
+                id = item.id!!,
+                name = item.name,
+                unit = item.unit,
+                unitCostKopecks = item.unitCostKopecks,
+                stockMilliunits = item.stockMilliunits,
+                lowStockThresholdMilliunits = threshold,
+                lowStock = threshold != null && item.stockMilliunits <= threshold,
+                isActive = item.isActive,
+            )
+        }
+    }
+}
+
+data class UpsertInventoryItemDto(
+    @field:NotBlank @field:Size(max = 100) val name: String,
+    @field:NotBlank @field:Size(max = 20) val unit: String,
+    @field:Min(0) val unitCostKopecks: Long,
+    @field:Min(0) val stockMilliunits: Long,
+    @field:Min(0) val lowStockThresholdMilliunits: Long? = null,
+)
+
+data class ServiceMaterialDto(
+    val inventoryItemId: UUID,
+    val name: String,
+    val unit: String,
+    val quantityMilliunits: Long,
+) {
+    companion object {
+        fun from(sm: ServiceMaterial): ServiceMaterialDto = ServiceMaterialDto(
+            inventoryItemId = sm.inventoryItem.id!!,
+            name = sm.inventoryItem.name,
+            unit = sm.inventoryItem.unit,
+            quantityMilliunits = sm.quantityMilliunits,
+        )
+    }
+}
+
+/** Replace the whole BOM for a service with these lines (empty list clears it). */
+data class SetServiceMaterialsDto(
+    @field:Valid val materials: List<ServiceMaterialLine> = emptyList(),
+)
+
+data class ServiceMaterialLine(
+    @field:NotNull val inventoryItemId: UUID,
+    @field:Min(1) val quantityMilliunits: Long,
+)
