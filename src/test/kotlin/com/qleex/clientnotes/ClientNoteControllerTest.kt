@@ -34,6 +34,8 @@ class ClientNoteControllerTest {
 
     @MockitoBean lateinit var clientMergeService: ClientMergeService
 
+    @MockitoBean lateinit var pastVisitService: com.qleex.clientnotes.importing.PastVisitService
+
     @MockitoBean lateinit var clientExportService: ClientExportService
 
     @MockitoBean lateinit var clientLookupService: ClientLookupService

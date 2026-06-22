@@ -33,6 +33,7 @@ class ClientNoteController(
     private val clientNoteService: ClientNoteService,
     private val clientContactService: ClientContactService,
     private val clientMergeService: ClientMergeService,
+    private val pastVisitService: com.qleex.clientnotes.importing.PastVisitService,
     private val clientExportService: ClientExportService,
     private val clientLookupService: ClientLookupService,
     private val chatService: com.qleex.chat.ChatService,
@@ -125,6 +126,17 @@ class ClientNoteController(
     ): ResponseEntity<ApiResponse<Map<String, String>>> {
         clientMergeService.merge(user, stubId, survivorId)
         return ResponseEntity.ok(ApiResponse.success(mapOf("survivorId" to survivorId.toString())))
+    }
+
+    // T1.2 — manually record a client's past visit (digitize the paper book) → imported_visit(MANUAL).
+    @PostMapping("/clients/{clientId}/visits")
+    fun addPastVisit(
+        @AuthenticationPrincipal user: User,
+        @PathVariable clientId: UUID,
+        @Valid @RequestBody dto: com.qleex.clientnotes.importing.dto.AddPastVisitDto,
+    ): ResponseEntity<ApiResponse<Map<String, String>>> {
+        val visit = pastVisitService.addPastVisit(user, clientId, dto)
+        return ResponseEntity.ok(ApiResponse.success(mapOf("visitId" to requireNotNull(visit.id).toString())))
     }
 
     @GetMapping("/clients/birthdays")
