@@ -6,6 +6,7 @@ import com.qleex.clientnotes.importing.ClientImportService
 import com.qleex.clientnotes.importing.repository.ImportBatchRepository
 import com.qleex.common.exception.BusinessRuleException
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -59,5 +60,43 @@ class ClientImportCommitIntegrationTest : AbstractIntegrationTest() {
         assertThrows<BusinessRuleException> {
             clientImportService.commit(setup.masterUser, csv, "dup-key")
         }
+    }
+
+    @Test
+    fun `revertBatch deletes untouched import clients but keeps one with a booking, and is idempotent`() {
+        val setup = setupMasterWithSchedule()
+        val csv = """
+            name,phone
+            Откат ИмяОнли,
+            Откат Телефон,+79005554433
+        """.trimIndent().toByteArray()
+        val res = clientImportService.commit(setup.masterUser, csv, "revert-key")
+        assertEquals(2, res.created)
+
+        // Give the phone client a real booking → revert must KEEP it (FK RESTRICT + real activity).
+        val phoneClientId = clientNoteService
+            .getClientList(setup.masterUser, null, null, null, ClientSort.NAME_ASC, 0, 50)
+            .content.first { it.name == "Откат Телефон" }.clientId
+        dataSource.connection.use { c ->
+            c.createStatement().execute(
+                "INSERT INTO bookings (client_id, master_id, service_id, starts_at, ends_at, " +
+                    "service_price_snapshot_kopecks, deposit_percent_snapshot, booking_number, status) VALUES " +
+                    "('$phoneClientId','${setup.masterId}','${setup.serviceId}','2026-07-01T10:00:00Z','2026-07-01T11:00:00Z', 100000, 0, 990777, 'CONFIRMED')",
+            )
+        }
+
+        val revert = clientImportService.revertBatch(setup.masterUser, res.batchId)
+        assertEquals(1, revert.deleted, "the untouched name-only stub is deleted")
+        assertEquals(1, revert.skipped, "the booked phone client is kept")
+        assertFalse(revert.alreadyReverted)
+
+        // The untouched stub is gone from the CRM; the booked client remains.
+        val after = clientNoteService.getClientList(setup.masterUser, null, null, null, ClientSort.NAME_ASC, 0, 50)
+        val names = after.content.map { it.name }
+        assertFalse(names.contains("Откат ИмяОнли"), "untouched stub must be deleted; got $names")
+        assertTrue(names.contains("Откат Телефон"), "booked client must survive revert; got $names")
+
+        // Second revert is a no-op.
+        assertTrue(clientImportService.revertBatch(setup.masterUser, res.batchId).alreadyReverted)
     }
 }

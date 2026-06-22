@@ -7,6 +7,7 @@ import com.qleex.clientnotes.StubClientFactory
 import com.qleex.clientnotes.importing.dto.ImportPreviewDto
 import com.qleex.clientnotes.importing.dto.ImportPreviewRowDto
 import com.qleex.clientnotes.importing.dto.ImportResultDto
+import com.qleex.clientnotes.importing.dto.ImportRevertResultDto
 import com.qleex.clientnotes.importing.entity.ImportBatch
 import com.qleex.clientnotes.importing.enums.ImportRowAction
 import com.qleex.clientnotes.importing.enums.ImportSource
@@ -18,11 +19,14 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.UserRepository
+import jakarta.persistence.EntityManager
+import jakarta.persistence.PersistenceContext
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.ObjectMapper
 import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -49,6 +53,9 @@ class ClientImportService(
     private val objectMapper: ObjectMapper,
     private val redisTemplate: StringRedisTemplate,
 ) {
+
+    @PersistenceContext
+    private lateinit var em: EntityManager
 
     @Transactional(readOnly = true)
     fun preview(masterUser: User, bytes: ByteArray): ImportPreviewDto {
@@ -180,4 +187,63 @@ class ClientImportService(
             importDedupRepository.findExistingClientPhones(masterId, phones)
                 .associate { (it[0] as String) to (it[1] as UUID) }
         }
+
+    /**
+     * T1.2 — one-shot revert: delete the clients an import batch created that are still UNTOUCHED
+     * since the import. A single FK-safe DELETE skips any client that has a row in ANY client_id table
+     * (booking / note / manual visit / recurring / waitlist / review / … — the authoritative
+     * [com.qleex.clientnotes.ClientMergeService] list), a verified login (the real owner claimed the
+     * phone), or a merge tombstone — deleting those would destroy real data or hit an FK RESTRICT.
+     * Idempotent: a second revert is a no-op. Master-scoped (own batch only).
+     */
+    @Transactional
+    fun revertBatch(masterUser: User, batchId: UUID): ImportRevertResultDto {
+        if (!importProperties.enabled) throw BusinessRuleException("Импорт клиентов отключён")
+        val masterId = resolveMasterId(masterUser)
+        val batch = importBatchRepository.findByIdAndMasterId(batchId, masterId)
+            ?: throw NotFoundException("Импорт не найден")
+        if (batch.revertedAt != null) {
+            return ImportRevertResultDto(batchId, deleted = 0, skipped = userRepository.countByImportBatchId(batchId).toInt(), alreadyReverted = true)
+        }
+
+        val deleted = em.createNativeQuery(REVERT_DELETE_SQL).setParameter("batchId", batchId).executeUpdate()
+        // Survivors (still tagged with this batch) are the clients kept because of post-import activity.
+        val skipped = userRepository.countByImportBatchId(batchId).toInt()
+
+        batch.revertedAt = Instant.now()
+        importBatchRepository.save(batch)
+        auditService.log(
+            "CLIENT_BASE_IMPORT_REVERTED", masterUser.id, "IMPORT_BATCH", batchId.toString(),
+            objectMapper.writeValueAsString(
+                mapOf("masterId" to masterId.toString(), "deleted" to deleted.toString(), "skipped" to skipped.toString()),
+            ),
+        )
+        return ImportRevertResultDto(batchId, deleted, skipped, alreadyReverted = false)
+    }
+
+    private companion object {
+        // Delete import-created clients UNTOUCHED since the import. Every client_id table is guarded
+        // (NOT EXISTS) so the DELETE never violates a RESTRICT/NO-ACTION FK (bookings, client_packages,
+        // …) and never cascade-removes real post-import data (notes, manual visits, …); a verified
+        // login or a merge tombstone also keeps the row. The only thing that cascades on delete is the
+        // unverified PHONE identity the import created (user_auth_identities ON DELETE CASCADE).
+        const val REVERT_DELETE_SQL = """
+            DELETE FROM users u
+            WHERE u.import_batch_id = :batchId
+              AND u.merged_into_user_id IS NULL
+              AND NOT EXISTS (SELECT 1 FROM bookings t WHERE t.client_id = u.id)
+              AND NOT EXISTS (SELECT 1 FROM booking_intents t WHERE t.client_id = u.id)
+              AND NOT EXISTS (SELECT 1 FROM booking_chat_threads t WHERE t.client_id = u.id)
+              AND NOT EXISTS (SELECT 1 FROM client_notes t WHERE t.client_id = u.id)
+              AND NOT EXISTS (SELECT 1 FROM client_packages t WHERE t.client_id = u.id)
+              AND NOT EXISTS (SELECT 1 FROM client_tag_assignments t WHERE t.client_id = u.id)
+              AND NOT EXISTS (SELECT 1 FROM imported_visit t WHERE t.client_id = u.id)
+              AND NOT EXISTS (SELECT 1 FROM recurring_bookings t WHERE t.client_id = u.id)
+              AND NOT EXISTS (SELECT 1 FROM retention_reminders t WHERE t.client_id = u.id)
+              AND NOT EXISTS (SELECT 1 FROM reviews t WHERE t.client_id = u.id)
+              AND NOT EXISTS (SELECT 1 FROM visit_photos t WHERE t.client_id = u.id)
+              AND NOT EXISTS (SELECT 1 FROM waitlist_entries t WHERE t.client_id = u.id)
+              AND NOT EXISTS (SELECT 1 FROM user_auth_identities i WHERE i.user_id = u.id AND i.verified = true)
+        """
+    }
 }

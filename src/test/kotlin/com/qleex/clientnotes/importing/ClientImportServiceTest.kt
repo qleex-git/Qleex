@@ -5,9 +5,11 @@ import com.qleex.auth.registration.RegistrationService
 import com.qleex.clientnotes.StubClientFactory
 import com.qleex.clientnotes.importing.entity.ImportBatch
 import com.qleex.clientnotes.importing.enums.ImportRowAction
+import com.qleex.clientnotes.importing.enums.ImportSource
 import com.qleex.clientnotes.importing.repository.ImportBatchRepository
 import com.qleex.clientnotes.importing.repository.ImportDedupRepository
 import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
 import com.qleex.fixtures.MasterTestFixtures
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.testUser
@@ -15,6 +17,7 @@ import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserRepository
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -32,6 +35,7 @@ import org.mockito.quality.Strictness
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.data.redis.core.ValueOperations
 import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
@@ -202,6 +206,34 @@ class ClientImportServiceTest {
         assertThrows<BusinessRuleException> {
             service().commit(masterUser, "name,phone\nА,+79001110000".toByteArray(), "  ")
         }
+        verify(importBatchRepository, never()).save(any())
+    }
+
+    // ───────────────────────── revert ─────────────────────────
+
+    @Test
+    fun `revertBatch throws when the import flag is OFF`() {
+        assertThrows<BusinessRuleException> { service(enabled = false).revertBatch(masterUser, batchId) }
+        verify(importBatchRepository, never()).save(any())
+    }
+
+    @Test
+    fun `revertBatch throws NotFound for an unknown or foreign batch`() {
+        whenever(importBatchRepository.findByIdAndMasterId(batchId, masterId)).thenReturn(null)
+        assertThrows<NotFoundException> { service().revertBatch(masterUser, batchId) }
+    }
+
+    @Test
+    fun `revertBatch is idempotent — an already-reverted batch is a no-op`() {
+        whenever(importBatchRepository.findByIdAndMasterId(batchId, masterId))
+            .thenReturn(ImportBatch(masterId = masterId, source = ImportSource.CSV, revertedAt = Instant.now(), id = batchId))
+        whenever(userRepository.countByImportBatchId(batchId)).thenReturn(3L)
+
+        val result = service().revertBatch(masterUser, batchId)
+
+        assertTrue(result.alreadyReverted)
+        assertEquals(0, result.deleted)
+        assertEquals(3, result.skipped)
         verify(importBatchRepository, never()).save(any())
     }
 }

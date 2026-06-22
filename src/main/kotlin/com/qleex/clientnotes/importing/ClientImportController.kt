@@ -2,6 +2,7 @@ package com.qleex.clientnotes.importing
 
 import com.qleex.clientnotes.importing.dto.ImportPreviewDto
 import com.qleex.clientnotes.importing.dto.ImportResultDto
+import com.qleex.clientnotes.importing.dto.ImportRevertResultDto
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ApiResponse
 import com.qleex.users.entity.User
@@ -9,11 +10,13 @@ import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
+import java.util.UUID
 
 /**
  * T1.2 — client-base import for masters. First (and currently only) backend multipart endpoint;
@@ -50,4 +53,15 @@ class ClientImportController(
         if (file.isEmpty) throw BusinessRuleException("Файл не выбран")
         return ResponseEntity.ok(ApiResponse.success(clientImportService.commit(user, file.bytes, idempotencyKey)))
     }
+
+    /**
+     * One-shot revert of an import batch — deletes only the clients it created that are still untouched
+     * since the import (a booking / note / manual visit / verified login keeps them). Idempotent.
+     */
+    @PostMapping("/{batchId}/revert")
+    fun revert(
+        @AuthenticationPrincipal user: User,
+        @PathVariable batchId: UUID,
+    ): ResponseEntity<ApiResponse<ImportRevertResultDto>> =
+        ResponseEntity.ok(ApiResponse.success(clientImportService.revertBatch(user, batchId)))
 }
