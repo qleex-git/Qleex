@@ -205,6 +205,11 @@ class User(
     @Column(name = "merged_into_user_id")
     var mergedIntoUserId: UUID? = null,
 
+    /** T1.2 — the client-import batch that created this client (null unless created by an import).
+     *  Lets revert-batch find exactly the rows a batch created. See ClientImportService. */
+    @Column(name = "import_batch_id")
+    var importBatchId: UUID? = null,
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     val id: UUID? = null,

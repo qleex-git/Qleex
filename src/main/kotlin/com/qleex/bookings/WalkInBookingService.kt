@@ -11,6 +11,7 @@ import com.qleex.bookings.entity.BookingServiceItem
 import com.qleex.bookings.enums.BookingSource
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.clientnotes.StubClientFactory
 import com.qleex.clientnotes.StubContactProperties
 import com.qleex.common.TextNormalizer
 import com.qleex.common.exception.BusinessRuleException
@@ -20,8 +21,6 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
-import com.qleex.users.enums.ContactKind
-import com.qleex.users.enums.Role
 import com.qleex.users.repository.UserRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
@@ -58,6 +57,7 @@ class WalkInBookingService(
     private val registrationService: RegistrationService,
     private val userRepository: UserRepository,
     private val stubContactProperties: StubContactProperties,
+    private val stubClientFactory: StubClientFactory,
     private val auditService: AuditService,
     private val meterRegistry: MeterRegistry,
     private val objectMapper: ObjectMapper,
@@ -222,36 +222,9 @@ class WalkInBookingService(
             if (!stubContactProperties.enabled) {
                 throw BusinessRuleException("Укажите телефон клиента или выберите из списка")
             }
-            return createNameOnlyStub(masterId, normalizedName) to true
+            return stubClientFactory.createNameOnlyStub(masterId, normalizedName) to true
         }
 
         throw BusinessRuleException("Укажите телефон клиента, имя или выберите из списка")
-    }
-
-    /**
-     * Create a name-only STUB client (T1.1) bounded by a per-master active-stub cap. Anti-abuse:
-     * the name-only path has no phone-uniqueness, so without a cap a master could create unbounded
-     * `users` rows. The stub has NO UserAuthIdentity → cannot authenticate by construction.
-     */
-    private fun createNameOnlyStub(masterId: UUID, name: String): User {
-        val active = userRepository
-            .countByCreatedByMasterIdAndContactKindAndMergedIntoUserIdIsNull(masterId, ContactKind.STUB)
-        if (active >= stubContactProperties.maxActiveStubsPerMaster) {
-            throw BusinessRuleException(
-                "Достигнут лимит клиентов без телефона (${stubContactProperties.maxActiveStubsPerMaster}). " +
-                    "Добавьте телефон существующим или объедините дубли.",
-            )
-        }
-        val stub = userRepository.save(
-            User(
-                role = Role.CLIENT,
-                accountContext = AccountContext.CLIENT,
-                name = name,
-                contactKind = ContactKind.STUB,
-                createdByMasterId = masterId,
-            ),
-        )
-        meterRegistry.counter("clients.stub_created", "kind", "name_only").increment()
-        return stub
     }
 }

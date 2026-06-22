@@ -1,12 +1,19 @@
 package com.qleex.clientnotes.importing
 
+import com.qleex.audit.AuditService
+import com.qleex.auth.registration.RegistrationService
+import com.qleex.clientnotes.StubClientFactory
+import com.qleex.clientnotes.importing.entity.ImportBatch
 import com.qleex.clientnotes.importing.enums.ImportRowAction
+import com.qleex.clientnotes.importing.repository.ImportBatchRepository
 import com.qleex.clientnotes.importing.repository.ImportDedupRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.fixtures.MasterTestFixtures
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.testUser
+import com.qleex.users.enums.AuthProvider
 import com.qleex.users.enums.Role
+import com.qleex.users.repository.UserRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -16,11 +23,15 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.data.redis.core.ValueOperations
+import java.time.Duration
 import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
@@ -29,11 +40,20 @@ class ClientImportServiceTest {
 
     @Mock lateinit var importDedupRepository: ImportDedupRepository
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
+    @Mock lateinit var registrationService: RegistrationService
+    @Mock lateinit var stubClientFactory: StubClientFactory
+    @Mock lateinit var importBatchRepository: ImportBatchRepository
+    @Mock lateinit var userRepository: UserRepository
+    @Mock lateinit var auditService: AuditService
+    @Mock lateinit var redisTemplate: StringRedisTemplate
+    @Mock lateinit var valueOps: ValueOperations<String, String>
+    private val objectMapper = tools.jackson.databind.json.JsonMapper.builder().build()
 
     private val parser = CsvClientParser()
     private val masterUserId = UUID.fromString("00000000-0000-0000-0000-000000000002")
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
     private val existingClientId = UUID.fromString("00000000-0000-0000-0000-0000000000cc")
+    private val batchId = UUID.fromString("00000000-0000-0000-0000-0000000000ba")
     private val masterUser = testUser(id = masterUserId, role = Role.MASTER)
 
     @BeforeEach
@@ -42,12 +62,15 @@ class ClientImportServiceTest {
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
     }
 
-    private fun service(enabled: Boolean = true) =
-        ClientImportService(parser, importDedupRepository, masterProfileRepository, ImportProperties(enabled = enabled))
+    private fun service(enabled: Boolean = true) = ClientImportService(
+        parser, importDedupRepository, masterProfileRepository, ImportProperties(enabled = enabled),
+        registrationService, stubClientFactory, importBatchRepository, userRepository, auditService, objectMapper, redisTemplate,
+    )
+
+    // ───────────────────────── preview ─────────────────────────
 
     @Test
     fun `preview classifies CREATE LINK_EXISTING DUPLICATE_IN_FILE and SKIP`() {
-        // Борис's phone is already this master's client → LINK_EXISTING.
         whenever(importDedupRepository.findExistingClientPhones(eq(masterId), any()))
             .thenReturn(listOf(arrayOf<Any>("+79002223344", existingClientId)))
 
@@ -78,8 +101,6 @@ class ClientImportServiceTest {
 
     @Test
     fun `a phone already in the DB that also repeats in the file links once then flags repeats as duplicates`() {
-        // Regression: the 1st occurrence LINKs; the 2nd+ must be DUPLICATE_IN_FILE, not extra LINKs
-        // (the old ordering recorded the phone in seenInFile only on the CREATE path → over-counted).
         whenever(importDedupRepository.findExistingClientPhones(eq(masterId), any()))
             .thenReturn(listOf(arrayOf<Any>("+79002223344", existingClientId)))
 
@@ -88,7 +109,7 @@ class ClientImportServiceTest {
         val preview = service().preview(masterUser, csv)
 
         assertEquals(1, preview.toLink)
-        assertEquals(2, preview.toSkip) // the two repeats (DUPLICATE_IN_FILE count toward toSkip)
+        assertEquals(2, preview.toSkip)
         assertEquals(0, preview.toCreate)
         assertEquals(ImportRowAction.LINK_EXISTING, preview.rows[0].action)
         assertEquals(existingClientId, preview.rows[0].existingClientId)
@@ -98,10 +119,7 @@ class ClientImportServiceTest {
 
     @Test
     fun `preview skips the dedup query when there are no phones`() {
-        val csv = "name\nАнна\nБорис".toByteArray()
-
-        val preview = service().preview(masterUser, csv)
-
+        val preview = service().preview(masterUser, "name\nАнна\nБорис".toByteArray())
         assertEquals(2, preview.toCreate)
         verify(importDedupRepository, never()).findExistingClientPhones(any(), any())
     }
@@ -112,5 +130,78 @@ class ClientImportServiceTest {
             service(enabled = false).preview(masterUser, "name,phone\nАнна,+79001112233".toByteArray())
         }
         verify(importDedupRepository, never()).findExistingClientPhones(any(), any())
+    }
+
+    // ───────────────────────── commit ─────────────────────────
+
+    private fun stubRedisAcquire(acquired: Boolean) {
+        whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
+        whenever(valueOps.setIfAbsent(any(), any(), any<Duration>())).thenReturn(acquired)
+    }
+
+    @Test
+    fun `commit creates new-phone + name-only clients, links existing, skips dup-existing-empty`() {
+        stubRedisAcquire(true)
+        whenever(importDedupRepository.findExistingClientPhones(eq(masterId), any()))
+            .thenReturn(listOf(arrayOf<Any>("+79002220000", existingClientId)))
+        whenever(registrationService.findOrCreateUser(eq(AuthProvider.PHONE), eq("+79001110000"), any()))
+            .thenReturn(testUser(id = UUID.randomUUID(), role = Role.CLIENT) to true) // brand new
+        whenever(registrationService.findOrCreateUser(eq(AuthProvider.PHONE), eq("+79003330000"), any()))
+            .thenReturn(testUser(id = UUID.randomUUID(), role = Role.CLIENT) to false) // existing global account
+        whenever(stubClientFactory.createNameOnlyStub(eq(masterId), any(), anyOrNull()))
+            .thenReturn(testUser(id = UUID.randomUUID(), role = Role.CLIENT))
+        whenever(userRepository.save(any())).thenAnswer { it.arguments[0] }
+        whenever(importBatchRepository.save(any<ImportBatch>())).thenAnswer { inv ->
+            val b = inv.arguments[0] as ImportBatch
+            ImportBatch(masterId = b.masterId, source = b.source, createdCount = b.createdCount, id = b.id ?: batchId)
+        }
+
+        val csv = """
+            name,phone,email
+            Новый,+79001110000,
+            Существ,+79002220000,
+            Дубль,+79001110000,
+            Безтел,,
+            Чужой,+79003330000,
+            ,,only@x.ru
+        """.trimIndent().toByteArray()
+
+        val result = service().commit(masterUser, csv, "idem-key-1")
+
+        assertEquals(batchId, result.batchId)
+        assertEquals(2, result.created) // Новый (new phone) + Безтел (name-only)
+        assertEquals(1, result.linked) // Существ
+        assertEquals(1, result.skippedExistingAccount) // Чужой (existing global account, not adopted)
+        assertEquals(1, result.skippedDuplicateInFile) // Дубль
+        assertEquals(1, result.skippedEmpty) // email-only row
+        verify(userRepository).save(any()) // only the one brand-new phone client is saved here
+        verify(stubClientFactory).createNameOnlyStub(eq(masterId), eq("Безтел"), eq(batchId))
+        verify(auditService).log(eq("CLIENT_BASE_IMPORTED"), eq(masterUserId), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
+    }
+
+    @Test
+    fun `commit is idempotent — a second submit with the same key is rejected, no batch created`() {
+        stubRedisAcquire(false) // key already held → this is the re-submit
+        assertThrows<BusinessRuleException> {
+            service().commit(masterUser, "name,phone\nАнна,+79001110000".toByteArray(), "idem-key-1")
+        }
+        verify(importBatchRepository, never()).save(any())
+        verify(registrationService, never()).findOrCreateUser(any(), any(), any())
+    }
+
+    @Test
+    fun `commit throws when the import flag is OFF`() {
+        assertThrows<BusinessRuleException> {
+            service(enabled = false).commit(masterUser, "name,phone\nА,+79001110000".toByteArray(), "k")
+        }
+        verify(importBatchRepository, never()).save(any())
+    }
+
+    @Test
+    fun `commit rejects a blank idempotency key`() {
+        assertThrows<BusinessRuleException> {
+            service().commit(masterUser, "name,phone\nА,+79001110000".toByteArray(), "  ")
+        }
+        verify(importBatchRepository, never()).save(any())
     }
 }

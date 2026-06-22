@@ -1,0 +1,63 @@
+package com.qleex.integration
+
+import com.qleex.clientnotes.ClientNoteService
+import com.qleex.clientnotes.enums.ClientSort
+import com.qleex.clientnotes.importing.ClientImportService
+import com.qleex.clientnotes.importing.repository.ImportBatchRepository
+import com.qleex.common.exception.BusinessRuleException
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.test.context.TestPropertySource
+
+/**
+ * T1.2 — end-to-end import COMMIT on real PG + Redis: a CSV with a name-only contact and a new-phone
+ * contact creates both, persists the batch, and BOTH surface in the CRM (via the read-model's
+ * created_by stream — they have no booking/visit yet). Plus the Redis idempotency guard.
+ */
+@TestPropertySource(properties = ["app.clients.import.enabled=true"])
+class ClientImportCommitIntegrationTest : AbstractIntegrationTest() {
+
+    @Autowired lateinit var clientImportService: ClientImportService
+    @Autowired lateinit var clientNoteService: ClientNoteService
+    @Autowired lateinit var importBatchRepository: ImportBatchRepository
+
+    @Test
+    fun `commit creates a name-only stub + a new-phone client and both surface in the CRM`() {
+        val setup = setupMasterWithSchedule()
+        val csv = """
+            name,phone
+            Импорт ИмяОнли,
+            Импорт Телефон,+79008887766
+        """.trimIndent().toByteArray()
+
+        val result = clientImportService.commit(setup.masterUser, csv, "commit-key-1")
+
+        assertEquals(2, result.created)
+        val batch = importBatchRepository.findById(result.batchId).orElseThrow()
+        assertEquals(2, batch.createdCount, "batch records the created count")
+
+        // Both appear in the CRM list via the created_by read-model stream, with 0 visits.
+        val page = clientNoteService.getClientList(setup.masterUser, null, null, null, ClientSort.NAME_ASC, 0, 50)
+        val names = page.content.map { it.name }
+        assertTrue(names.contains("Импорт ИмяОнли"), "name-only stub must appear in CRM; got $names")
+        assertTrue(names.contains("Импорт Телефон"), "new-phone client must appear in CRM; got $names")
+        assertEquals(0L, page.content.first { it.name == "Импорт Телефон" }.totalVisits.toLong())
+    }
+
+    @Test
+    fun `commit is idempotent — re-submitting the same key is rejected`() {
+        val setup = setupMasterWithSchedule()
+        val csv = "name,phone\nИдемп Клиент,+79001230000".toByteArray()
+
+        val first = clientImportService.commit(setup.masterUser, csv, "dup-key")
+        assertEquals(1, first.created)
+
+        // Same (masterId, key) → the SETNX guard rejects the re-submit (no double-create).
+        assertThrows<BusinessRuleException> {
+            clientImportService.commit(setup.masterUser, csv, "dup-key")
+        }
+    }
+}

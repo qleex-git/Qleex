@@ -59,6 +59,14 @@ class BookingClientListRepositoryImpl : BookingClientListRepository {
                 UNION ALL
                 SELECT client_id, price_kopecks, starts_at, starts_at
                 FROM imported_visit WHERE master_id = :masterId
+                UNION ALL
+                -- T1.2 — every client THIS master created (imported / name-only stub), so a contact
+                -- with no booking and no imported visit still appears (visits=0, sorts last). The
+                -- all-NULL activity row is dropped from COUNT/MAX by GROUP BY, so it never disturbs an
+                -- active client's aggregates; it only ensures the row exists. Indexed by
+                -- idx_users_created_by_master_all (V48).
+                SELECT id, 0, NULL::timestamptz, NULL::timestamptz
+                FROM users WHERE created_by_master_id = :masterId AND merged_into_user_id IS NULL
             ),
             agg AS (
                 SELECT client_id,

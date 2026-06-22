@@ -1,6 +1,7 @@
 package com.qleex.clientnotes.importing
 
 import com.qleex.clientnotes.importing.dto.ImportPreviewDto
+import com.qleex.clientnotes.importing.dto.ImportResultDto
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ApiResponse
 import com.qleex.users.entity.User
@@ -33,5 +34,20 @@ class ClientImportController(
     ): ResponseEntity<ApiResponse<ImportPreviewDto>> {
         if (file.isEmpty) throw BusinessRuleException("Файл не выбран")
         return ResponseEntity.ok(ApiResponse.success(clientImportService.preview(user, file.bytes)))
+    }
+
+    /**
+     * Commit the import — creates clients under an import_batch. `idempotencyKey` (a per-attempt UUID
+     * from the client) makes a double-submit a no-op (rejected), which matters because name-only stubs
+     * have no phone to dedup. Dry-run [preview] first.
+     */
+    @PostMapping("/commit", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
+    fun commit(
+        @AuthenticationPrincipal user: User,
+        @RequestParam("file") file: MultipartFile,
+        @RequestParam("idempotencyKey") idempotencyKey: String,
+    ): ResponseEntity<ApiResponse<ImportResultDto>> {
+        if (file.isEmpty) throw BusinessRuleException("Файл не выбран")
+        return ResponseEntity.ok(ApiResponse.success(clientImportService.commit(user, file.bytes, idempotencyKey)))
     }
 }

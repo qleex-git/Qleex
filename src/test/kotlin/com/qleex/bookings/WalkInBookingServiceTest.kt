@@ -88,7 +88,11 @@ class WalkInBookingServiceTest {
     private fun buildService(stubProps: StubContactProperties = StubContactProperties()) =
         WalkInBookingService(
             bookingRepository, masterProfileRepository, salonMasterRepository, serviceBundleResolver, slotAvailabilityService,
-            enrichment, registrationService, userRepository, stubProps, auditService, meterRegistry, objectMapper, clock,
+            enrichment, registrationService, userRepository, stubProps,
+            // Real factory from the same mocks → behavior-preserving: the name-only-stub path still
+            // goes through userRepository.countBy/save + meterRegistry exactly as before the extraction.
+            com.qleex.clientnotes.StubClientFactory(userRepository, stubProps, meterRegistry),
+            auditService, meterRegistry, objectMapper, clock,
         )
 
     @BeforeEach
