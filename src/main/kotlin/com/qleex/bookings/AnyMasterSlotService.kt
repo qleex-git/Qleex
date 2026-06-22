@@ -139,6 +139,7 @@ class AnyMasterSlotService(
                     bufferSeconds = master.bufferMinutes * 60L,
                     vacationStart = master.vacationStart,
                     vacationEnd = master.vacationEnd,
+                    maxBookingsPerDay = master.effectiveDailyBookingCap, // feature #13
                 )
             )
         }

@@ -167,6 +167,30 @@ class RescheduleSuggestionServiceTest {
     }
 
     @Test
+    fun `getSuggestions hides a scheduled day already at the daily cap (feature 13)`() {
+        // Tuesday (the only scheduled day) already holds one booking. The rescheduled booking is on
+        // Monday (unscheduled) so it only supplies master/service and never competes on Tuesday.
+        val master = testProfile().apply { maxBookingsPerDay = 1 }
+        val svc = testMasterService(master, durationMinutes = 60)
+        setupMocks(
+            schedules = listOf(schedule(master, DayOfWeek.TUESDAY)),
+            bookings = listOf(
+                testBooking(master, svc,
+                    startsAt = Instant.parse("2026-03-17T10:00:00Z"),
+                    endsAt = Instant.parse("2026-03-17T11:00:00Z")),
+            ),
+        )
+        val rescheduled = testBooking(master, svc,
+            startsAt = Instant.parse("2026-03-16T12:00:00Z"),
+            endsAt = Instant.parse("2026-03-16T13:00:00Z"))
+
+        assertTrue(service.getSuggestions(rescheduled).isEmpty()) // Tuesday at cap=1 → no suggestions
+
+        master.maxBookingsPerDay = 2
+        assertTrue(service.getSuggestions(rescheduled).isNotEmpty()) // cap=2 → Tuesday has room
+    }
+
+    @Test
     fun `getSuggestions excludes current booking slot`() {
         val master = testProfile()
         val svc = testMasterService(master, durationMinutes = 60)

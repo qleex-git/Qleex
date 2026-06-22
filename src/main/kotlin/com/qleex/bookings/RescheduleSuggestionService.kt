@@ -71,6 +71,11 @@ class RescheduleSuggestionService(
             exceptionsByDate = exceptions,
             bookings = bookings,
             timeBlocks = timeBlocks,
+            // feature #13 — hide full days from reschedule suggestions. NB: this counts ALL of a
+            // day's bookings incl. the one being rescheduled, so same-day suggestions are suppressed
+            // when the current day is itself at cap (you'd move to another day anyway); the write-side
+            // reject does the exact within-day net-zero check via excludeBookingId.
+            maxBookingsPerDay = master.effectiveDailyBookingCap,
         )
 
         val suggestions = mutableListOf<SlotDto>()

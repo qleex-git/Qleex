@@ -77,6 +77,7 @@ class WaitlistMatchingService(
                 exceptionsByDate = exceptionsByDate,
                 bookings = bookingSlices,
                 timeBlocks = blockSlices,
+                maxBookingsPerDay = master.effectiveDailyBookingCap, // feature #13
             )
 
             val slots = slotEngine.findSlotsForDay(ctx, date)

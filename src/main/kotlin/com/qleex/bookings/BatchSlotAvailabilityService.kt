@@ -28,6 +28,8 @@ data class MasterSlotProbe(
     val bufferSeconds: Long,
     val vacationStart: LocalDate?,
     val vacationEnd: LocalDate?,
+    // feature #13 — daily cap (= master.effectiveDailyBookingCap; null = unlimited/salon/not-set).
+    val maxBookingsPerDay: Int? = null,
 )
 
 /**
@@ -101,6 +103,7 @@ class BatchSlotAvailabilityService(
                 exceptionsByDate = exceptions.associateBy { it.exceptionDate },
                 bookings = bookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
                 timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) },
+                maxBookingsPerDay = probe.maxBookingsPerDay,
             )
 
             mid to slotEngine.findSlotsForDay(ctx, date)

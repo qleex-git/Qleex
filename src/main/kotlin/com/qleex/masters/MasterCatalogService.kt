@@ -221,6 +221,9 @@ class MasterCatalogService(
                 bufferSeconds = proj.getBufferMinutes() * 60L,
                 vacationStart = proj.getVacationStart(),
                 vacationEnd = proj.getVacationEnd(),
+                // TODO feature #13 — catalog availability does not yet honour the daily cap; the
+                // MasterSearchProjection would need getMaxBookingsPerDay()+getProfileType() (effective
+                // = individual-only). Deferred (forward-looking surface); /slots + write-guard backstop.
             )
         }
 

@@ -81,6 +81,7 @@ class NextSlotService(
             bookings = bookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
             timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) },
             minLeadTimeMinutes = master.minAdvanceMinutes.toLong(),
+            maxBookingsPerDay = master.effectiveDailyBookingCap, // feature #13
         )
 
         return slotEngine.findFirstSlot(ctx, today, MAX_LOOKAHEAD_DAYS)
@@ -151,6 +152,9 @@ class NextSlotService(
                 exceptionsByDate = exceptions.associateBy { it.exceptionDate },
                 bookings = bookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
                 timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) },
+                // TODO feature #13 — the catalog "next available date" does not yet honour the daily
+                // cap (would need a per-master cap map threaded in from MasterCatalogService). Lowest-
+                // impact surface (forward-looking next-date); /slots + the write-guard backstop it.
             )
 
             slotEngine.findFirstSlot(ctx, today, MAX_LOOKAHEAD_DAYS)?.startsAt
