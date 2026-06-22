@@ -1,5 +1,6 @@
 package com.qleex.admin
 
+import com.qleex.common.CsvSanitizer
 import com.qleex.salons.SalonService
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
@@ -52,17 +53,17 @@ class AdminSalonExportController(
                 .forEach { salon ->
                     append(
                         listOf(
-                            csvEscape(salon.name),
-                            csvEscape(salon.address ?: ""),
-                            csvEscape(salon.city ?: ""),
+                            CsvSanitizer.field(salon.name, ','),
+                            CsvSanitizer.field(salon.address ?: "", ','),
+                            CsvSanitizer.field(salon.city ?: "", ','),
                             salon.latitude?.toString() ?: "",
                             salon.longitude?.toString() ?: "",
                             "", // phone — filled by staff
                             "", // hours — filled by staff
                             "BEAUTY", // default category
                             salon.precisionLevel.name,
-                            csvEscape(salon.landmark ?: ""),
-                            csvEscape(salon.description ?: ""),
+                            CsvSanitizer.field(salon.landmark ?: "", ','),
+                            CsvSanitizer.field(salon.description ?: "", ','),
                         ).joinToString(","),
                     )
                     append('\n')
@@ -106,13 +107,6 @@ class AdminSalonExportController(
      * RFC 4180 minimum: wrap in quotes + double internal quotes if the
      * field contains a comma, double-quote, newline, or leading whitespace.
      */
-    private fun csvEscape(value: String): String {
-        if (value.isEmpty()) return ""
-        val needsQuoting = value.any { it == ',' || it == '"' || it == '\n' || it == '\r' } ||
-            value.first().isWhitespace() || value.last().isWhitespace()
-        return if (needsQuoting) "\"${value.replace("\"", "\"\"")}\"" else value
-    }
-
     companion object {
         private const val HEADER_ROW =
             "name,address,city,latitude,longitude,phone,hours,category,precision,landmark,description"

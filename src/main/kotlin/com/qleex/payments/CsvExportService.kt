@@ -1,6 +1,7 @@
 package com.qleex.payments
 
 import com.qleex.audit.AuditService
+import com.qleex.common.CsvSanitizer
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ErrorCode
@@ -60,7 +61,16 @@ class CsvExportService(
         for (row in rows) {
             val date = row.getUpdatedAt().atZone(zone).format(dateFmt)
             val client = maskClientName(row.getClientName())
-            sb.appendLine("$date;${row.getServiceNames()};$client;${row.getAmountKopecks() / 100};${row.getPlatformFeeKopecks() / 100};${row.getMasterPayoutKopecks() / 100}")
+            // CSV-injection-safe: service names (master-controlled) and client name pass through
+            // CsvSanitizer, which neutralizes a leading = + - @ and quotes the delimiter.
+            sb.appendLine(
+                listOf(
+                    date, row.getServiceNames(), client,
+                    (row.getAmountKopecks() / 100).toString(),
+                    (row.getPlatformFeeKopecks() / 100).toString(),
+                    (row.getMasterPayoutKopecks() / 100).toString(),
+                ).joinToString(";") { CsvSanitizer.field(it) },
+            )
         }
         return sb.toString().toByteArray(Charsets.UTF_8)
     }

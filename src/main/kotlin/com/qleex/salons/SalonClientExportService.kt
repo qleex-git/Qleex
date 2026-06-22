@@ -1,6 +1,7 @@
 package com.qleex.salons
 
 import com.qleex.clientnotes.ClientCrmAssembler
+import com.qleex.common.CsvSanitizer
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
@@ -83,10 +84,15 @@ class SalonClientExportService(
             val lastVisit = client.lastVisitAt?.let { DATE_FORMAT.format(it.atZone(ZoneOffset.UTC).toLocalDate()) } ?: ""
             val birthday = client.birthday?.let { DATE_FORMAT.format(it) } ?: ""
             val rating = client.internalRating?.toString() ?: ""
-            val note = client.note?.take(200)?.replace(";", ",")?.replace("\n", " ") ?: ""
-            val name = (client.clientName ?: "").replace(";", ",")
+            val note = client.note?.take(200) ?: ""
+            val name = client.clientName ?: ""
 
-            sb.appendLine("$name;$phone;$email;$tags;$segment;${client.totalVisits};$lastVisit;$birthday;$rating;$note")
+            // CSV-injection-safe: every cell neutralized + properly quoted via CsvSanitizer. The old
+            // lossy ';'→',' / '\n'→' ' munging is dropped — quoting preserves the data losslessly.
+            sb.appendLine(
+                listOf(name, phone, email, tags, segment, client.totalVisits.toString(), lastVisit, birthday, rating, note)
+                    .joinToString(";") { CsvSanitizer.field(it) },
+            )
         }
 
         return sb.toString().toByteArray(Charsets.UTF_8)
