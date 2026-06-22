@@ -183,12 +183,17 @@ maxBookingsPerDay + выходной + анти-овербукинг. 1 мигр
   списать stock (clamp@0, `@Version`) + COGS `unit_cost*qty*count/1000` → consumption-row; **идемпотентно** existsByBookingId;
   inactive-материалы пропускаются) + `InventoryDeductionHandler` (аддитивный outbox-fanout, best-effort, не ломает sibling-handlers).
   Flag-gated. 7 тестов (deduct/idempotent/flag-off/clamp/combo×2/inactive/no-BOM) + V47 real-PG int-test + context boots. ktlint-чисто.
-- [ ] **Инкр.3 — Истинная маржа в аналитике (BE):** `materialCostKopecksForMaster(period)` (зеркало `grossKopecksForMaster`,
-  по `consumed_at`/completed_at) + `materialCostKopecks`/`marginKopecks` в `MasterServiceBreakdownDto` + `MasterDashboardDto`;
-  margin = revenue − cost в Kotlin (не в SQL, по контракту BookingRevenueQueries). +тесты.
-- [ ] **Инкр.4 — FE:** `/master/inventory` (CRUD материалов, mirror services-page) + BOM-редактор per-service +
-  «Себестоимость»/«Маржа» колонки в `analytics/page.tsx` (DTO-поля авто-приходят из OpenAPI). routes.ts discipline
-  ([[feedback_new_page_routing_discipline]]). +тесты.
+- [x] **Инкр.3 — Истинная маржа в аналитике (BE)** ✅ (`2d357526`) — `materialCostKopecks`/`marginKopecks` в `MasterDashboardDto`
+  + `ServiceBreakdownItem` (margin = gmv/revenue − COGS дефолтом DTO → off-feature/salon-вызовы корректны); `MasterSelfAnalyticsQueries`:
+  SUM(`material_cost_kopecks`) за период по `consumed_at` (полуинтервал, как sibling revenue-запрос) в дашборде + ОТДЕЛЬНЫЙ
+  per-service `Map<serviceId,COGS>` (не join — иначе fan-out против payments/reviews LEFT JOIN), мерж в Kotlin. +2 margin-теста
+  (dashboard/per-service) + ordered-stub фиксы. tsc/ktlint-чисто, пакет analytics зелёный.
+- [x] **Инкр.4 — FE** ✅ (`5634434` + ревью-фиксы `fe0ccd4`) — `/master/inventory` (CRUD материалов + per-service BOM-редактор,
+  ₽↔копейки / ед↔миллиед на FE) + «Себестоимость»/«Маржа» KPI+колонки в `analytics/page.tsx`; всё за `NEXT_PUBLIC_INVENTORY_ENABLED`
+  (default OFF, зеркалит backend 404-гейт; `notFound()` гард). API + `useInventory` хуки; навигация (sidebar+bottom, gated);
+  routes discipline (rewrite + client/admin/support reject + parity/ROUTE_MATRIX/snapshot-тесты, [[feedback_new_page_routing_discipline]]);
+  runtime-config probe + .env.example. typescript-ревью → фиксы (BOM-save блок вместо тихого drop, error-state, отрицат. маржа красным).
+  tsc 0, lint 0, vitest 3824/3824 (+page 7/7), build 0. DTO-поля добавлены вручную в `api.ts` (OpenAPI не регенерили).
 
 ---
 
