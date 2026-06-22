@@ -127,7 +127,9 @@ class ClientListServiceTest {
 
         val proj1 = mockProjection(clientId1, "Anna", 5, 500000, fixedInstant.minusSeconds(86400))
         val page = PageImpl(listOf(proj1), PageRequest.of(0, 20), 1)
-        whenever(bookingRepository.findActiveClientsByMaster(eq(masterId), any())).thenReturn(page)
+        whenever(
+            bookingRepository.findClientListPage(eq(masterId), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), eq(ClientSort.LAST_VISIT_DESC), eq(0), eq(20)),
+        ).thenReturn(page)
 
         val summary = mockSummary(clientId1, "Anna", ClientSegment.LOYAL)
         whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(clientId1 to summary))
@@ -148,7 +150,9 @@ class ClientListServiceTest {
         val tagId = UUID.randomUUID()
         val proj = mockProjection(clientId1, "Anna", 3, 300000, fixedInstant)
         val page = PageImpl(listOf(proj), PageRequest.of(0, 20), 1)
-        whenever(bookingRepository.findActiveClientsByMasterAndTag(eq(masterId), eq(tagId), any())).thenReturn(page)
+        whenever(
+            bookingRepository.findClientListPage(eq(masterId), eq(tagId), anyOrNull(), anyOrNull(), anyOrNull(), any(), eq(ClientSort.LAST_VISIT_DESC), eq(0), eq(20)),
+        ).thenReturn(page)
         whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(clientId1 to mockSummary(clientId1)))
 
         val result = service.getClientList(masterUser, tagId, null, null, ClientSort.LAST_VISIT_DESC, 0, 20)
@@ -181,7 +185,9 @@ class ClientListServiceTest {
 
         val proj = mockProjection(clientId1, "Anna", 3, 300000, fixedInstant)
         val page = PageImpl(listOf(proj), PageRequest.of(0, 20), 1)
-        whenever(bookingRepository.findActiveClientsByMasterAndName(eq(masterId), eq("Ann"), anyOrNull(), any())).thenReturn(page)
+        whenever(
+            bookingRepository.findClientListPage(eq(masterId), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), eq(ClientSort.LAST_VISIT_DESC), eq(0), eq(20)),
+        ).thenReturn(page)
         whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(clientId1 to mockSummary(clientId1)))
 
         val result = service.getClientList(masterUser, null, "Ann", null, ClientSort.LAST_VISIT_DESC, 0, 20)
@@ -282,7 +288,9 @@ class ClientListServiceTest {
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
 
         val page = PageImpl(emptyList<MasterClientProjection>(), PageRequest.of(0, 20), 0)
-        whenever(bookingRepository.findActiveClientsByMaster(eq(masterId), any())).thenReturn(page)
+        whenever(
+            bookingRepository.findClientListPage(eq(masterId), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), eq(ClientSort.LAST_VISIT_DESC), eq(0), eq(20)),
+        ).thenReturn(page)
         whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(emptyMap())
 
         val result = service.getClientList(masterUser, null, null, null, ClientSort.LAST_VISIT_DESC, 0, 20)
@@ -300,7 +308,9 @@ class ClientListServiceTest {
 
         val proj = mockProjection(clientId1, "Anna", 1, 100000, fixedInstant)
         val page = PageImpl(listOf(proj), PageRequest.of(0, 20), 1)
-        whenever(bookingRepository.findActiveClientsByMaster(eq(masterId), any())).thenReturn(page)
+        whenever(
+            bookingRepository.findClientListPage(eq(masterId), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), eq(ClientSort.LAST_VISIT_DESC), eq(0), eq(20)),
+        ).thenReturn(page)
 
         val summary = mockSummary(clientId1, noteExcerpt = truncated)
         whenever(clientCrmAssembler.assembleBatch(eq(masterId), any(), any())).thenReturn(mapOf(clientId1 to summary))

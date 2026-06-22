@@ -44,15 +44,37 @@ class BookingClientListRepositoryImpl : BookingClientListRepository {
         page: Int,
         size: Int,
     ): Page<MasterClientProjection> {
-        val cv = "COUNT(*) FILTER (WHERE b.status = 'COMPLETED')"
-        val lv = "MAX(b.starts_at) FILTER (WHERE b.status = 'COMPLETED')"
-        val spend = "COALESCE(SUM(b.service_price_snapshot_kopecks) FILTER (WHERE b.status = 'COMPLETED'), 0)"
+        // T1.2 — visit metrics span COMPLETED bookings ∪ imported_visit; a client appears if they
+        // have ANY non-cancelled booking OR an imported visit. `ev` unifies three event streams per
+        // client; `agg` rolls them up. last_visit (completed+imported) → displayed value + LAPSED;
+        // last_activity (non-cancelled booking + imported) → LAST_VISIT_DESC (just-booked stays on top,
+        // T0 parity). For bookings-only data this is identical to the prior COMPLETED-FILTER aggregates.
+        val aggCte = """
+            WITH ev AS (
+                SELECT client_id, service_price_snapshot_kopecks AS price, starts_at AS visit_at, starts_at AS activity_at
+                FROM bookings WHERE master_id = :masterId AND status = 'COMPLETED'
+                UNION ALL
+                SELECT client_id, 0, NULL::timestamptz, starts_at
+                FROM bookings WHERE master_id = :masterId AND status NOT IN ('CANCELLED', 'COMPLETED')
+                UNION ALL
+                SELECT client_id, price_kopecks, starts_at, starts_at
+                FROM imported_visit WHERE master_id = :masterId
+            ),
+            agg AS (
+                SELECT client_id,
+                       COUNT(visit_at) AS visits,
+                       COALESCE(SUM(price) FILTER (WHERE visit_at IS NOT NULL), 0) AS spend,
+                       MAX(visit_at) AS last_visit,
+                       MAX(activity_at) AS last_activity
+                FROM ev GROUP BY client_id
+            )
+        """.trimIndent()
 
-        val filters = StringBuilder("WHERE b.master_id = :masterId AND b.status <> 'CANCELLED'")
+        val filters = StringBuilder("WHERE TRUE")
         if (tagId != null) {
             filters.append(
                 " AND EXISTS (SELECT 1 FROM client_tag_assignments cta" +
-                    " WHERE cta.master_id = :masterId AND cta.client_id = b.client_id AND cta.tag_id = :tagId)",
+                    " WHERE cta.master_id = :masterId AND cta.client_id = a.client_id AND cta.tag_id = :tagId)",
             )
         }
         val hasSearch = !q.isNullOrBlank()
@@ -61,7 +83,7 @@ class BookingClientListRepositoryImpl : BookingClientListRepository {
             if (qDigits != null) {
                 filters.append(
                     " OR EXISTS (SELECT 1 FROM user_auth_identities i" +
-                        " WHERE i.user_id = b.client_id AND i.provider = 'PHONE'" +
+                        " WHERE i.user_id = a.client_id AND i.provider = 'PHONE'" +
                         " AND i.provider_user_id LIKE :qDigitsLike)" +
                         // T1.1 — also match a stub's recorded phone (no identity yet, e.g. imported).
                         " OR (u.stub_phone_e164 IS NOT NULL AND u.stub_phone_e164 LIKE :qDigitsLike)",
@@ -70,48 +92,43 @@ class BookingClientListRepositoryImpl : BookingClientListRepository {
             filters.append(")")
         }
 
-        val having = if (segment != null) {
-            // `<=` (not `<`) to match ClientCrmAssembler.computeSegment, which flags LAPSED when
-            // ChronoUnit.DAYS.between(lastVisit, now) >= 60 — i.e. a visit exactly 60 days ago IS
-            // lapsed. A strict `<` would exclude that exact-boundary client from the SQL filter
-            // while the CRM card still shows it as LAPSED.
-            " HAVING (CASE" +
-                " WHEN $lv <= :lapsedCutoff THEN 'LAPSED'" +
-                " WHEN $cv = 0 THEN 'NEW'" +
-                " WHEN $cv <= 3 THEN 'RETURNING'" +
+        // Segment is now a per-row predicate (agg is pre-grouped — no GROUP BY in the outer query).
+        // `<=` mirrors ClientCrmAssembler.computeSegment (a visit exactly 60d ago IS lapsed). A NULL
+        // last_visit (client with only an upcoming booking, no completed/imported visit) is NOT LAPSED
+        // → falls through to visits=0 → NEW.
+        val segmentPred = if (segment != null) {
+            " AND (CASE" +
+                " WHEN a.last_visit <= :lapsedCutoff THEN 'LAPSED'" +
+                " WHEN a.visits = 0 THEN 'NEW'" +
+                " WHEN a.visits <= 3 THEN 'RETURNING'" +
                 " ELSE 'LOYAL' END) = :segment"
         } else {
             ""
         }
 
         val orderBy = when (sort) {
-            ClientSort.LAST_VISIT_DESC -> "MAX(b.starts_at) DESC"
+            ClientSort.LAST_VISIT_DESC -> "a.last_activity DESC NULLS LAST"
             ClientSort.NAME_ASC -> "LOWER(u.name) ASC NULLS LAST"
-            ClientSort.SPEND_DESC -> "$spend DESC"
-            ClientSort.RATING_DESC -> "MAX(cn.internal_rating) DESC NULLS LAST"
+            ClientSort.SPEND_DESC -> "a.spend DESC"
+            ClientSort.RATING_DESC -> "cn.internal_rating DESC NULLS LAST"
         }
 
         val sql = """
-            SELECT b.client_id AS clientId, u.name AS clientName, u.avatar_url AS clientAvatarUrl,
-                   $cv AS totalVisits, $spend AS totalSpendKopecks, $lv AS lastVisitAt
-            FROM bookings b
-            JOIN users u ON u.id = b.client_id
-            LEFT JOIN client_notes cn ON cn.master_id = :masterId AND cn.client_id = b.client_id
-            $filters
-            GROUP BY b.client_id, u.name, u.avatar_url
-            $having
-            ORDER BY $orderBy, b.client_id
+            $aggCte
+            SELECT a.client_id AS clientId, u.name AS clientName, u.avatar_url AS clientAvatarUrl,
+                   a.visits AS totalVisits, a.spend AS totalSpendKopecks, a.last_visit AS lastVisitAt
+            FROM agg a
+            JOIN users u ON u.id = a.client_id
+            LEFT JOIN client_notes cn ON cn.master_id = :masterId AND cn.client_id = a.client_id
+            $filters$segmentPred
+            ORDER BY $orderBy, a.client_id
         """.trimIndent()
 
         val countSql = """
-            SELECT COUNT(*) FROM (
-                SELECT b.client_id
-                FROM bookings b
-                JOIN users u ON u.id = b.client_id
-                $filters
-                GROUP BY b.client_id
-                $having
-            ) grouped
+            $aggCte
+            SELECT COUNT(*) FROM agg a
+            JOIN users u ON u.id = a.client_id
+            $filters$segmentPred
         """.trimIndent()
 
         val query = entityManager.createNativeQuery(sql)

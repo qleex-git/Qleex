@@ -24,8 +24,6 @@ import com.qleex.users.repository.UserRepository
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.PageRequest
-import org.springframework.data.domain.Pageable
-import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -214,26 +212,9 @@ class ClientNoteService(
             ?: throw NotFoundException("Профиль мастера не найден")
         val now = Instant.now(clock)
 
-        // segment / SPEND_DESC / RATING_DESC are DERIVED fields the assembler computes from aggregates,
-        // not SQL columns. Filtering/sorting them on a single SQL page would only rank that page —
-        // "top spenders" would surface the top of an arbitrary 20 rows, and the segment count would lie.
-        // When one is requested we fetch a bounded full set and filter/sort/paginate in-service; plain
-        // name / last-visit sorts with no segment filter stay on the efficient SQL-paged path.
-        val needsGlobal = segment != null || sort == ClientSort.SPEND_DESC || sort == ClientSort.RATING_DESC
-
-        if (!needsGlobal) {
-            val jpaSort = if (sort == ClientSort.NAME_ASC) Sort.by("clientName").ascending() else Sort.unsorted()
-            val pageable: Pageable = PageRequest.of(page, size, jpaSort)
-            val projectionPage = queryClients(master.id!!, tagId, q, pageable)
-            val summaries = clientCrmAssembler.assembleBatch(master.id!!, projectionPage.content, now)
-            val phoneTails = loadPhoneTails(projectionPage.content.map { it.getClientId() })
-            val dtos = projectionPage.content.mapNotNull { mapClientDto(it, summaries, phoneTails) }
-            return PageImpl(dtos, pageable, projectionPage.totalElements)
-        }
-
-        // T0.1 — derived sort (spend/rating) + segment filter run in Postgres via the
-        // BookingClientListRepository fragment: no in-memory 2000-row cap, and totals + ranking
-        // are correct at any client-base size. Segment naming + the LAPSED cutoff mirror
+        // T1.2 — ALL list queries route through the native BookingClientListRepository fragment so
+        // imported_visit clients + their history surface for EVERY sort/segment (the bookings-only
+        // JPQL fast-path is retired). No 2000-row cap; segment naming + the LAPSED cutoff mirror
         // ClientCrmAssembler.computeSegment so the SQL filter matches the displayed segment.
         val trimmed = q?.trim()?.ifBlank { null }
         val qDigits = trimmed?.filter { it.isDigit() }?.ifBlank { null }
@@ -248,22 +229,6 @@ class ClientNoteService(
         val phoneTails = loadPhoneTails(projPage.content.map { it.getClientId() })
         val dtos = projPage.content.mapNotNull { mapClientDto(it, summaries, phoneTails) }
         return PageImpl(dtos, PageRequest.of(page, size), projPage.totalElements)
-    }
-
-    // T0.2 — the client list includes clients with ANY non-CANCELLED booking, so a
-    // freshly-logged walk-in / off-platform client appears immediately (before the visit is
-    // marked COMPLETED). visits/spend stay COMPLETED-only inside the aggregate. The
-    // COMPLETED-only findDistinctClientsByMaster* variants remain for the CSV export path.
-    private fun queryClients(masterId: UUID, tagId: UUID?, q: String?, pageable: Pageable): Page<MasterClientProjection> = when {
-        tagId != null -> bookingRepository.findActiveClientsByMasterAndTag(masterId, tagId, pageable)
-        !q.isNullOrBlank() -> {
-            val trimmed = q.trim()
-            // Escape LIKE wildcards in the name term (Postgres default \ escape); phone is digits-only.
-            bookingRepository.findActiveClientsByMasterAndName(
-                masterId, TextNormalizer.escapeLike(trimmed), trimmed.filter { it.isDigit() }.ifBlank { null }, pageable,
-            )
-        }
-        else -> bookingRepository.findActiveClientsByMaster(masterId, pageable)
     }
 
     private fun mapClientDto(
