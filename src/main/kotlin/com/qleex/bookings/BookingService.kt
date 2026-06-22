@@ -72,6 +72,10 @@ class BookingService(
     // Trailing-default (Spring injects the @Service; positional test constructions ending at clock /
     // catalogProperties stay valid). Credits a win-back reminder when its client books (non-fatal).
     private val rebookAttributionService: com.qleex.retention.RebookAttributionService? = null,
+    // Trailing-default (same rationale as above). feature #13 — anti-burnout daily-cap reject
+    // on the client booking path. Null in older positional test constructions = cap not enforced
+    // (equivalent to no cap); Spring always injects the @Component in prod.
+    private val bookingDailyCapGuard: BookingDailyCapGuard? = null,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -160,6 +164,8 @@ class BookingService(
         val endsAt = dto.startsAt.plusSeconds(bundle.totalDurationSeconds)
 
         slotAvailabilityService.assertBookable(master, dto.startsAt, endsAt)
+        // feature #13 — anti-burnout daily cap (client shield). Fail fast before any payment work.
+        bookingDailyCapGuard?.assertWithinDailyCap(master, dto.startsAt)
 
         val autoConfirm = shouldAutoConfirm(service)
 

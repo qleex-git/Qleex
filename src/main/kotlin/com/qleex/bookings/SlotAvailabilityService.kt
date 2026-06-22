@@ -176,6 +176,9 @@ class SlotAvailabilityService(
             // Honour the master's min-advance so listed slots match what
             // createBooking accepts (else a 30-min-out slot is shown then rejected).
             minLeadTimeMinutes = master.minAdvanceMinutes.toLong(),
+            // feature #13 — hide all slots on a day already at the master's daily cap (individual
+            // masters only; salon-owner caps would be salon-wide → out of scope, see MasterProfile).
+            maxBookingsPerDay = master.effectiveDailyBookingCap,
         )
     }
 

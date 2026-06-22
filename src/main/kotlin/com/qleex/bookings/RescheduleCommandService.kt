@@ -56,6 +56,9 @@ class RescheduleCommandService(
     private val meterRegistry: MeterRegistry,
     private val objectMapper: ObjectMapper,
     private val clock: Clock,
+    // Trailing-default (Spring injects the @Component; positional test constructions ending at
+    // clock stay valid). feature #13 — anti-burnout daily-cap reject on the client reschedule path.
+    private val bookingDailyCapGuard: BookingDailyCapGuard? = null,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -72,6 +75,9 @@ class RescheduleCommandService(
         // Exclude the current booking from overlap check — it will be cancelled next.
         val endsAt = dto.startsAt.plusSeconds(totalDurationSeconds)
         slotAvailabilityService.assertBookable(master, dto.startsAt, endsAt, excludeBookingId = booking.id)
+        // feature #13 — anti-burnout daily cap (client shield). Exclude this booking so a same-day
+        // reschedule nets zero; only a reschedule INTO a different already-full day is rejected.
+        bookingDailyCapGuard?.assertWithinDailyCap(master, dto.startsAt, excludeBookingId = booking.id)
 
         val isLate = cancelOriginalForReschedule(booking, master, now)
 

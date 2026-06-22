@@ -42,6 +42,7 @@ class SlotEngineTest {
         bookings: List<SlotEngine.BookingSlice> = emptyList(),
         vacationStart: LocalDate? = null,
         vacationEnd: LocalDate? = null,
+        maxBookingsPerDay: Int? = null,
     ) = SlotEngine.SlotSearchContext(
         zone = zone,
         now = Instant.now(fixedClock),
@@ -52,6 +53,7 @@ class SlotEngineTest {
         schedulesByDow = schedulesByDow,
         exceptionsByDate = exceptionsByDate,
         bookings = bookings,
+        maxBookingsPerDay = maxBookingsPerDay,
     )
 
     // Monday = 2026-03-16
@@ -96,6 +98,20 @@ class SlotEngineTest {
         assertTrue(blocked.isEmpty())
         // 9:00 slot (9:00-10:00) should be present
         assertTrue(slots.any { it.startsAt == Instant.parse("2026-03-16T09:00:00Z") })
+    }
+
+    @Test
+    fun `findSlotsForDay returns no slots when the day is at the anti-burnout cap (feature 13)`() {
+        val b1 = SlotEngine.BookingSlice(Instant.parse("2026-03-16T10:00:00Z"), Instant.parse("2026-03-16T11:00:00Z"))
+        val b2 = SlotEngine.BookingSlice(Instant.parse("2026-03-16T12:00:00Z"), Instant.parse("2026-03-16T13:00:00Z"))
+        val date = LocalDate.of(2026, 3, 16)
+
+        // 2 bookings, cap = 2 → day full → no slots (even though 14:00-18:00 is physically free).
+        assertTrue(engine.findSlotsForDay(baseCtx(bookings = listOf(b1, b2), maxBookingsPerDay = 2), date).isEmpty())
+        // cap = 3 → still room → slots offered.
+        assertTrue(engine.findSlotsForDay(baseCtx(bookings = listOf(b1, b2), maxBookingsPerDay = 3), date).isNotEmpty())
+        // null cap → only the two bookings block their own slots, the rest of the day stays open.
+        assertTrue(engine.findSlotsForDay(baseCtx(bookings = listOf(b1, b2), maxBookingsPerDay = null), date).isNotEmpty())
     }
 
     @Test

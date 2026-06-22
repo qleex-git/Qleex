@@ -50,5 +50,8 @@ data class UpsertMasterProfileDto(
     @field:Size(max = 12) val tags: List<String>? = null,
     @field:Min(0) @field:Max(10080) val minAdvanceMinutes: Int? = null,
     @field:Min(1) @field:Max(365) val maxAdvanceDays: Int? = null,
+    // feature #13 anti-burnout cap. 0 = explicit "no limit" (stored as NULL); 1..50 = daily cap.
+    // Null = field omitted (preserve-on-omit, like serviceRadiusKm).
+    @field:Min(0) @field:Max(50) val maxBookingsPerDay: Int? = null,
     val profileType: MasterProfileType? = null,
 )

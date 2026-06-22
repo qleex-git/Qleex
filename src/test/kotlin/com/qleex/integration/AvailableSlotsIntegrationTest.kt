@@ -3,8 +3,10 @@ package com.qleex.integration
 import com.qleex.bookings.BookingService
 import com.qleex.bookings.SlotAvailabilityService
 import com.qleex.bookings.dto.CreateBookingDto
+import com.qleex.common.exception.BusinessRuleException
 import com.qleex.masters.enums.DayOfWeek
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -80,6 +82,42 @@ class AvailableSlotsIntegrationTest : AbstractIntegrationTest() {
 
         assertEquals(expectedFirst, slots[0].startsAt, "First slot should be at 09:00 Moscow time")
         assertEquals(expectedLast, slots[4].startsAt, "Last slot should be at 10:00 Moscow time")
+    }
+
+    @Test
+    fun `feature 13 — daily cap hides slots and rejects an over-cap booking (real PG, advisory lock)`() {
+        val setup = setupMasterWithSchedule(
+            startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0), serviceDurationMinutes = 60,
+        )
+        // Opt this master into a 2-booking anti-burnout cap.
+        masterProfileService.updateMaxBookingsPerDay(setup.masterUser, 2)
+
+        val moscowZone = ZoneId.of("Europe/Moscow")
+        fun bookAt(hour: Int) = bookingService.createBooking(
+            setup.clientUser,
+            CreateBookingDto(
+                masterId = setup.masterId,
+                serviceId = setup.serviceId,
+                startsAt = monday.atTime(hour, 0).atZone(moscowZone).toInstant(),
+            ),
+        )
+
+        bookAt(9) // count 0 → 1, under the cap
+        assertTrue(
+            slotAvailabilityService.getAvailableSlots(setup.masterId, monday, listOf(setup.serviceId)).isNotEmpty(),
+            "1 of 2 booked — the day should still offer slots",
+        )
+
+        bookAt(11) // count 1 → 2, now AT the cap
+        assertTrue(
+            slotAvailabilityService.getAvailableSlots(setup.masterId, monday, listOf(setup.serviceId)).isEmpty(),
+            "Day at the 2-booking cap must offer no slots, even though 13:00–18:00 is physically free",
+        )
+
+        // Create-side reject — the race-safe guard (pg_advisory_xact_lock + count) rejects an
+        // over-cap booking. This also proves the native lock SQL + count JPQL run against real PG.
+        val ex = assertThrows(BusinessRuleException::class.java) { bookAt(13) }
+        assertTrue(ex.message!!.contains("лимит"), "Expected a daily-cap rejection, got: ${ex.message}")
     }
 
     @Test

@@ -799,6 +799,40 @@ class MasterProfileServiceTest {
         assertThrows(NotFoundException::class.java) { service.updateBufferMinutes(user, 15) }
     }
 
+    // --- feature #13: updateMaxBookingsPerDay (targeted anti-burnout cap, 0 = no limit) ---
+
+    @Test
+    fun `updateMaxBookingsPerDay sets the cap and maps 0 to unlimited (NULL), preserving the rest`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user).apply {
+            address = "Москва, ул. Тверская, д. 7"
+            socialInstagram = "myhandle"
+            maxBookingsPerDay = null
+        }
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
+
+        service.updateMaxBookingsPerDay(user, 5)
+        assertEquals(5, profile.maxBookingsPerDay)
+        assertEquals("Москва, ул. Тверская, д. 7", profile.address) // not clobbered
+        assertEquals("myhandle", profile.socialInstagram)
+
+        service.updateMaxBookingsPerDay(user, 0) // 0 = no limit → NULL
+        assertNull(profile.maxBookingsPerDay)
+    }
+
+    @Test
+    fun `updateMaxBookingsPerDay rejects out-of-range value`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        assertThrows(BusinessRuleException::class.java) { service.updateMaxBookingsPerDay(user, 51) }
+        assertThrows(BusinessRuleException::class.java) { service.updateMaxBookingsPerDay(user, -1) }
+    }
+
     // --- displayName is the single source of truth for the account name ---
 
     @Test

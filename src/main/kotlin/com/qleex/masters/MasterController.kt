@@ -33,6 +33,7 @@ import com.qleex.masters.dto.ReorderServicesDto
 import com.qleex.masters.dto.ScheduleExceptionDto
 import com.qleex.masters.dto.ServiceVariantDto
 import com.qleex.masters.dto.SetBufferDto
+import com.qleex.masters.dto.SetMaxBookingsPerDayDto
 import com.qleex.masters.dto.SetVacationDto
 import com.qleex.masters.dto.SetVacationResultDto
 import com.qleex.masters.dto.SlugCheckDto
@@ -364,6 +365,19 @@ class MasterController(
         @Valid @RequestBody dto: SetBufferDto,
     ): ResponseEntity<ApiResponse<MasterProfileDto>> =
         ResponseEntity.ok(ApiResponse.success(masterProfileService.updateBufferMinutes(user, dto.bufferMinutes)))
+
+    /**
+     * Feature #13 — targeted anti-burnout daily-cap update. Like /buffer, mutates ONLY
+     * maxBookingsPerDay so the schedule page's cap control never clobbers the rest of
+     * the profile. `0` = no limit (stored NULL); `1..50` = the cap.
+     */
+    @PutMapping("/api/v1/app/masters/me/max-bookings-per-day")
+    @PreAuthorize("hasRole('MASTER')")
+    fun updateMaxBookingsPerDay(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: SetMaxBookingsPerDayDto,
+    ): ResponseEntity<ApiResponse<MasterProfileDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.updateMaxBookingsPerDay(user, dto.maxBookingsPerDay)))
 
     /**
      * Sprint 4 — master signup wizard step «выбор формы регистрации».

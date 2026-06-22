@@ -190,6 +190,7 @@ class MasterProfileService(
                 specializationTags = dto.tags?.distinct()?.takeIf { it.isNotEmpty() },
                 minAdvanceMinutes = dto.minAdvanceMinutes ?: 120,
                 maxAdvanceDays = dto.maxAdvanceDays ?: 90,
+                maxBookingsPerDay = dto.maxBookingsPerDay?.takeIf { it > 0 }, // 0 = no limit → NULL
                 profileType = effectiveProfileType,
                 feePromotionEndsAt = Instant.now(clock)
                     .plus(Duration.ofDays(commissionProperties.promoDays)),
@@ -270,6 +271,8 @@ class MasterProfileService(
         profile.specializationTags = dto.tags?.distinct()?.takeIf { it.isNotEmpty() }
         if (dto.minAdvanceMinutes != null) profile.minAdvanceMinutes = dto.minAdvanceMinutes
         if (dto.maxAdvanceDays != null) profile.maxAdvanceDays = dto.maxAdvanceDays
+        // feature #13 — preserve-on-omit; 0 = "no limit" → NULL (sentinel, like serviceRadiusKm).
+        if (dto.maxBookingsPerDay != null) profile.maxBookingsPerDay = dto.maxBookingsPerDay.takeIf { it > 0 }
         val addressBeforeGeo = profile.address
         applyGeoFields(profile, dto)
         // Geocode only when the address actually CHANGED this save (and no coords
@@ -316,6 +319,27 @@ class MasterProfileService(
         val profile = masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Профиль мастера не найден")
         profile.bufferMinutes = bufferMinutes
+        profile.updatedAt = Instant.now(clock)
+        masterProfileRepository.save(profile)
+        return buildProfileDto(profile)
+    }
+
+    /**
+     * Feature #13 — targeted update of the anti-burnout daily booking cap ONLY.
+     * `0` = "no limit" (stored as NULL); `1..50` = the cap. Like [updateBufferMinutes],
+     * never touches the rest of the profile (the schedule page's cap control must not
+     * clobber address/geo/socials). Invalidates the slot/catalog caches so the new cap
+     * takes effect immediately on the public availability surfaces.
+     */
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug", "any-master-slots"], allEntries = true)
+    fun updateMaxBookingsPerDay(user: User, maxBookingsPerDay: Int): MasterProfileDto {
+        if (maxBookingsPerDay < 0 || maxBookingsPerDay > 50) {
+            throw BusinessRuleException("Лимит записей в день должен быть от 0 до 50")
+        }
+        val profile = masterProfileRepository.findByUserId(user.id!!)
+            ?: throw NotFoundException("Профиль мастера не найден")
+        profile.maxBookingsPerDay = maxBookingsPerDay.takeIf { it > 0 } // 0 = no limit → NULL
         profile.updatedAt = Instant.now(clock)
         masterProfileRepository.save(profile)
         return buildProfileDto(profile)

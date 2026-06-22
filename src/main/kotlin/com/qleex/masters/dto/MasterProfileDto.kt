@@ -62,6 +62,12 @@ data class MasterProfileDto(
     val specializationTags: List<String>? = null,
     val minAdvanceMinutes: Int = 120,
     val maxAdvanceDays: Int = 90,
+    /**
+     * feature #13 — daily booking cap (null = unlimited). Master-facing setting only: nulled on the
+     * public (generalized) view so a client/competitor can't read a master's capacity — clients just
+     * see a full day as having no slots (the slot engine hides them), not "this master caps at N".
+     */
+    val maxBookingsPerDay: Int? = null,
     val avgResponseMinutes: Double? = null,
     val chatResponseMinutes: Double? = null,
     val lastActiveAt: Instant? = null,
@@ -167,6 +173,8 @@ data class MasterProfileDto(
             specializationTags = profile.specializationTags,
             minAdvanceMinutes = profile.minAdvanceMinutes,
             maxAdvanceDays = profile.maxAdvanceDays,
+            // Master-view-only (like moderationStatus): never leak the capacity cap to clients.
+            maxBookingsPerDay = if (locationOverride != null) null else profile.maxBookingsPerDay,
             avgResponseMinutes = profile.avgResponseMinutes,
             chatResponseMinutes = MasterProfileSummaryDto.gatedChatResponse(profile.chatResponseAvgMinutes, profile.chatResponseCount),
             lastActiveAt = profile.lastActiveAt,

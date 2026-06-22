@@ -88,6 +88,27 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
         @Param("cancelledStatus") cancelledStatus: BookingStatus,
     ): List<Booking>
 
+    /**
+     * feature #13 — count of a master's non-cancelled bookings overlapping a day (same
+     * overlap predicate as [findNonCancelledForMasterOnDay], so "hide slots" and "reject
+     * booking" stay consistent). `excludeBookingId` skips a booking being moved/rescheduled.
+     */
+    @Query("""
+        SELECT COUNT(b) FROM Booking b
+        WHERE b.master.id = :masterId
+          AND b.startsAt < :dayEnd
+          AND b.endsAt > :dayStart
+          AND b.status <> :cancelledStatus
+          AND (:excludeBookingId IS NULL OR b.id <> :excludeBookingId)
+    """)
+    fun countNonCancelledForMasterOnDay(
+        @Param("masterId") masterId: UUID,
+        @Param("dayStart") dayStart: Instant,
+        @Param("dayEnd") dayEnd: Instant,
+        @Param("cancelledStatus") cancelledStatus: BookingStatus,
+        @Param("excludeBookingId") excludeBookingId: UUID?,
+    ): Long
+
     // B5 — eager-load the ToOne associations that ReminderScheduler.enrichWithCrm reads
     // via booking.toNotificationData(). The scheduler runs outside any @Transactional
     // (ScheduledJobExecutor) with open-in-view=false, so without this the entities are

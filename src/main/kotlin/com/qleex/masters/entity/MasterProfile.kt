@@ -171,6 +171,10 @@ class MasterProfile(
     @Column(name = "max_advance_days", nullable = false)
     var maxAdvanceDays: Int = 90,
 
+    // feature #13 — anti-burnout daily booking cap (null = unlimited). 1..50.
+    @Column(name = "max_bookings_per_day")
+    var maxBookingsPerDay: Int? = null,
+
     @Column(name = "avg_response_minutes")
     var avgResponseMinutes: Double? = null,
 
@@ -388,6 +392,16 @@ class MasterProfile(
             ?.takeIf { it.isAfter(now) }
             ?.let { BigDecimal.ZERO }
             ?: platformFeePercent
+
+    /**
+     * feature #13 — the anti-burnout daily booking cap actually ENFORCED: [maxBookingsPerDay],
+     * but ONLY for INDIVIDUAL profiles. For a SALON_OWNER the per-MasterProfile booking count spans
+     * all staff (every salon booking carries master = the owner), which would be a salon-wide cap —
+     * out of scope here (the FE exposes the setting to individual masters only). null = no cap.
+     * Single source of truth shared by SlotEngine (hide) and BookingDailyCapGuard (reject).
+     */
+    val effectiveDailyBookingCap: Int?
+        get() = maxBookingsPerDay?.takeIf { profileType == com.qleex.masters.enums.MasterProfileType.INDIVIDUAL }
 
     companion object {
         /**

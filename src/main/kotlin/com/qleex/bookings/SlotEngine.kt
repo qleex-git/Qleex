@@ -39,6 +39,10 @@ class SlotEngine(private val clock: Clock) {
         // 30-min-out slot is shown but rejected at booking time for the default
         // 120-min master). The effective cutoff is max(floor, this).
         val minLeadTimeMinutes: Long = MIN_LEAD_TIME_MINUTES,
+        // feature #13 — anti-burnout daily cap (null = unlimited). When the day already holds
+        // this many bookings, the day is full → no slots are offered (mirrors the create-side
+        // reject). Each SlotSearchContext builder must set this from master.maxBookingsPerDay.
+        val maxBookingsPerDay: Int? = null,
     )
 
     data class BookingSlice(val startsAt: Instant, val endsAt: Instant)
@@ -52,6 +56,9 @@ class SlotEngine(private val clock: Clock) {
         val dayStart = date.atStartOfDay(ctx.zone).toInstant()
         val dayEnd = date.plusDays(1).atStartOfDay(ctx.zone).toInstant()
         val dayBookings = ctx.bookings.filter { it.startsAt < dayEnd && it.endsAt > dayStart }
+        // feature #13 — once the master is at their daily cap, the day is full: offer no slots.
+        // dayBookings counts appointments (a multi-service booking is ONE row), which is intended.
+        ctx.maxBookingsPerDay?.let { cap -> if (dayBookings.size >= cap) return emptyList() }
         val dayBlocks = ctx.timeBlocks.filter { it.startsAt < dayEnd && it.endsAt > dayStart }
 
         val stepSeconds = SLOT_STEP_MINUTES * 60
