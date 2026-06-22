@@ -15,6 +15,10 @@ data class ServiceBreakdownItem(
     val completed: Long,
     val cancelled: Long,
     val revenueKopecks: Long,
+    // #11 истинная маржа per-service: COGS списанных материалов + (revenue − COGS). Default 0 keeps
+    // the breakdown correct when inventory is off.
+    val materialCostKopecks: Long = 0,
+    val marginKopecks: Long = revenueKopecks - materialCostKopecks,
     val avgRating: Double?,
     val completionRate: Double?,
 )

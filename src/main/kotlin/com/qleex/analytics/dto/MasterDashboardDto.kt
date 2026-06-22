@@ -11,6 +11,10 @@ data class MasterDashboardDto(
     val deltaCompletionRate: Double?,
     val gmvKopecks: Long,
     val deltaGmvPercent: Double?,
+    // #11 истинная маржа: COGS списанных материалов за период + (gmv − COGS). Default 0 keeps the
+    // dashboard correct when the inventory feature is off (no consumption rows).
+    val materialCostKopecks: Long = 0,
+    val marginKopecks: Long = gmvKopecks - materialCostKopecks,
     val uniqueClients: Long,
     val avgRating: Double?,
     val reviewCount: Long,

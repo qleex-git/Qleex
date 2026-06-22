@@ -43,6 +43,14 @@ class MasterSelfAnalyticsQueries(
             masterId, AnalyticsPeriod(period.comparisonFrom, period.from.minusDays(1)),
         )
 
+        // #11 — material cost (COGS) consumed over the period (by consumed_at). 0 when inventory is
+        // off (no consumption rows); margin = gmv − COGS is derived in the DTO.
+        val materialCost = queryLong(
+            "SELECT COALESCE(SUM(material_cost_kopecks), 0) FROM material_consumptions " +
+                "WHERE master_id = ?1 AND consumed_at >= ?2 AND consumed_at < ?3",
+            masterId, period.fromInstant, period.toInstant,
+        )
+
         // Unique clients (period, by starts_at)
         val uniqueClients = queryLong(
             "SELECT COUNT(DISTINCT client_id) FROM bookings WHERE master_id = ?1 AND starts_at >= ?2 AND starts_at < ?3",
@@ -103,6 +111,7 @@ class MasterSelfAnalyticsQueries(
                 deltaAbsolute(outcome.completionRate!!, prevOutcome.completionRate!!) else null,
             gmvKopecks = gmv,
             deltaGmvPercent = deltaPercent(gmv, prevGmv),
+            materialCostKopecks = materialCost, // marginKopecks = gmv − COGS (DTO default)
             uniqueClients = uniqueClients,
             avgRating = avgRating,
             reviewCount = reviewCount,
@@ -138,17 +147,30 @@ class MasterSelfAnalyticsQueries(
             masterId, period.fromInstant, period.toInstant,
         )
 
+        // #11 — per-service material cost (COGS) over the period. A SEPARATE query (not a join into
+        // the breakdown above) so multiple consumption rows per service don't fan out against the
+        // payments/reviews joins; merged by serviceId in Kotlin.
+        val materialCostByService: Map<UUID, Long> = em.nativeQueryRows(
+            """SELECT service_id, COALESCE(SUM(material_cost_kopecks), 0)
+               FROM material_consumptions
+               WHERE master_id = ?1 AND service_id IS NOT NULL AND consumed_at >= ?2 AND consumed_at < ?3
+               GROUP BY service_id""".trimIndent(),
+            masterId, period.fromInstant, period.toInstant,
+        ).associate { (it[0] as UUID) to (it[1] as Number).toLong() }
+
         val services = rows.map { row ->
+            val serviceId = row[0] as UUID
             val bookings = (row[2] as Number).toLong()
             val completed = (row[3] as Number).toLong()
             val cancelled = (row[4] as Number).toLong()
             ServiceBreakdownItem(
-                serviceId = row[0] as UUID,
+                serviceId = serviceId,
                 name = (row[1] as? String) ?: "Unknown",
                 bookings = bookings,
                 completed = completed,
                 cancelled = cancelled,
                 revenueKopecks = (row[5] as Number).toLong(),
+                materialCostKopecks = materialCostByService[serviceId] ?: 0L, // marginKopecks derived in DTO
                 avgRating = (row[6] as? Number)?.toDouble(),
                 completionRate = safePercent(completed, completed + cancelled, minSample = 5),
             )
