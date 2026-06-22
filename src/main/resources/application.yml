@@ -2,6 +2,13 @@ spring:
   application:
     name: qleex
 
+  # Client-base import (T1.2) is the first backend multipart endpoint (photos go
+  # direct-to-S3). The parser hard-caps at 5MB; allow 6MB through so the parser's
+  # friendly «файл слишком большой» fires instead of a raw 413.
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 7MB
 
   threads:
     virtual:
