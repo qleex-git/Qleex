@@ -35,6 +35,7 @@ class ClientNoteController(
     private val clientMergeService: ClientMergeService,
     private val pastVisitService: com.qleex.clientnotes.importing.PastVisitService,
     private val clientExportService: ClientExportService,
+    private val reAuthService: com.qleex.auth.ReAuthService,
     private val clientLookupService: ClientLookupService,
     private val chatService: com.qleex.chat.ChatService,
     private val clock: java.time.Clock,
@@ -162,6 +163,23 @@ class ClientNoteController(
         return ResponseEntity.ok()
             .header("Content-Type", "text/csv; charset=UTF-8")
             .header("Content-Disposition", "attachment; filename=\"clients_$date.csv\"")
+            .header("Cache-Control", "no-store, private")
+            .body(csv)
+    }
+
+    // T1.2 — FULL UNMASKED export of the master's own base ("no lock-in"). Sensitive bulk PII → gated
+    // behind a step-up re-auth (consumes a fresh-OTP marker), then rate-limited + audited in the service.
+    @GetMapping("/clients/export/full", produces = ["text/csv"])
+    fun exportClientsFull(
+        @AuthenticationPrincipal user: User,
+        request: jakarta.servlet.http.HttpServletRequest,
+    ): ResponseEntity<ByteArray> {
+        reAuthService.requireStepUpFromRequest(request, requireNotNull(user.id))
+        val csv = clientExportService.exportFull(user)
+        val date = java.time.LocalDate.now(clock)
+        return ResponseEntity.ok()
+            .header("Content-Type", "text/csv; charset=UTF-8")
+            .header("Content-Disposition", "attachment; filename=\"clients_full_$date.csv\"")
             .header("Cache-Control", "no-store, private")
             .body(csv)
     }

@@ -38,6 +38,8 @@ class ClientNoteControllerTest {
 
     @MockitoBean lateinit var clientExportService: ClientExportService
 
+    @MockitoBean lateinit var reAuthService: com.qleex.auth.ReAuthService
+
     @MockitoBean lateinit var clientLookupService: ClientLookupService
 
     @MockitoBean lateinit var chatService: com.qleex.chat.ChatService

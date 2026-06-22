@@ -37,6 +37,9 @@ class ClientExportServiceTest {
 
     @Mock lateinit var valueOps: ValueOperations<String, String>
 
+    @Mock lateinit var auditService: com.qleex.audit.AuditService
+    private val objectMapper = tools.jackson.databind.json.JsonMapper.builder().build()
+
     private lateinit var service: ClientExportService
 
     private val masterUserId = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -62,7 +65,7 @@ class ClientExportServiceTest {
     fun setUp() {
         service = ClientExportService(
             clientCrmAssembler, masterProfileService,
-            userAuthIdentityRepository, redisTemplate,
+            userAuthIdentityRepository, redisTemplate, auditService, objectMapper,
         )
     }
 
@@ -124,6 +127,35 @@ class ClientExportServiceTest {
         assertTrue(csv.contains("+7***"))
         // Email: a***@example.com (masked)
         assertTrue(csv.contains("a***@example.com"))
+    }
+
+    @Test
+    fun `exportFull returns UNMASKED contacts (no-lock-in) and audits the bulk export`() {
+        val master = testMasterProfile()
+        val client = testUser(id = clientId1, role = Role.CLIENT)
+        whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(master)
+        whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
+        whenever(valueOps.setIfAbsent(any(), any(), any<Duration>())).thenReturn(true)
+        whenever(clientCrmAssembler.exportClientList(masterId, ClientExportService.MAX_ROWS_FULL)).thenReturn(
+            listOf(
+                ClientExportRow(
+                    clientId = clientId1, clientName = "Test", tags = emptyList(),
+                    segment = ClientSegment.NEW, totalVisits = 1, lastVisitAt = null,
+                    birthday = null, internalRating = null, note = null,
+                ),
+            ),
+        )
+        whenever(userAuthIdentityRepository.findAllByUserIdIn(listOf(clientId1))).thenReturn(
+            listOf(UserAuthIdentity(user = client, provider = AuthProvider.PHONE, providerUserId = "+79001234567")),
+        )
+
+        val csv = String(service.exportFull(masterUser), Charsets.UTF_8)
+
+        assertTrue(csv.contains("+79001234567"), "full export must be UNMASKED (not +7***)")
+        verify(auditService).log(
+            eq("CLIENT_BASE_EXPORTED_FULL"), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
+            anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
+        )
     }
 
     @Test
