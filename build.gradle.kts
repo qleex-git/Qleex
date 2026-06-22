@@ -227,6 +227,12 @@ dependencyCheck {
     // re-audit batch 9c restored the gate.
     failBuildOnCVSS = 7.0f
 
+    // T1.2 — POI/xlsx pulls a deep transitive tree (xmlbeans, commons-compress, …) that occasionally
+    // trips dependency-check false-positives (CVEs in code paths our read-only xlsx import never
+    // exercises). TARGETED suppressions (exact CVE + packageUrl, never blanket version-ignores) live
+    // in this file; it ships empty + documented — add an entry only when CI flags a verified FP.
+    suppressionFiles = listOf("$projectDir/config/dependency-check-suppressions.xml")
+
     // Disable .NET assembly scanning — we ship only JVM jars.
     analyzers.assemblyEnabled = false
 
