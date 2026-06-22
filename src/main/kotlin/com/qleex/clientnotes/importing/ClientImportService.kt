@@ -41,7 +41,7 @@ import java.util.UUID
  */
 @Service
 class ClientImportService(
-    private val csvClientParser: CsvClientParser,
+    private val clientFileParser: ClientFileParser,
     private val importDedupRepository: ImportDedupRepository,
     private val masterProfileRepository: MasterProfileRepository,
     private val importProperties: ImportProperties,
@@ -62,7 +62,7 @@ class ClientImportService(
         if (!importProperties.enabled) throw BusinessRuleException("Импорт клиентов отключён")
         val masterId = resolveMasterId(masterUser)
 
-        val parsed = csvClientParser.parse(bytes)
+        val parsed = clientFileParser.parse(bytes)
 
         // Batch phone dedup against this master's existing clients (one query, not per-row).
         val phones = parsed.rows.mapNotNull { it.phoneE164 }.toSet()
@@ -108,7 +108,7 @@ class ClientImportService(
 
         // Parse + dedup BEFORE reserving the idempotency key, so a bad file (parse error) doesn't
         // burn the key and block a corrected retry.
-        val parsed = csvClientParser.parse(bytes)
+        val parsed = clientFileParser.parse(bytes)
         val phones = parsed.rows.mapNotNull { it.phoneE164 }.toSet()
         val existing = lookupExistingByPhone(masterId, phones)
 

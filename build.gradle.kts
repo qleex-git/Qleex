@@ -126,6 +126,10 @@ dependencies {
     // 1.14.1 has no known CVEs; the dependencyCheck failBuildOnCVSS=7.0 gate validates.
     implementation("org.apache.commons:commons-csv:1.14.1")
 
+    // Client-base import — vCard (.vcf phone-contact export). Plain-text parser (no zip/XXE surface,
+    // unlike xlsx). dependencyCheck CVSS gate validates.
+    implementation("com.googlecode.ez-vcard:ez-vcard:0.12.1")
+
     // Test
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")

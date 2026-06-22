@@ -53,7 +53,8 @@ class ClientImportServiceTest {
     @Mock lateinit var valueOps: ValueOperations<String, String>
     private val objectMapper = tools.jackson.databind.json.JsonMapper.builder().build()
 
-    private val parser = CsvClientParser()
+    // Dispatcher (CSV + vCard) — CSV bytes route to CsvClientParser, so these tests are unchanged.
+    private val parser = ClientFileParser(CsvClientParser(), VCardClientParser())
     private val masterUserId = UUID.fromString("00000000-0000-0000-0000-000000000002")
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
     private val existingClientId = UUID.fromString("00000000-0000-0000-0000-0000000000cc")
