@@ -177,10 +177,12 @@ maxBookingsPerDay + выходной + анти-овербукинг. 1 мигр
   repos + `InventoryService` (CRUD материалов + BOM per-service, master-scoped ownership, flag-gated; dedupe BOM-строк) +
   `InventoryController` (`/app/masters/me/inventory`, MASTER) + DTOs (kopecks/milliunits integer, без float) +
   `InventoryProperties` (`app.inventory.enabled` default OFF). 9 unit-тестов + V45 применяется чисто (real-PG int-test). ktlint-чисто.
-- [ ] **Инкр.2 — Списание на BookingCompleted (BE):** V46 `material_consumptions` ledger (booking_id→bookings ON DELETE
-  SET NULL, master_id, service_id, `material_cost_kopecks` snapshot, UNIQUE(booking_id,service_id)) + `InventoryDeductionHandler`
-  (BOOKING_COMPLETED/AUTO_COMPLETED → перезагрузка booking с serviceItems → per-item: BOM-стоимость → списать stock
-  (`@Version`) + записать consumption; **идемпотентно** existsByBookingId + UNIQUE-backstop). Flag-gated. +тесты.
+- [x] **Инкр.2 — Списание на BookingCompleted (BE)** ✅ — **V47** `material_consumptions` ledger (booking_id→bookings
+  ON DELETE SET NULL, master_id, service_id, `material_cost_kopecks` snapshot, UNIQUE(booking_id,service_id) idempotency-backstop) +
+  `InventoryDeductionService` (BOOKING_COMPLETED/AUTO_COMPLETED → reload booking serviceItems → count-per-service → per-service BOM:
+  списать stock (clamp@0, `@Version`) + COGS `unit_cost*qty*count/1000` → consumption-row; **идемпотентно** existsByBookingId;
+  inactive-материалы пропускаются) + `InventoryDeductionHandler` (аддитивный outbox-fanout, best-effort, не ломает sibling-handlers).
+  Flag-gated. 7 тестов (deduct/idempotent/flag-off/clamp/combo×2/inactive/no-BOM) + V47 real-PG int-test + context boots. ktlint-чисто.
 - [ ] **Инкр.3 — Истинная маржа в аналитике (BE):** `materialCostKopecksForMaster(period)` (зеркало `grossKopecksForMaster`,
   по `consumed_at`/completed_at) + `materialCostKopecks`/`marginKopecks` в `MasterServiceBreakdownDto` + `MasterDashboardDto`;
   margin = revenue − cost в Kotlin (не в SQL, по контракту BookingRevenueQueries). +тесты.
