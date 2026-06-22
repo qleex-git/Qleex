@@ -16,6 +16,11 @@ data class ParsedClientRow(
     val email: String?, // normalized; null if absent or invalid
     val birthday: LocalDate?,
     val note: String?,
+    // T1.2 visit-history: the aggregate history a typical client export carries (one row per client).
+    // On commit these become a single labelled imported_visit so last-visit + spend surface in the CRM.
+    val lastVisitAt: LocalDate? = null,
+    val spendKopecks: Long? = null, // total spent, kopecks
+    val visitCount: Int? = null, // total visits (for the synthetic-visit label only)
     val degraded: Boolean, // a field failed validation but the row is still importable
     val issues: List<String>, // human-readable per-row problems (RU) for the preview
 ) {

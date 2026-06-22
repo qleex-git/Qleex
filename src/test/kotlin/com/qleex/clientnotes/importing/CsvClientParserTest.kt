@@ -125,6 +125,15 @@ class CsvClientParserTest {
     }
 
     @Test
+    fun `parses visit-history columns (last visit, spend rubles to kopecks, count)`() {
+        val res = parse("Имя;Телефон;Последний визит;Сумма;Визитов\nОльга;+79001112233;15.03.2026;15 000;12")
+        val r = res.rows[0]
+        assertEquals(java.time.LocalDate.of(2026, 3, 15), r.lastVisitAt)
+        assertEquals(1_500_000L, r.spendKopecks) // 15 000 ₽ → kopecks
+        assertEquals(12, r.visitCount)
+    }
+
+    @Test
     fun `handles quoted fields with embedded delimiter and newline`() {
         val res = parse("name,note\n\"Петров, Иван\",\"строка1\nстрока2\"")
         assertEquals("Петров, Иван", res.rows[0].name)

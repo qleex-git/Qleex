@@ -8,11 +8,15 @@ import com.qleex.clientnotes.importing.dto.ImportPreviewDto
 import com.qleex.clientnotes.importing.dto.ImportPreviewRowDto
 import com.qleex.clientnotes.importing.dto.ImportResultDto
 import com.qleex.clientnotes.importing.dto.ImportRevertResultDto
+import com.qleex.clientnotes.dto.UpsertClientNoteDto
+import com.qleex.clientnotes.importing.dto.ParsedClientRow
 import com.qleex.clientnotes.importing.entity.ImportBatch
+import com.qleex.clientnotes.importing.entity.ImportedVisit
 import com.qleex.clientnotes.importing.enums.ImportRowAction
 import com.qleex.clientnotes.importing.enums.ImportSource
 import com.qleex.clientnotes.importing.repository.ImportBatchRepository
 import com.qleex.clientnotes.importing.repository.ImportDedupRepository
+import com.qleex.clientnotes.importing.repository.ImportedVisitRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
@@ -27,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -48,6 +53,8 @@ class ClientImportService(
     private val registrationService: RegistrationService,
     private val stubClientFactory: StubClientFactory,
     private val importBatchRepository: ImportBatchRepository,
+    private val importedVisitRepository: ImportedVisitRepository,
+    private val clientNoteService: com.qleex.clientnotes.ClientNoteService,
     private val userRepository: UserRepository,
     private val auditService: AuditService,
     private val objectMapper: ObjectMapper,
@@ -121,7 +128,7 @@ class ClientImportService(
             throw BusinessRuleException("Этот импорт уже обрабатывается или уже выполнен")
         }
 
-        val batch = importBatchRepository.save(ImportBatch(masterId = masterId, source = ImportSource.CSV))
+        val batch = importBatchRepository.save(ImportBatch(masterId = masterId, source = parsed.format))
         val batchId = requireNotNull(batch.id)
 
         val seenInFile = HashSet<String>()
@@ -147,12 +154,14 @@ class ClientImportService(
                         user.createdByMasterId = masterId
                         user.importBatchId = batchId
                         userRepository.save(user)
+                        attachHistory(masterUser, requireNotNull(user.id), r, masterId, batchId, parsed.format)
                         created++
                     }
                 }
                 else -> {
                     // name-only row → cap-checked STUB tagged with this batch (usable ⇒ name non-null here)
-                    stubClientFactory.createNameOnlyStub(masterId, requireNotNull(r.name), batchId)
+                    val stub = stubClientFactory.createNameOnlyStub(masterId, requireNotNull(r.name), batchId)
+                    attachHistory(masterUser, requireNotNull(stub.id), r, masterId, batchId, parsed.format)
                     created++
                 }
             }
@@ -187,6 +196,29 @@ class ClientImportService(
             importDedupRepository.findExistingClientPhones(masterId, phones)
                 .associate { (it[0] as String) to (it[1] as UUID) }
         }
+
+    /**
+     * Attach the imported note/birthday + the aggregate visit-history to a JUST-created client. The
+     * client was created by THIS master (created_by) so the relaxed upsertNote gate passes. Aggregate
+     * history (one row per client: last-visit / total-spent / count) becomes a single labelled
+     * imported_visit so last-visit + spend surface in the CRM (visit-count goes into the label, since
+     * the aggregate can't be exploded into individual dated visits).
+     */
+    private fun attachHistory(masterUser: User, clientId: UUID, r: ParsedClientRow, masterId: UUID, batchId: UUID, source: ImportSource) {
+        if (r.note != null || r.birthday != null) {
+            clientNoteService.upsertNote(masterUser, clientId, UpsertClientNoteDto(note = r.note, birthday = r.birthday))
+        }
+        if (r.lastVisitAt != null || r.spendKopecks != null) {
+            val label = if (r.visitCount != null) "Импортированная история (${r.visitCount} визитов)" else "Импортированная история"
+            importedVisitRepository.save(
+                ImportedVisit(
+                    masterId = masterId, clientId = clientId, serviceName = label,
+                    startsAt = r.lastVisitAt?.atStartOfDay(ZoneOffset.UTC)?.toInstant() ?: Instant.now(),
+                    priceKopecks = r.spendKopecks ?: 0, source = source, importBatchId = batchId,
+                ),
+            )
+        }
+    }
 
     /**
      * T1.2 — one-shot revert: delete the clients an import batch created that are still UNTOUCHED

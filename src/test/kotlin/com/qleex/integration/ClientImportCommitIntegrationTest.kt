@@ -49,6 +49,20 @@ class ClientImportCommitIntegrationTest : AbstractIntegrationTest() {
     }
 
     @Test
+    fun `commit imports visit-history (last-visit + spend + note) and it surfaces in the CRM`() {
+        val setup = setupMasterWithSchedule()
+        val csv = "name,phone,note,последний визит,сумма\nИстория Клиент,+79007778899,постоянный,10.01.2026,30000".toByteArray()
+
+        val res = clientImportService.commit(setup.masterUser, csv, "hist-it-key")
+        assertEquals(1, res.created)
+
+        val row = clientNoteService.getClientList(setup.masterUser, null, null, null, ClientSort.SPEND_DESC, 0, 50)
+            .content.first { it.name == "История Клиент" }
+        assertEquals(1L, row.totalVisits.toLong(), "one synthetic history visit")
+        assertEquals(30000L, row.totalSpendRubles, "30000 ₽ imported spend") // kopecks/100
+    }
+
+    @Test
     fun `commit is idempotent — re-submitting the same key is rejected`() {
         val setup = setupMasterWithSchedule()
         val csv = "name,phone\nИдемп Клиент,+79001230000".toByteArray()

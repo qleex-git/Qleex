@@ -3,6 +3,7 @@ package com.qleex.clientnotes.importing
 import com.qleex.auth.sender.EmailNormalizer
 import com.qleex.auth.sender.PhoneNormalizer
 import com.qleex.clientnotes.importing.dto.ParsedClientRow
+import com.qleex.clientnotes.importing.enums.ImportSource
 import com.qleex.common.TextNormalizer
 import com.qleex.common.exception.BusinessRuleException
 import org.apache.commons.csv.CSVFormat
@@ -37,7 +38,7 @@ import java.time.format.DateTimeParseException
 @Component
 class CsvClientParser {
 
-    private enum class Col { NAME, PHONE, EMAIL, BIRTHDAY, NOTE }
+    private enum class Col { NAME, PHONE, EMAIL, BIRTHDAY, NOTE, VISIT_DATE, SPEND, VISITS }
 
     fun parse(bytes: ByteArray): CsvParseResult {
         if (bytes.isEmpty()) throw BusinessRuleException("Файл пуст")
@@ -80,6 +81,7 @@ class CsvClientParser {
                 totalRows = nonBlank,
                 truncated = truncated,
                 mappedColumns = cols.keys.map { it.name }.toSet(),
+                format = ImportSource.CSV,
             )
         }
     }
@@ -96,7 +98,12 @@ class CsvClientParser {
         val rawEmail = cell(Col.EMAIL)
         val rawBirthday = cell(Col.BIRTHDAY)
         val rawNote = cell(Col.NOTE)
-        if (rawName == null && rawPhone == null && rawEmail == null && rawBirthday == null && rawNote == null) {
+        val rawVisitDate = cell(Col.VISIT_DATE)
+        val rawSpend = cell(Col.SPEND)
+        val rawVisits = cell(Col.VISITS)
+        if (rawName == null && rawPhone == null && rawEmail == null && rawBirthday == null && rawNote == null &&
+            rawVisitDate == null && rawSpend == null && rawVisits == null
+        ) {
             return null
         }
 
@@ -133,12 +140,23 @@ class CsvClientParser {
 
         val note = TextNormalizer.normalizeOrNull(rawNote, 2000)
 
+        // T1.2 visit-history (aggregate-per-client): last-visit date + total spent + visit count.
+        val lastVisitAt = rawVisitDate?.let { parseBirthday(it) } // same date formats as birthday
+        if (rawVisitDate != null && lastVisitAt == null) {
+            degraded = true
+            issues.add("Дата визита «$rawVisitDate» не распознана")
+        }
+        val spendKopecks = rawSpend?.let { parseSpendKopecks(it) }
+        val visitCount = rawVisits?.filter { it.isDigit() }?.toIntOrNull()?.takeIf { it in 1..1_000_000 }
+
         val usable = !name.isNullOrBlank() || phoneE164 != null
         if (!usable) issues.add("Нет имени и телефона — строка будет пропущена")
 
         return ParsedClientRow(
             rowNumber = rowNum, name = name, phoneRaw = rawPhone?.take(40), phoneE164 = phoneE164,
-            email = email, birthday = birthday, note = note, degraded = degraded, issues = issues.toList(),
+            email = email, birthday = birthday, note = note,
+            lastVisitAt = lastVisitAt, spendKopecks = spendKopecks, visitCount = visitCount,
+            degraded = degraded, issues = issues.toList(),
         )
     }
 
@@ -190,6 +208,13 @@ class CsvClientParser {
         return null
     }
 
+    /** Parse a rubles amount ("15000" / "15 000" / "15000.50") → kopecks (integer rubles × 100). */
+    private fun parseSpendKopecks(raw: String): Long? {
+        val rubles = raw.replace(WS, "").substringBefore('.').substringBefore(',').filter { it.isDigit() }.toLongOrNull()
+            ?: return null
+        return if (rubles in 0..100_000_000) rubles * 100 else null // cap at 100M ₽ (sanity, money is Long)
+    }
+
     companion object {
         const val MAX_FILE_BYTES = 5 * 1024 * 1024 // 5 MB — also bounds the row-scan cost
         const val MAX_ROWS = 5_000
@@ -211,6 +236,13 @@ class CsvClientParser {
                 "birthdate", "dob").forEach { put(it, Col.BIRTHDAY) }
             listOf("заметка", "note", "комментарий", "comment", "notes", "примечание", "о клиенте",
                 "заметки", "comments").forEach { put(it, Col.NOTE) }
+            // T1.2 visit-history (aggregate-per-client columns in YCLIENTS/DIKIDI/Altegio client exports)
+            listOf("последний визит", "дата визита", "дата последнего визита", "last visit", "visit date",
+                "последнее посещение", "last visit date").forEach { put(it, Col.VISIT_DATE) }
+            listOf("сумма", "потрачено", "всего потрачено", "оборот", "spent", "total spent", "total",
+                "выручка", "сумма визитов").forEach { put(it, Col.SPEND) }
+            listOf("визитов", "посещений", "кол во визитов", "количество визитов", "visits", "visit count",
+                "число визитов").forEach { put(it, Col.VISITS) }
         }
     }
 }
@@ -224,4 +256,5 @@ data class CsvParseResult(
     val totalRows: Int,
     val truncated: Boolean,
     val mappedColumns: Set<String>,
+    val format: ImportSource = ImportSource.CSV,
 )

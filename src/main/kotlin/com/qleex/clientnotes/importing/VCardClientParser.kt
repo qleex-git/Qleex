@@ -82,7 +82,10 @@ class VCardClientParser {
                 ),
             )
         }
-        return CsvParseResult(rows = rows, totalRows = nonBlank, truncated = truncated, mappedColumns = setOf("VCARD"))
+        return CsvParseResult(
+            rows = rows, totalRows = nonBlank, truncated = truncated, mappedColumns = setOf("VCARD"),
+            format = com.qleex.clientnotes.importing.enums.ImportSource.VCARD,
+        )
     }
 
     private fun stripBom(bytes: ByteArray): ByteArray =

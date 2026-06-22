@@ -4,6 +4,7 @@ import com.qleex.audit.AuditService
 import com.qleex.auth.registration.RegistrationService
 import com.qleex.clientnotes.StubClientFactory
 import com.qleex.clientnotes.importing.entity.ImportBatch
+import com.qleex.clientnotes.importing.entity.ImportedVisit
 import com.qleex.clientnotes.importing.enums.ImportRowAction
 import com.qleex.clientnotes.importing.enums.ImportSource
 import com.qleex.clientnotes.importing.repository.ImportBatchRepository
@@ -27,6 +28,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.argThat
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -47,6 +49,8 @@ class ClientImportServiceTest {
     @Mock lateinit var registrationService: RegistrationService
     @Mock lateinit var stubClientFactory: StubClientFactory
     @Mock lateinit var importBatchRepository: ImportBatchRepository
+    @Mock lateinit var importedVisitRepository: com.qleex.clientnotes.importing.repository.ImportedVisitRepository
+    @Mock lateinit var clientNoteService: com.qleex.clientnotes.ClientNoteService
     @Mock lateinit var userRepository: UserRepository
     @Mock lateinit var auditService: AuditService
     @Mock lateinit var redisTemplate: StringRedisTemplate
@@ -69,7 +73,8 @@ class ClientImportServiceTest {
 
     private fun service(enabled: Boolean = true) = ClientImportService(
         parser, importDedupRepository, masterProfileRepository, ImportProperties(enabled = enabled),
-        registrationService, stubClientFactory, importBatchRepository, userRepository, auditService, objectMapper, redisTemplate,
+        registrationService, stubClientFactory, importBatchRepository, importedVisitRepository, clientNoteService,
+        userRepository, auditService, objectMapper, redisTemplate,
     )
 
     // ───────────────────────── preview ─────────────────────────
@@ -182,6 +187,30 @@ class ClientImportServiceTest {
         verify(userRepository).save(any()) // only the one brand-new phone client is saved here
         verify(stubClientFactory).createNameOnlyStub(eq(masterId), eq("Безтел"), eq(batchId))
         verify(auditService).log(eq("CLIENT_BASE_IMPORTED"), eq(masterUserId), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
+    }
+
+    @Test
+    fun `commit attaches note + birthday + aggregate visit-history to a created client`() {
+        stubRedisAcquire(true)
+        whenever(importDedupRepository.findExistingClientPhones(eq(masterId), any())).thenReturn(emptyList())
+        whenever(registrationService.findOrCreateUser(eq(AuthProvider.PHONE), any(), any()))
+            .thenReturn(testUser(id = UUID.randomUUID(), role = Role.CLIENT) to true)
+        whenever(importBatchRepository.save(any<ImportBatch>())).thenAnswer { inv ->
+            val b = inv.arguments[0] as ImportBatch
+            ImportBatch(masterId = b.masterId, source = b.source, createdCount = b.createdCount, id = b.id ?: batchId)
+        }
+        whenever(userRepository.save(any())).thenAnswer { it.arguments[0] }
+        whenever(importedVisitRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        // last-visit 15.03.2026, spend 15000₽ → 1 500 000 kopecks, 12 visits, a note.
+        val csv = "name,phone,note,последний визит,сумма,визитов\nАнна,+79001110000,VIP-клиент,15.03.2026,15000,12".toByteArray()
+        val result = service().commit(masterUser, csv, "hist-key")
+
+        assertEquals(1, result.created)
+        verify(clientNoteService).upsertNote(any(), any(), any()) // note/birthday attached
+        verify(importedVisitRepository).save(
+            argThat<ImportedVisit> { serviceName.contains("история") && priceKopecks == 1_500_000L },
+        )
     }
 
     @Test

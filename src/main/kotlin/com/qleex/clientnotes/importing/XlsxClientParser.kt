@@ -58,7 +58,7 @@ class XlsxClientParser(
             throw BusinessRuleException("Не удалось прочитать Excel-файл — проверьте формат или сохраните как CSV")
         }
 
-        return csvClientParser.parse(csv.toString().toByteArray())
+        return csvClientParser.parse(csv.toString().toByteArray()).copy(format = com.qleex.clientnotes.importing.enums.ImportSource.XLSX)
     }
 
     /** Global POI/ZipSecureFile caps (idempotent). Import is the only POI user → safe to set process-wide. */
