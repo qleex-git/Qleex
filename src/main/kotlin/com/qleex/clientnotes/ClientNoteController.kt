@@ -48,6 +48,15 @@ class ClientNoteController(
     ): ResponseEntity<ApiResponse<com.qleex.clientnotes.dto.ClientLookupDto?>> =
         ResponseEntity.ok(ApiResponse.success(clientLookupService.lookupByPhone(user, phone)))
 
+    /** feature #1 «Депозит по риску» — lazy no-show reliability signal for the CRM client card. Null
+     *  (→ no badge) when the deposit-risk feature is off or the client isn't one of this master's. */
+    @GetMapping("/clients/{clientId}/reliability")
+    fun getClientReliability(
+        @AuthenticationPrincipal user: User,
+        @PathVariable clientId: UUID,
+    ): ResponseEntity<ApiResponse<com.qleex.clientnotes.dto.ClientReliabilityDto?>> =
+        ResponseEntity.ok(ApiResponse.success(clientLookupService.getClientReliability(user, clientId)))
+
     /** Pair-chat: master opens (or continues) a direct chat with an existing client (C1 «Написать»).
      *  Returns { threadId, message } → the FE switches from clientId- to threadId-addressing. */
     @PostMapping("/clients/{clientId}/chat")

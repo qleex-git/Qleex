@@ -28,3 +28,18 @@ data class ClientLookupDto(
     val lateCancelCount: Int? = null,
     val recommendedDepositPercent: Int? = null,
 )
+
+/**
+ * Feature #1 «Депозит по риску» — the no-show reliability signal for a single existing client, lazily
+ * fetched by the CRM client card (`GET /app/masters/me/clients/{clientId}/reliability`). Returned only
+ * for one of THIS master's own clients (scoping gate) AND only when the deposit-risk feature is ON;
+ * otherwise the endpoint returns null and the card renders no badge. Fields are non-null (unlike the
+ * optional ones on [ClientLookupDto]) because this DTO only exists when there IS a signal to show.
+ * `recommendedDepositPercent` is what a deposit WOULD be (charged only once payments are live).
+ */
+data class ClientReliabilityDto(
+    val reliabilityRisk: DepositRiskLevel,
+    val noShowCount: Int,
+    val lateCancelCount: Int,
+    val recommendedDepositPercent: Int,
+)

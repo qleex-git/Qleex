@@ -134,6 +134,37 @@ class ClientLookupServiceTest {
     }
 
     @Test
+    fun `getClientReliability returns the signal for this master's own client`() {
+        whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientId)).thenReturn(true)
+        whenever(depositRiskService.evaluate(eq(clientId), eq(masterId), anyOrNull())).thenReturn(
+            DepositRiskDecision(DepositRiskLevel.HIGH, depositRequired = true, recommendedDepositPercent = 50, noShowCount = 2, lateCancelCount = 1),
+        )
+
+        val result = service.getClientReliability(masterUser, clientId)!!
+
+        assertEquals(DepositRiskLevel.HIGH, result.reliabilityRisk)
+        assertEquals(2, result.noShowCount)
+        assertEquals(1, result.lateCancelCount)
+        assertEquals(50, result.recommendedDepositPercent)
+    }
+
+    @Test
+    fun `getClientReliability returns null for a clientId that is NOT this master's client (no leak)`() {
+        whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientId)).thenReturn(false)
+
+        assertNull(service.getClientReliability(masterUser, clientId))
+        verify(depositRiskService, never()).evaluate(any(), any(), anyOrNull())
+    }
+
+    @Test
+    fun `getClientReliability returns null when the deposit-risk feature is off (evaluate returns null)`() {
+        whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientId)).thenReturn(true)
+        whenever(depositRiskService.evaluate(eq(clientId), eq(masterId), anyOrNull())).thenReturn(null)
+
+        assertNull(service.getClientReliability(masterUser, clientId))
+    }
+
+    @Test
     fun `returns null for a phone with no identity (no oracle)`() {
         whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(any(), any(), any())).thenReturn(null)
 

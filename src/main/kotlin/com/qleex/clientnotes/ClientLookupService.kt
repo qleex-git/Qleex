@@ -7,6 +7,7 @@ import com.qleex.auth.sender.PhoneNormalizer
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.clientnotes.dto.ClientLookupDto
+import com.qleex.clientnotes.dto.ClientReliabilityDto
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.users.enums.AuthProvider
@@ -25,6 +26,9 @@ class LookupRateLimitedException(message: String) : RuntimeException(message)
  * already belongs to one of THIS master's clients (≥1 booking together). A stranger's number — or
  * a registered user who has never booked with this master — returns null, so the endpoint can't be
  * used as a global phone→identity oracle. Rate-limited + audited.
+ *
+ * Also hosts [getClientReliability] — the by-clientId no-show reliability read for the CRM client
+ * card (feature #1) — because the deposit-risk service + the same own-client scoping gate live here.
  */
 @Service
 class ClientLookupService(
@@ -83,6 +87,31 @@ class ClientLookupService(
             noShowCount = risk?.noShowCount,
             lateCancelCount = risk?.lateCancelCount,
             recommendedDepositPercent = risk?.recommendedDepositPercent,
+        )
+    }
+
+    /**
+     * Feature #1 «Депозит по риску» — the no-show reliability signal for a single client, for the CRM
+     * card. Returns null when (a) the client is NOT one of this master's own (scoping gate — the
+     * no-show/late-cancel counts are platform-wide, so an arbitrary clientId must not leak them), or
+     * (b) the deposit-risk feature is off (`app.deposit.risk.enabled` → evaluate returns null). No
+     * rate-limit needed: unlike the phone lookup this is not an enumeration oracle (the clientId comes
+     * from the master's own list and the scoping gate confirms the relationship).
+     */
+    @Transactional(readOnly = true)
+    fun getClientReliability(masterUser: com.qleex.users.entity.User, clientId: java.util.UUID): ClientReliabilityDto? {
+        val master = masterProfileRepository.findByUserId(requireNotNull(masterUser.id))
+            ?: throw NotFoundException("Профиль мастера не найден")
+        val masterId = requireNotNull(master.id)
+
+        if (!bookingRepository.existsByMasterIdAndClientId(masterId, clientId)) return null
+
+        val risk = depositRiskService?.evaluate(clientId, masterId) ?: return null
+        return ClientReliabilityDto(
+            reliabilityRisk = risk.riskLevel,
+            noShowCount = risk.noShowCount,
+            lateCancelCount = risk.lateCancelCount,
+            recommendedDepositPercent = risk.recommendedDepositPercent,
         )
     }
 
