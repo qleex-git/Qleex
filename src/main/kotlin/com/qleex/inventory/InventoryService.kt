@@ -8,14 +8,18 @@ import com.qleex.inventory.dto.ReceiveStockDto
 import com.qleex.inventory.dto.ServiceMaterialDto
 import com.qleex.inventory.dto.SetServiceMaterialsDto
 import com.qleex.inventory.dto.StockMovementDto
+import com.qleex.inventory.dto.SupplierDto
 import com.qleex.inventory.dto.UpsertInventoryItemDto
+import com.qleex.inventory.dto.UpsertSupplierDto
 import com.qleex.inventory.entity.InventoryItem
 import com.qleex.inventory.entity.ServiceMaterial
 import com.qleex.inventory.entity.StockMovement
+import com.qleex.inventory.entity.Supplier
 import com.qleex.inventory.enums.StockMovementType
 import com.qleex.inventory.repository.InventoryItemRepository
 import com.qleex.inventory.repository.ServiceMaterialRepository
 import com.qleex.inventory.repository.StockMovementRepository
+import com.qleex.inventory.repository.SupplierRepository
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.repository.MasterProfileRepository
@@ -39,6 +43,7 @@ class InventoryService(
     private val masterProfileRepository: MasterProfileRepository,
     private val masterServiceRepository: MasterServiceRepository,
     private val movementRepository: StockMovementRepository,
+    private val supplierRepository: SupplierRepository,
     private val properties: InventoryProperties,
 ) {
 
@@ -62,7 +67,7 @@ class InventoryService(
         )
         // Opening-balance ledger row so the stock ledger is complete (balance == Σ movement deltas).
         if (saved.stockMilliunits > 0L) {
-            recordMovement(saved, StockMovementType.ADJUSTMENT, saved.stockMilliunits, dto.unitCostKopecks, null, "Начальный остаток")
+            recordMovement(saved, StockMovementType.ADJUSTMENT, saved.stockMilliunits, dto.unitCostKopecks, null, null, "Начальный остаток")
         }
         return InventoryItemDto.from(saved)
     }
@@ -85,7 +90,9 @@ class InventoryService(
     /** Приёмка/закуп — add stock; an optional unit cost blends into the weighted-average cost. */
     @Transactional
     fun receiveStock(user: User, id: UUID, dto: ReceiveStockDto): InventoryItemDto {
-        val item = ownedItem(id, masterId(user))
+        val mid = masterId(user)
+        val item = ownedItem(id, mid)
+        if (dto.supplierId != null) ownedSupplier(dto.supplierId, mid) // ownership-check the supplier
         if (dto.unitCostKopecks != null) {
             item.unitCostKopecks =
                 weightedAverageCost(item.stockMilliunits, item.unitCostKopecks, dto.quantityMilliunits, dto.unitCostKopecks)
@@ -93,8 +100,50 @@ class InventoryService(
         item.stockMilliunits += dto.quantityMilliunits
         item.updatedAt = Instant.now()
         itemRepository.save(item)
-        recordMovement(item, StockMovementType.RECEIPT, dto.quantityMilliunits, dto.unitCostKopecks, null, dto.note)
+        recordMovement(item, StockMovementType.RECEIPT, dto.quantityMilliunits, dto.unitCostKopecks, null, dto.supplierId, dto.note)
         return InventoryItemDto.from(item)
+    }
+
+    // --- Suppliers / поставщики ---
+
+    @Transactional(readOnly = true)
+    fun listSuppliers(user: User): List<SupplierDto> =
+        supplierRepository.findAllByMasterIdAndIsActiveTrueOrderByNameAsc(masterId(user)).map { SupplierDto.from(it) }
+
+    @Transactional
+    fun createSupplier(user: User, dto: UpsertSupplierDto): SupplierDto {
+        val master = masterProfile(user)
+        val saved = supplierRepository.save(
+            Supplier(master = master, name = dto.name.trim(), contact = dto.contact?.trim(), note = dto.note?.trim()),
+        )
+        return SupplierDto.from(saved)
+    }
+
+    @Transactional
+    fun updateSupplier(user: User, id: UUID, dto: UpsertSupplierDto): SupplierDto {
+        val supplier = ownedSupplier(id, masterId(user))
+        supplier.name = dto.name.trim()
+        supplier.contact = dto.contact?.trim()
+        supplier.note = dto.note?.trim()
+        return SupplierDto.from(supplierRepository.save(supplier))
+    }
+
+    @Transactional
+    fun deleteSupplier(user: User, id: UUID) {
+        // Soft delete — existing RECEIPT movements keep their supplier_id (FK ON DELETE SET NULL only
+        // fires on a hard delete, which we never do).
+        val supplier = ownedSupplier(id, masterId(user))
+        supplier.isActive = false
+        supplierRepository.save(supplier)
+    }
+
+    /** Purchase history (RECEIPT movements) for one supplier, newest first. Capped at 200. */
+    @Transactional(readOnly = true)
+    fun supplierPurchases(user: User, supplierId: UUID): List<StockMovementDto> {
+        val mid = masterId(user)
+        ownedSupplier(supplierId, mid) // ownership check
+        return movementRepository.findRecentByMasterAndSupplier(mid, supplierId, PageRequest.of(0, 200))
+            .map { StockMovementDto.from(it) }
     }
 
     /** Корректировка/инвентаризация — set on-hand stock to an absolute value; records the signed delta. */
@@ -106,7 +155,7 @@ class InventoryService(
         item.updatedAt = Instant.now()
         itemRepository.save(item)
         if (delta != 0L) { // a no-op adjustment writes no ledger row
-            recordMovement(item, StockMovementType.ADJUSTMENT, delta, null, null, dto.note)
+            recordMovement(item, StockMovementType.ADJUSTMENT, delta, null, null, null, dto.note)
         }
         return InventoryItemDto.from(item)
     }
@@ -181,12 +230,16 @@ class InventoryService(
         // the session and costs an extra round-trip.
         masterServiceRepository.findByIdAndMasterId(serviceId, masterId) ?: throw notFound()
 
+    private fun ownedSupplier(id: UUID, masterId: UUID): Supplier =
+        supplierRepository.findByIdAndMasterId(id, masterId) ?: throw NotFoundException("Поставщик не найден")
+
     private fun recordMovement(
         item: InventoryItem,
         type: StockMovementType,
         deltaMilliunits: Long,
         unitCostKopecks: Long?,
         referenceId: UUID?,
+        supplierId: UUID?,
         note: String?,
     ) {
         movementRepository.save(
@@ -198,6 +251,7 @@ class InventoryService(
                 balanceAfterMilliunits = item.stockMilliunits, // already updated by the caller
                 unitCostKopecks = unitCostKopecks,
                 referenceId = referenceId,
+                supplierId = supplierId,
                 note = note,
             ),
         )

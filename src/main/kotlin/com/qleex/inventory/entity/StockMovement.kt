@@ -50,6 +50,9 @@ class StockMovement(
     @Column(name = "reference_id")
     val referenceId: UUID? = null,
 
+    @Column(name = "supplier_id")
+    val supplierId: UUID? = null,
+
     @Column(name = "note")
     val note: String? = null,
 

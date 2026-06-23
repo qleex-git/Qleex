@@ -7,7 +7,9 @@ import com.qleex.inventory.dto.ReceiveStockDto
 import com.qleex.inventory.dto.ServiceMaterialDto
 import com.qleex.inventory.dto.SetServiceMaterialsDto
 import com.qleex.inventory.dto.StockMovementDto
+import com.qleex.inventory.dto.SupplierDto
 import com.qleex.inventory.dto.UpsertInventoryItemDto
+import com.qleex.inventory.dto.UpsertSupplierDto
 import com.qleex.users.entity.User
 import jakarta.validation.Valid
 import org.springframework.http.ResponseEntity
@@ -83,6 +85,38 @@ class InventoryController(
     @GetMapping("/low-stock")
     fun lowStock(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<List<InventoryItemDto>>> =
         ResponseEntity.ok(ApiResponse.success(inventoryService.lowStockItems(user)))
+
+    @GetMapping("/suppliers")
+    fun listSuppliers(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<List<SupplierDto>>> =
+        ResponseEntity.ok(ApiResponse.success(inventoryService.listSuppliers(user)))
+
+    @PostMapping("/suppliers")
+    fun createSupplier(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: UpsertSupplierDto,
+    ): ResponseEntity<ApiResponse<SupplierDto>> =
+        ResponseEntity.ok(ApiResponse.success(inventoryService.createSupplier(user, dto)))
+
+    @PutMapping("/suppliers/{id}")
+    fun updateSupplier(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: UpsertSupplierDto,
+    ): ResponseEntity<ApiResponse<SupplierDto>> =
+        ResponseEntity.ok(ApiResponse.success(inventoryService.updateSupplier(user, id, dto)))
+
+    @DeleteMapping("/suppliers/{id}")
+    fun deleteSupplier(@AuthenticationPrincipal user: User, @PathVariable id: UUID): ResponseEntity<ApiResponse<Nothing?>> {
+        inventoryService.deleteSupplier(user, id)
+        return ResponseEntity.ok(ApiResponse.success(null))
+    }
+
+    @GetMapping("/suppliers/{id}/purchases")
+    fun supplierPurchases(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+    ): ResponseEntity<ApiResponse<List<StockMovementDto>>> =
+        ResponseEntity.ok(ApiResponse.success(inventoryService.supplierPurchases(user, id)))
 
     @GetMapping("/services/{serviceId}/materials")
     fun getServiceMaterials(

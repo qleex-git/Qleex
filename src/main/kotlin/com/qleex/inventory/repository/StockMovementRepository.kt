@@ -26,4 +26,15 @@ interface StockMovementRepository : JpaRepository<StockMovement, UUID> {
         @Param("itemId") itemId: UUID,
         pageable: Pageable,
     ): List<StockMovement>
+
+    /** Purchase history for one supplier (RECEIPT movements that reference it), newest first. */
+    @Query(
+        "SELECT m FROM StockMovement m JOIN FETCH m.item " +
+            "WHERE m.master.id = :masterId AND m.supplierId = :supplierId ORDER BY m.createdAt DESC",
+    )
+    fun findRecentByMasterAndSupplier(
+        @Param("masterId") masterId: UUID,
+        @Param("supplierId") supplierId: UUID,
+        pageable: Pageable,
+    ): List<StockMovement>
 }

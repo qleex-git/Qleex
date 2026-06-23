@@ -3,6 +3,7 @@ package com.qleex.inventory.dto
 import com.qleex.inventory.entity.InventoryItem
 import com.qleex.inventory.entity.ServiceMaterial
 import com.qleex.inventory.entity.StockMovement
+import com.qleex.inventory.entity.Supplier
 import com.qleex.inventory.enums.StockMovementType
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Max
@@ -88,8 +89,27 @@ const val MAX_QTY_MILLIUNITS: Long = 100_000_000L // 100,000 units
 data class ReceiveStockDto(
     @field:Min(1) @field:Max(MAX_QTY_MILLIUNITS) val quantityMilliunits: Long,
     @field:Min(0) @field:Max(MAX_COST_KOPECKS) val unitCostKopecks: Long? = null,
+    val supplierId: UUID? = null,
     @field:Size(max = 200) val note: String? = null,
 )
+
+data class UpsertSupplierDto(
+    @field:NotBlank @field:Size(max = 120) val name: String,
+    @field:Size(max = 200) val contact: String? = null,
+    @field:Size(max = 500) val note: String? = null,
+)
+
+data class SupplierDto(
+    val id: UUID,
+    val name: String,
+    val contact: String?,
+    val note: String?,
+    val isActive: Boolean,
+) {
+    companion object {
+        fun from(s: Supplier): SupplierDto = SupplierDto(s.id!!, s.name, s.contact, s.note, s.isActive)
+    }
+}
 
 /** Корректировка/инвентаризация — set on-hand stock to an absolute value (records the signed delta). */
 data class AdjustStockDto(
@@ -105,6 +125,7 @@ data class StockMovementDto(
     val quantityDeltaMilliunits: Long,
     val balanceAfterMilliunits: Long,
     val unitCostKopecks: Long?,
+    val supplierId: UUID?,
     val note: String?,
     val createdAt: java.time.Instant,
 ) {
@@ -117,6 +138,7 @@ data class StockMovementDto(
             quantityDeltaMilliunits = m.quantityDeltaMilliunits,
             balanceAfterMilliunits = m.balanceAfterMilliunits,
             unitCostKopecks = m.unitCostKopecks,
+            supplierId = m.supplierId,
             note = m.note,
             createdAt = m.createdAt,
         )

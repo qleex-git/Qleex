@@ -7,12 +7,15 @@ import com.qleex.inventory.dto.ReceiveStockDto
 import com.qleex.inventory.dto.ServiceMaterialLine
 import com.qleex.inventory.dto.SetServiceMaterialsDto
 import com.qleex.inventory.dto.UpsertInventoryItemDto
+import com.qleex.inventory.dto.UpsertSupplierDto
 import com.qleex.inventory.entity.InventoryItem
 import com.qleex.inventory.entity.ServiceMaterial
+import com.qleex.inventory.entity.Supplier
 import com.qleex.inventory.enums.StockMovementType
 import com.qleex.inventory.repository.InventoryItemRepository
 import com.qleex.inventory.repository.ServiceMaterialRepository
 import com.qleex.inventory.repository.StockMovementRepository
+import com.qleex.inventory.repository.SupplierRepository
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.repository.MasterProfileRepository
@@ -42,8 +45,9 @@ class InventoryServiceTest {
     private val masterProfileRepository: MasterProfileRepository = mock()
     private val masterServiceRepository: MasterServiceRepository = mock()
     private val movementRepository: StockMovementRepository = mock()
+    private val supplierRepository: SupplierRepository = mock()
     private val properties = InventoryProperties(enabled = true)
-    private val service = InventoryService(itemRepository, materialRepository, masterProfileRepository, masterServiceRepository, movementRepository, properties)
+    private val service = InventoryService(itemRepository, materialRepository, masterProfileRepository, masterServiceRepository, movementRepository, supplierRepository, properties)
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-0000000000a1")
     private val masterId = UUID.fromString("00000000-0000-0000-0000-0000000000a2")
@@ -128,7 +132,7 @@ class InventoryServiceTest {
 
     @Test
     fun `disabled flag yields 404 on every method`() {
-        val disabled = InventoryService(itemRepository, materialRepository, masterProfileRepository, masterServiceRepository, movementRepository, InventoryProperties(enabled = false))
+        val disabled = InventoryService(itemRepository, materialRepository, masterProfileRepository, masterServiceRepository, movementRepository, supplierRepository, InventoryProperties(enabled = false))
         assertThrows(NotFoundException::class.java) { disabled.listItems(user) }
     }
 
@@ -225,5 +229,44 @@ class InventoryServiceTest {
         val result = service.lowStockItems(user)
         assertEquals(1, result.size)
         assertTrue(result.single().lowStock)
+    }
+
+    private val supplierId = UUID.fromString("00000000-0000-0000-0000-0000000000a5")
+
+    private fun supplier(id: UUID = supplierId): Supplier =
+        Supplier(master = masterProfile, name = "ООО Краски").also { setId(it, id) }
+
+    @Test
+    fun `createSupplier persists and returns the dto (trimmed)`() {
+        whenever(supplierRepository.save(any<Supplier>())).thenAnswer { (it.arguments[0] as Supplier).also { s -> setId(s, supplierId) } }
+
+        val dto = service.createSupplier(user, UpsertSupplierDto(name = "  ООО Краски  ", contact = " +7 999 ", note = null))
+
+        assertEquals("ООО Краски", dto.name)
+        assertEquals("+7 999", dto.contact)
+        assertTrue(dto.isActive)
+    }
+
+    @Test
+    fun `receiveStock with a supplier ownership-checks it and tags the movement`() {
+        val existing = item(stock = 5_000)
+        whenever(itemRepository.findByIdAndMasterId(itemId, masterId)).thenReturn(existing)
+        whenever(itemRepository.save(any<InventoryItem>())).thenAnswer { it.arguments[0] }
+        whenever(supplierRepository.findByIdAndMasterId(supplierId, masterId)).thenReturn(supplier())
+
+        service.receiveStock(user, itemId, ReceiveStockDto(quantityMilliunits = 2_000, supplierId = supplierId))
+
+        verify(movementRepository).save(argThat { type == StockMovementType.RECEIPT && this.supplierId == supplierId })
+    }
+
+    @Test
+    fun `receiveStock rejects a supplier that is not the master's`() {
+        val existing = item(stock = 5_000)
+        whenever(itemRepository.findByIdAndMasterId(itemId, masterId)).thenReturn(existing)
+        whenever(supplierRepository.findByIdAndMasterId(supplierId, masterId)).thenReturn(null)
+
+        assertThrows(NotFoundException::class.java) {
+            service.receiveStock(user, itemId, ReceiveStockDto(quantityMilliunits = 2_000, supplierId = supplierId))
+        }
     }
 }
