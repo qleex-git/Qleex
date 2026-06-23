@@ -78,7 +78,7 @@ class DemandServiceTest {
     }
 
     @Test
-    fun `clamps the window to 7..365 days`() {
+    fun `clamps the window to between 7 and 365 days`() {
         whenever(bookingRepository.findStartsAtByMasterSince(eq(masterId), any())).thenReturn(emptyList())
 
         assertEquals(7, service.getHeatmap(masterUser, 1).windowDays) // below min → 7
