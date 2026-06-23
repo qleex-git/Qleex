@@ -218,6 +218,10 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
     ): Boolean
     fun existsByMasterIdAndClientId(masterId: UUID, clientId: UUID): Boolean
 
+    // Like above but excludes a status (used for the package-issue gate — a CANCELLED-only "relationship"
+    // must not be enough to grant a real redeemable abonement; require ≥1 non-cancelled booking).
+    fun existsByMasterIdAndClientIdAndStatusNot(masterId: UUID, clientId: UUID, status: BookingStatus): Boolean
+
     // Walk-in dup-lookup (A2): most-recent booking with this master (any status) for "last visit",
     // and the most-recent COMPLETED one to pre-select the last service.
     fun findFirstByMasterIdAndClientIdOrderByStartsAtDesc(masterId: UUID, clientId: UUID): Booking?
@@ -237,7 +241,7 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
     // startsAt anchors the income to the month the service was rendered.
     @Query(
         """
-        SELECT COALESCE(SUM(b.servicePriceSnapshotKopecks - b.discountAmountKopecks), 0)
+        SELECT COALESCE(SUM(b.servicePriceSnapshotKopecks - b.discountAmountKopecks), 0L)
         FROM Booking b
         WHERE b.master.id = :masterId AND b.status = 'COMPLETED'
           AND b.startsAt >= :start AND b.startsAt < :end

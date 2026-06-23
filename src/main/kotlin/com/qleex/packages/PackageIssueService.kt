@@ -1,6 +1,7 @@
 package com.qleex.packages
 
 import com.qleex.audit.AuditService
+import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
@@ -48,9 +49,10 @@ class PackageIssueService(
             ?: throw NotFoundException("Пакет не найден")
         if (!pkg.isActive) throw BusinessRuleException("Пакет недоступен")
 
-        // Own client only — issuing creates real redeemable value, so scope it to a prior relationship
-        // (≥1 booking together), exactly like the reliability/lookup gates.
-        if (!bookingRepository.existsByMasterIdAndClientId(masterId, clientId)) {
+        // Own client only — issuing creates real redeemable value, so require a REAL relationship:
+        // ≥1 non-cancelled booking together. A CANCELLED-only booking is not enough (tighter than the
+        // metadata-only reliability/lookup gates, because this grants money's worth).
+        if (!bookingRepository.existsByMasterIdAndClientIdAndStatusNot(masterId, clientId, BookingStatus.CANCELLED)) {
             throw NotFoundException("Клиент не найден")
         }
         val client = userRepository.findById(clientId).orElseThrow { NotFoundException("Клиент не найден") }

@@ -88,7 +88,13 @@ class TaxReserveService(
         val fullTax = monthIncome * RATE_PERCENT / 100
         val bonusUsed = minOf(monthIncome / 100, bonusRemaining)
         val monthReserve = (fullTax - bonusUsed).coerceAtLeast(0L)
-        val effectiveRate = if (bonusRemaining > 0 && monthIncome > 0) DISCOUNTED_RATE_PERCENT else RATE_PERCENT.toInt()
+        // The true blended rate for the month, rounded — shows 3% only when the deduction actually
+        // covers the whole month, else ~4% (so a nearly-exhausted master isn't told to under-reserve).
+        val effectiveRate = if (monthIncome > 0) {
+            ((monthReserve * 100 + monthIncome / 2) / monthIncome).toInt()
+        } else {
+            RATE_PERCENT.toInt()
+        }
 
         val ceilingUsedPercent = (ytdIncome * 100 / ANNUAL_CEILING_KOPECKS).coerceIn(0L, 100L).toInt()
         val nextDeadline = today.withDayOfMonth(1).plusMonths(1).withDayOfMonth(PAYMENT_DAY)

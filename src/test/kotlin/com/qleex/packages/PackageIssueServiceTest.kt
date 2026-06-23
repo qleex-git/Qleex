@@ -1,6 +1,7 @@
 package com.qleex.packages
 
 import com.qleex.audit.AuditService
+import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
@@ -93,7 +94,7 @@ class PackageIssueServiceTest {
     @Test
     fun `issues an ACTIVE package to the master's own client (cash abonement, no payment)`() {
         whenever(servicePackageRepository.findById(packageId)).thenReturn(Optional.of(pkg(profile())))
-        whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientUserId)).thenReturn(true)
+        whenever(bookingRepository.existsByMasterIdAndClientIdAndStatusNot(masterId, clientUserId, BookingStatus.CANCELLED)).thenReturn(true)
         whenever(userRepository.findById(clientUserId)).thenReturn(Optional.of(clientUser))
         whenever(clientPackageRepository.save(any<ClientPackage>())).thenAnswer {
             (it.arguments[0] as ClientPackage).also { cp -> setId(cp, clientPackageId) }
