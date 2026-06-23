@@ -231,6 +231,24 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.status = 'CANCELLED' AND b.cancelledBy = :cancelledBy")
     fun countByMasterIdAndCancelledBy(@Param("masterId") masterId: UUID, @Param("cancelledBy") cancelledBy: CancelledBy): Long
 
+    // НПД-base (Налоговая копилка #6): net professional income from COMPLETED bookings whose
+    // appointment falls in [start, end). Net = service price snapshot minus discount (what the client
+    // actually owed). Gift-card redemptions are NOT subtracted — that's a payment method, still income.
+    // startsAt anchors the income to the month the service was rendered.
+    @Query(
+        """
+        SELECT COALESCE(SUM(b.servicePriceSnapshotKopecks - b.discountAmountKopecks), 0)
+        FROM Booking b
+        WHERE b.master.id = :masterId AND b.status = 'COMPLETED'
+          AND b.startsAt >= :start AND b.startsAt < :end
+        """,
+    )
+    fun sumCompletedNetRevenueByMasterBetween(
+        @Param("masterId") masterId: UUID,
+        @Param("start") start: Instant,
+        @Param("end") end: Instant,
+    ): Long
+
     // --- Master growth signals (Продвижение hub) ---
 
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.source = :source")
