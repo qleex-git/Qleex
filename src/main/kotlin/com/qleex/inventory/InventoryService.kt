@@ -73,7 +73,10 @@ class InventoryService(
         item.name = dto.name.trim()
         item.unit = dto.unit.trim()
         item.unitCostKopecks = dto.unitCostKopecks
-        item.stockMilliunits = dto.stockMilliunits
+        // NOTE: stockMilliunits is NOT updated here — on-hand stock is ledger-controlled and may only
+        // change via receiveStock / adjustStock (which write a StockMovement). Letting PUT set it would
+        // bypass the ledger (and could erase an over-consumption with no audit trace). dto.stockMilliunits
+        // is honoured only on createItem (opening balance).
         item.lowStockThresholdMilliunits = dto.lowStockThresholdMilliunits
         item.updatedAt = Instant.now()
         return InventoryItemDto.from(itemRepository.save(item))
@@ -102,7 +105,9 @@ class InventoryService(
         item.stockMilliunits = dto.newStockMilliunits
         item.updatedAt = Instant.now()
         itemRepository.save(item)
-        recordMovement(item, StockMovementType.ADJUSTMENT, delta, null, null, dto.note)
+        if (delta != 0L) { // a no-op adjustment writes no ledger row
+            recordMovement(item, StockMovementType.ADJUSTMENT, delta, null, null, dto.note)
+        }
         return InventoryItemDto.from(item)
     }
 

@@ -59,23 +59,30 @@ class InventoryDeductionService(
                 val item = sm.inventoryItem
                 if (!item.isActive) continue // a deactivated material no longer deducts or costs
                 val needed = sm.quantityMilliunits * count
+                // COGS uses the recipe quantity (`needed`), NOT the clamped stock delta — a service
+                // consumes its BOM regardless of whether tracked stock covered it (under-tracked stock
+                // is a stock-tracking gap, not a reason to under-report margin cost). By design.
                 costKopecks += item.unitCostKopecks * needed / 1000 // Long arithmetic, divide last
                 val before = item.stockMilliunits
                 item.stockMilliunits = (before - needed).coerceAtLeast(0)
                 item.updatedAt = now
                 itemRepository.save(item)
-                // Ledger row for the consumption (signed actual delta, may be clamped above 0).
-                movementRepository.save(
-                    StockMovement(
-                        master = item.master,
-                        item = item,
-                        type = StockMovementType.CONSUMPTION,
-                        quantityDeltaMilliunits = item.stockMilliunits - before,
-                        balanceAfterMilliunits = item.stockMilliunits,
-                        referenceId = bookingId,
-                        createdAt = now,
-                    ),
-                )
+                // Ledger row for the ACTUAL stock change (clamped at 0). Skip when nothing moved
+                // (stock already empty) — the COGS row above still records the consumption.
+                val actualDelta = item.stockMilliunits - before
+                if (actualDelta != 0L) {
+                    movementRepository.save(
+                        StockMovement(
+                            master = item.master,
+                            item = item,
+                            type = StockMovementType.CONSUMPTION,
+                            quantityDeltaMilliunits = actualDelta,
+                            balanceAfterMilliunits = item.stockMilliunits,
+                            referenceId = bookingId,
+                            createdAt = now,
+                        ),
+                    )
+                }
             }
             consumptionRepository.save(
                 MaterialConsumption(
