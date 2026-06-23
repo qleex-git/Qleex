@@ -4,6 +4,8 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.inventory.dto.AdjustStockDto
 import com.qleex.inventory.dto.ReceiveStockDto
+import com.qleex.inventory.dto.SellRetailDto
+import com.qleex.inventory.entity.RetailSale
 import com.qleex.inventory.dto.ServiceMaterialLine
 import com.qleex.inventory.dto.SetServiceMaterialsDto
 import com.qleex.inventory.dto.UpsertInventoryItemDto
@@ -13,6 +15,7 @@ import com.qleex.inventory.entity.ServiceMaterial
 import com.qleex.inventory.entity.Supplier
 import com.qleex.inventory.enums.StockMovementType
 import com.qleex.inventory.repository.InventoryItemRepository
+import com.qleex.inventory.repository.RetailSaleRepository
 import com.qleex.inventory.repository.ServiceMaterialRepository
 import com.qleex.inventory.repository.StockMovementRepository
 import com.qleex.inventory.repository.SupplierRepository
@@ -46,8 +49,9 @@ class InventoryServiceTest {
     private val masterServiceRepository: MasterServiceRepository = mock()
     private val movementRepository: StockMovementRepository = mock()
     private val supplierRepository: SupplierRepository = mock()
+    private val retailSaleRepository: RetailSaleRepository = mock()
     private val properties = InventoryProperties(enabled = true)
-    private val service = InventoryService(itemRepository, materialRepository, masterProfileRepository, masterServiceRepository, movementRepository, supplierRepository, properties)
+    private val service = InventoryService(itemRepository, materialRepository, masterProfileRepository, masterServiceRepository, movementRepository, supplierRepository, retailSaleRepository, properties)
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-0000000000a1")
     private val masterId = UUID.fromString("00000000-0000-0000-0000-0000000000a2")
@@ -132,7 +136,7 @@ class InventoryServiceTest {
 
     @Test
     fun `disabled flag yields 404 on every method`() {
-        val disabled = InventoryService(itemRepository, materialRepository, masterProfileRepository, masterServiceRepository, movementRepository, supplierRepository, InventoryProperties(enabled = false))
+        val disabled = InventoryService(itemRepository, materialRepository, masterProfileRepository, masterServiceRepository, movementRepository, supplierRepository, retailSaleRepository, InventoryProperties(enabled = false))
         assertThrows(NotFoundException::class.java) { disabled.listItems(user) }
     }
 
@@ -282,5 +286,26 @@ class InventoryServiceTest {
         assertThrows(NotFoundException::class.java) {
             service.receiveStock(user, itemId, ReceiveStockDto(quantityMilliunits = 2_000, supplierId = supplierId))
         }
+    }
+
+    @Test
+    fun `sellRetail decrements stock, computes the total, records a SALE movement and a sale row`() {
+        val existing = item(stock = 5_000)
+        whenever(itemRepository.findByIdAndMasterId(itemId, masterId)).thenReturn(existing)
+        whenever(itemRepository.save(any<InventoryItem>())).thenAnswer { it.arguments[0] }
+        whenever(retailSaleRepository.save(any<RetailSale>()))
+            .thenAnswer { (it.arguments[0] as RetailSale).also { s -> setId(s, UUID.randomUUID()) } }
+
+        // Sell 2 units (2_000 milliunits) @ 50_000 kopecks/unit → total = 50000 * 2000 / 1000 = 100_000.
+        val dto = service.sellRetail(user, itemId, SellRetailDto(quantityMilliunits = 2_000, unitPriceKopecks = 50_000))
+
+        assertEquals(100_000, dto.totalKopecks)
+        assertEquals(2_000, dto.quantityMilliunits)
+        assertEquals(3_000, existing.stockMilliunits) // 5_000 − 2_000
+        verify(movementRepository).save(
+            argThat {
+                type == StockMovementType.SALE && quantityDeltaMilliunits == -2_000L && balanceAfterMilliunits == 3_000L
+            },
+        )
     }
 }

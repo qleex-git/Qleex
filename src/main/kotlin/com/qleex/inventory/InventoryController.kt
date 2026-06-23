@@ -5,6 +5,8 @@ import com.qleex.inventory.dto.AdjustStockDto
 import com.qleex.inventory.dto.InventoryItemDto
 import com.qleex.inventory.dto.ReceiveStockDto
 import com.qleex.inventory.dto.ServiceMaterialDto
+import com.qleex.inventory.dto.RetailSaleDto
+import com.qleex.inventory.dto.SellRetailDto
 import com.qleex.inventory.dto.SetServiceMaterialsDto
 import com.qleex.inventory.dto.StockMovementDto
 import com.qleex.inventory.dto.SupplierDto
@@ -74,6 +76,18 @@ class InventoryController(
         @Valid @RequestBody dto: AdjustStockDto,
     ): ResponseEntity<ApiResponse<InventoryItemDto>> =
         ResponseEntity.ok(ApiResponse.success(inventoryService.adjustStock(user, id, dto)))
+
+    @PostMapping("/items/{id}/sell")
+    fun sellRetail(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: SellRetailDto,
+    ): ResponseEntity<ApiResponse<RetailSaleDto>> =
+        ResponseEntity.ok(ApiResponse.success(inventoryService.sellRetail(user, id, dto)))
+
+    @GetMapping("/sales")
+    fun listSales(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<List<RetailSaleDto>>> =
+        ResponseEntity.ok(ApiResponse.success(inventoryService.listSales(user)))
 
     @GetMapping("/movements")
     fun listMovements(

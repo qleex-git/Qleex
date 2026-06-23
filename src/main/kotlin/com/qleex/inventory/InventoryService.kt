@@ -5,6 +5,8 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.inventory.dto.AdjustStockDto
 import com.qleex.inventory.dto.InventoryItemDto
 import com.qleex.inventory.dto.ReceiveStockDto
+import com.qleex.inventory.dto.RetailSaleDto
+import com.qleex.inventory.dto.SellRetailDto
 import com.qleex.inventory.dto.ServiceMaterialDto
 import com.qleex.inventory.dto.SetServiceMaterialsDto
 import com.qleex.inventory.dto.StockMovementDto
@@ -12,11 +14,13 @@ import com.qleex.inventory.dto.SupplierDto
 import com.qleex.inventory.dto.UpsertInventoryItemDto
 import com.qleex.inventory.dto.UpsertSupplierDto
 import com.qleex.inventory.entity.InventoryItem
+import com.qleex.inventory.entity.RetailSale
 import com.qleex.inventory.entity.ServiceMaterial
 import com.qleex.inventory.entity.StockMovement
 import com.qleex.inventory.entity.Supplier
 import com.qleex.inventory.enums.StockMovementType
 import com.qleex.inventory.repository.InventoryItemRepository
+import com.qleex.inventory.repository.RetailSaleRepository
 import com.qleex.inventory.repository.ServiceMaterialRepository
 import com.qleex.inventory.repository.StockMovementRepository
 import com.qleex.inventory.repository.SupplierRepository
@@ -45,6 +49,7 @@ class InventoryService(
     private val masterServiceRepository: MasterServiceRepository,
     private val movementRepository: StockMovementRepository,
     private val supplierRepository: SupplierRepository,
+    private val retailSaleRepository: RetailSaleRepository,
     private val properties: InventoryProperties,
 ) {
 
@@ -190,6 +195,38 @@ class InventoryService(
         val cutoff = Instant.now().plus(expiryDays.coerceIn(0, 365), ChronoUnit.DAYS)
         return itemRepository.findNeedingAttention(masterId(user), cutoff).map { InventoryItemDto.from(it) }
     }
+
+    /** Retail product sale — − stock (SALE movement) + a revenue row that feeds the master's income. */
+    @Transactional
+    fun sellRetail(user: User, id: UUID, dto: SellRetailDto): RetailSaleDto {
+        val item = ownedItem(id, masterId(user))
+        // total = price-per-unit × qty-in-milliunits / 1000 (1 unit = 1000 milliunits). Long, divide last.
+        val total = dto.unitPriceKopecks * dto.quantityMilliunits / 1000
+        val before = item.stockMilliunits
+        item.stockMilliunits = (before - dto.quantityMilliunits).coerceAtLeast(0) // clamp like consumption
+        item.updatedAt = Instant.now()
+        itemRepository.save(item)
+        val sale = retailSaleRepository.save(
+            RetailSale(
+                master = item.master,
+                item = item,
+                quantityMilliunits = dto.quantityMilliunits,
+                unitPriceKopecks = dto.unitPriceKopecks,
+                totalKopecks = total,
+                clientId = dto.clientId,
+            ),
+        )
+        val actualDelta = item.stockMilliunits - before
+        if (actualDelta != 0L) {
+            recordMovement(item, StockMovementType.SALE, actualDelta, null, sale.id, null, null)
+        }
+        return RetailSaleDto.from(sale)
+    }
+
+    /** Retail sales history (newest first). Capped at 200. */
+    @Transactional(readOnly = true)
+    fun listSales(user: User): List<RetailSaleDto> =
+        retailSaleRepository.findRecentByMaster(masterId(user), PageRequest.of(0, 200)).map { RetailSaleDto.from(it) }
 
     @Transactional
     fun deleteItem(user: User, id: UUID) {

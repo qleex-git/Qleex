@@ -1,6 +1,7 @@
 package com.qleex.inventory.dto
 
 import com.qleex.inventory.entity.InventoryItem
+import com.qleex.inventory.entity.RetailSale
 import com.qleex.inventory.entity.ServiceMaterial
 import com.qleex.inventory.entity.StockMovement
 import com.qleex.inventory.entity.Supplier
@@ -118,6 +119,37 @@ data class SupplierDto(
         // The list endpoint is inherently active-only and delete is a soft-delete with no re-activate,
         // so isActive would always be true in responses — omitted from the contract.
         fun from(s: Supplier): SupplierDto = SupplierDto(s.id!!, s.name, s.contact, s.note)
+    }
+}
+
+/** Retail product sale — sell [quantityMilliunits] of an item at [unitPriceKopecks] (− stock, + income). */
+data class SellRetailDto(
+    @field:Min(1) @field:Max(MAX_QTY_MILLIUNITS) val quantityMilliunits: Long,
+    @field:Min(0) @field:Max(MAX_COST_KOPECKS) val unitPriceKopecks: Long,
+    val clientId: UUID? = null,
+)
+
+data class RetailSaleDto(
+    val id: UUID,
+    val itemId: UUID,
+    val itemName: String,
+    val quantityMilliunits: Long,
+    val unitPriceKopecks: Long,
+    val totalKopecks: Long,
+    val clientId: UUID?,
+    val soldAt: java.time.Instant,
+) {
+    companion object {
+        fun from(s: RetailSale): RetailSaleDto = RetailSaleDto(
+            id = s.id!!,
+            itemId = s.item.id!!,
+            itemName = s.item.name,
+            quantityMilliunits = s.quantityMilliunits,
+            unitPriceKopecks = s.unitPriceKopecks,
+            totalKopecks = s.totalKopecks,
+            clientId = s.clientId,
+            soldAt = s.soldAt,
+        )
     }
 }
 
