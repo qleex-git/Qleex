@@ -231,6 +231,21 @@ class InventoryServiceTest {
         assertTrue(result.single().lowStock)
     }
 
+    @Test
+    fun `needsReorder is true when stock is at or below the reorder point`() {
+        val it = item(stock = 800).apply { reorderPointMilliunits = 1_000 }
+        whenever(itemRepository.findAllByMasterIdAndIsActiveTrueOrderByNameAsc(masterId)).thenReturn(listOf(it))
+        assertTrue(service.listItems(user).single().needsReorder)
+    }
+
+    @Test
+    fun `attentionItems returns items needing attention`() {
+        whenever(itemRepository.findNeedingAttention(eq(masterId), any())).thenReturn(listOf(item(stock = 200, threshold = 1_000)))
+        val result = service.attentionItems(user, 30)
+        assertEquals(1, result.size)
+        assertTrue(result.single().lowStock)
+    }
+
     private val supplierId = UUID.fromString("00000000-0000-0000-0000-0000000000a5")
 
     private fun supplier(id: UUID = supplierId): Supplier =

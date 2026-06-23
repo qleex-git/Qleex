@@ -26,11 +26,15 @@ data class InventoryItemDto(
     val stockMilliunits: Long,
     val lowStockThresholdMilliunits: Long?,
     val lowStock: Boolean,
+    val reorderPointMilliunits: Long?,
+    val needsReorder: Boolean,
+    val expiresAt: java.time.Instant?,
     val isActive: Boolean,
 ) {
     companion object {
         fun from(item: InventoryItem): InventoryItemDto {
             val threshold = item.lowStockThresholdMilliunits
+            val reorderPoint = item.reorderPointMilliunits
             return InventoryItemDto(
                 id = item.id!!,
                 name = item.name,
@@ -39,6 +43,9 @@ data class InventoryItemDto(
                 stockMilliunits = item.stockMilliunits,
                 lowStockThresholdMilliunits = threshold,
                 lowStock = threshold != null && item.stockMilliunits <= threshold,
+                reorderPointMilliunits = reorderPoint,
+                needsReorder = reorderPoint != null && item.stockMilliunits <= reorderPoint,
+                expiresAt = item.expiresAt,
                 isActive = item.isActive,
             )
         }
@@ -53,6 +60,8 @@ data class UpsertInventoryItemDto(
     @field:Min(0) @field:Max(MAX_COST_KOPECKS) val unitCostKopecks: Long,
     @field:Min(0) @field:Max(MAX_QTY_MILLIUNITS) val stockMilliunits: Long,
     @field:Min(0) @field:Max(MAX_QTY_MILLIUNITS) val lowStockThresholdMilliunits: Long? = null,
+    @field:Min(0) @field:Max(MAX_QTY_MILLIUNITS) val reorderPointMilliunits: Long? = null,
+    val expiresAt: java.time.Instant? = null,
 )
 
 data class ServiceMaterialDto(

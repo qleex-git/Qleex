@@ -29,6 +29,7 @@ import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
@@ -63,6 +64,8 @@ class InventoryService(
                 unitCostKopecks = dto.unitCostKopecks,
                 stockMilliunits = dto.stockMilliunits,
                 lowStockThresholdMilliunits = dto.lowStockThresholdMilliunits,
+                reorderPointMilliunits = dto.reorderPointMilliunits,
+                expiresAt = dto.expiresAt,
             ),
         )
         // Opening-balance ledger row so the stock ledger is complete (balance == Σ movement deltas).
@@ -83,6 +86,8 @@ class InventoryService(
         // bypass the ledger (and could erase an over-consumption with no audit trace). dto.stockMilliunits
         // is honoured only on createItem (opening balance).
         item.lowStockThresholdMilliunits = dto.lowStockThresholdMilliunits
+        item.reorderPointMilliunits = dto.reorderPointMilliunits
+        item.expiresAt = dto.expiresAt
         item.updatedAt = Instant.now()
         return InventoryItemDto.from(itemRepository.save(item))
     }
@@ -178,6 +183,13 @@ class InventoryService(
     @Transactional(readOnly = true)
     fun lowStockItems(user: User): List<InventoryItemDto> =
         itemRepository.findLowStock(masterId(user)).map { InventoryItemDto.from(it) }
+
+    /** Items needing attention: low-stock OR at/below reorder point OR expiring within [expiryDays]. */
+    @Transactional(readOnly = true)
+    fun attentionItems(user: User, expiryDays: Long): List<InventoryItemDto> {
+        val cutoff = Instant.now().plus(expiryDays.coerceIn(0, 365), ChronoUnit.DAYS)
+        return itemRepository.findNeedingAttention(masterId(user), cutoff).map { InventoryItemDto.from(it) }
+    }
 
     @Transactional
     fun deleteItem(user: User, id: UUID) {

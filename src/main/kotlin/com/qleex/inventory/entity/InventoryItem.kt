@@ -40,6 +40,12 @@ class InventoryItem(
     @Column(name = "low_stock_threshold_milliunits")
     var lowStockThresholdMilliunits: Long? = null,
 
+    @Column(name = "reorder_point_milliunits")
+    var reorderPointMilliunits: Long? = null,
+
+    @Column(name = "expires_at")
+    var expiresAt: Instant? = null,
+
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,
 

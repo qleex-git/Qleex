@@ -86,6 +86,13 @@ class InventoryController(
     fun lowStock(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<List<InventoryItemDto>>> =
         ResponseEntity.ok(ApiResponse.success(inventoryService.lowStockItems(user)))
 
+    @GetMapping("/attention")
+    fun attention(
+        @AuthenticationPrincipal user: User,
+        @RequestParam(defaultValue = "30") expiryDays: Long,
+    ): ResponseEntity<ApiResponse<List<InventoryItemDto>>> =
+        ResponseEntity.ok(ApiResponse.success(inventoryService.attentionItems(user, expiryDays)))
+
     @GetMapping("/suppliers")
     fun listSuppliers(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<List<SupplierDto>>> =
         ResponseEntity.ok(ApiResponse.success(inventoryService.listSuppliers(user)))
