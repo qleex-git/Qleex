@@ -1,5 +1,6 @@
 package com.qleex.finance
 
+import com.qleex.analytics.deltaPercent
 import com.qleex.bookings.MasterIncomeQueries
 import com.qleex.common.exception.NotFoundException
 import com.qleex.finance.dto.ProfitLossDto
@@ -11,6 +12,7 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.users.entity.User
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -34,6 +36,29 @@ class FinanceReportService(
     fun profitLoss(user: User, from: Instant, to: Instant): ProfitLossDto {
         requireValidPeriod(from, to)
         val masterId = masterId(user)
+        val cur = computeRaw(masterId, from, to)
+
+        // MoM delta vs the equal-length window immediately preceding [from, to). deltaPercent returns
+        // null when the previous value is 0 (new master → "—", never ∞%). Net% is only meaningful over a
+        // positive base, so it is suppressed (null) when the previous net was ≤ 0 to avoid a sign flip.
+        val span = Duration.between(from, to)
+        val prev = computeRaw(masterId, from.minus(span), from)
+
+        return ProfitLossDto(
+            incomeKopecks = cur.income,
+            retailIncomeKopecks = cur.retail,
+            materialCostKopecks = cur.cogs,
+            expensesKopecks = cur.expensesTotal,
+            netProfitKopecks = cur.net,
+            expensesByCategory = cur.byCategory,
+            deltaIncomePercent = deltaPercent(cur.income + cur.retail, prev.income + prev.retail),
+            deltaNetProfitPercent = if (prev.net > 0) deltaPercent(cur.net, prev.net) else null,
+            deltaExpensesPercent = deltaPercent(cur.expensesTotal, prev.expensesTotal),
+        )
+    }
+
+    /** Raw P&L numbers for one period, before delta wiring. */
+    private fun computeRaw(masterId: UUID, from: Instant, to: Instant): RawPnl {
         val income = incomeQueries.incomeKopecks(masterId, from, to)
         val retail = incomeQueries.retailIncomeKopecks(masterId, from, to)
         val cogs = consumptionRepository.sumCostByMasterAndPeriod(masterId, from, to)
@@ -45,16 +70,17 @@ class FinanceReportService(
             .filterNot { inventoryProperties.enabled && it.category == ExpenseCategory.MATERIALS }
         val expensesTotal = expenses.sumOf { it.amountKopecks }
         val byCategory = expenses.groupBy { it.category }.mapValues { (_, list) -> list.sumOf { it.amountKopecks } }
-
-        return ProfitLossDto(
-            incomeKopecks = income,
-            retailIncomeKopecks = retail,
-            materialCostKopecks = cogs,
-            expensesKopecks = expensesTotal,
-            netProfitKopecks = income + retail - cogs - expensesTotal,
-            expensesByCategory = byCategory,
-        )
+        return RawPnl(income, retail, cogs, expensesTotal, income + retail - cogs - expensesTotal, byCategory)
     }
+
+    private data class RawPnl(
+        val income: Long,
+        val retail: Long,
+        val cogs: Long,
+        val expensesTotal: Long,
+        val net: Long,
+        val byCategory: Map<ExpenseCategory, Long>,
+    )
 
     private fun masterId(user: User): UUID {
         if (!properties.enabled) throw NotFoundException("Финмодуль недоступен")

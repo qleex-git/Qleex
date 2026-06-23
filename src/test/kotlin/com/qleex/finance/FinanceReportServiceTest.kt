@@ -61,6 +61,30 @@ class FinanceReportServiceTest {
     }
 
     @Test
+    fun `profitLoss attaches MoM deltas vs the preceding equal-length period`() {
+        val prevFrom = from.minus(java.time.Duration.between(from, to))
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(masterProfile)
+        // current period
+        whenever(incomeQueries.incomeKopecks(masterId, from, to)).thenReturn(150_000)
+        whenever(incomeQueries.retailIncomeKopecks(masterId, from, to)).thenReturn(0)
+        whenever(consumptionRepository.sumCostByMasterAndPeriod(masterId, from, to)).thenReturn(0)
+        whenever(expenseRepository.findByMasterAndPeriod(masterId, from, to))
+            .thenReturn(listOf(ExpenseEntry(masterProfile, ExpenseCategory.RENT, 30_000, from)))
+        // preceding period
+        whenever(incomeQueries.incomeKopecks(masterId, prevFrom, from)).thenReturn(100_000)
+        whenever(incomeQueries.retailIncomeKopecks(masterId, prevFrom, from)).thenReturn(0)
+        whenever(consumptionRepository.sumCostByMasterAndPeriod(masterId, prevFrom, from)).thenReturn(0)
+        whenever(expenseRepository.findByMasterAndPeriod(masterId, prevFrom, from))
+            .thenReturn(listOf(ExpenseEntry(masterProfile, ExpenseCategory.RENT, 20_000, prevFrom)))
+
+        val pnl = service.profitLoss(user, from, to)
+
+        assertEquals(50.0, pnl.deltaIncomePercent) // 150000 vs 100000
+        assertEquals(50.0, pnl.deltaNetProfitPercent) // net 120000 vs 80000
+        assertEquals(50.0, pnl.deltaExpensesPercent) // 30000 vs 20000
+    }
+
+    @Test
     fun `with the warehouse on, stale MATERIALS expense rows are dropped (COGS already covers them)`() {
         val withInventory = FinanceReportService(
             incomeQueries, consumptionRepository, expenseRepository, masterProfileRepository,

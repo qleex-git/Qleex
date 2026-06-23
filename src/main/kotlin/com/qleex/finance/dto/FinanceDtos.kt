@@ -44,4 +44,8 @@ data class ProfitLossDto(
     val expensesKopecks: Long,
     val netProfitKopecks: Long,
     val expensesByCategory: Map<ExpenseCategory, Long>,
+    // MoM deltas vs the equal-length preceding period (%, null when the previous base is 0 / non-positive).
+    val deltaIncomePercent: Double? = null,
+    val deltaNetProfitPercent: Double? = null,
+    val deltaExpensesPercent: Double? = null,
 )
