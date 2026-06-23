@@ -50,6 +50,7 @@ class InventoryService(
     private val movementRepository: StockMovementRepository,
     private val supplierRepository: SupplierRepository,
     private val retailSaleRepository: RetailSaleRepository,
+    private val lowStockNotifier: LowStockNotifier,
     private val properties: InventoryProperties,
 ) {
 
@@ -220,6 +221,7 @@ class InventoryService(
         if (actualDelta != 0L) {
             recordMovement(item, StockMovementType.SALE, actualDelta, null, sale.id, null, null)
         }
+        lowStockNotifier.notifyIfCrossed(item, before)
         return RetailSaleDto.from(sale)
     }
 

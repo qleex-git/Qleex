@@ -35,12 +35,13 @@ class InventoryDeductionServiceTest {
     private val itemRepository: InventoryItemRepository = mock()
     private val consumptionRepository: MaterialConsumptionRepository = mock()
     private val movementRepository: StockMovementRepository = mock()
+    private val lowStockNotifier: LowStockNotifier = mock()
     private val meterRegistry = SimpleMeterRegistry()
     private val clock = Clock.fixed(Instant.parse("2026-06-22T10:00:00Z"), ZoneOffset.UTC)
 
     private fun service(enabled: Boolean = true) = InventoryDeductionService(
         bookingRepository, serviceMaterialRepository, itemRepository, consumptionRepository,
-        movementRepository, InventoryProperties(enabled), meterRegistry, clock,
+        movementRepository, lowStockNotifier, InventoryProperties(enabled), meterRegistry, clock,
     )
 
     private val bookingId = UUID.fromString("00000000-0000-0000-0000-0000000000b1")

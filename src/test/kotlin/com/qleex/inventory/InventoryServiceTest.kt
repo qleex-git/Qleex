@@ -50,8 +50,9 @@ class InventoryServiceTest {
     private val movementRepository: StockMovementRepository = mock()
     private val supplierRepository: SupplierRepository = mock()
     private val retailSaleRepository: RetailSaleRepository = mock()
+    private val lowStockNotifier: LowStockNotifier = mock()
     private val properties = InventoryProperties(enabled = true)
-    private val service = InventoryService(itemRepository, materialRepository, masterProfileRepository, masterServiceRepository, movementRepository, supplierRepository, retailSaleRepository, properties)
+    private val service = InventoryService(itemRepository, materialRepository, masterProfileRepository, masterServiceRepository, movementRepository, supplierRepository, retailSaleRepository, lowStockNotifier, properties)
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-0000000000a1")
     private val masterId = UUID.fromString("00000000-0000-0000-0000-0000000000a2")
@@ -136,7 +137,7 @@ class InventoryServiceTest {
 
     @Test
     fun `disabled flag yields 404 on every method`() {
-        val disabled = InventoryService(itemRepository, materialRepository, masterProfileRepository, masterServiceRepository, movementRepository, supplierRepository, retailSaleRepository, InventoryProperties(enabled = false))
+        val disabled = InventoryService(itemRepository, materialRepository, masterProfileRepository, masterServiceRepository, movementRepository, supplierRepository, retailSaleRepository, lowStockNotifier, InventoryProperties(enabled = false))
         assertThrows(NotFoundException::class.java) { disabled.listItems(user) }
     }
 

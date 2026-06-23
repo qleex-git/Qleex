@@ -47,6 +47,7 @@ class NotificationTypeClassificationTest {
         NotificationType.REVIEW_CREATED,
         NotificationType.REVIEW_REPLY,
         NotificationType.TIP_RECEIVED,
+        NotificationType.LOW_STOCK,
         NotificationType.REBOOK_REMINDER,
         NotificationType.REVIEW_REQUEST -> Tier.T3
     }

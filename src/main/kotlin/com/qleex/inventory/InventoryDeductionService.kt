@@ -29,6 +29,7 @@ class InventoryDeductionService(
     private val itemRepository: InventoryItemRepository,
     private val consumptionRepository: MaterialConsumptionRepository,
     private val movementRepository: StockMovementRepository,
+    private val lowStockNotifier: LowStockNotifier,
     private val properties: InventoryProperties,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
@@ -83,6 +84,7 @@ class InventoryDeductionService(
                         ),
                     )
                 }
+                lowStockNotifier.notifyIfCrossed(item, before)
             }
             consumptionRepository.save(
                 MaterialConsumption(

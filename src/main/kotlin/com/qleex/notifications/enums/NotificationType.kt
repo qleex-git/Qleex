@@ -62,6 +62,10 @@ enum class NotificationType(
     REVIEW_REPLY(isSuppressible = true, canSuppressByQuietHours = true, suppressionCategory = null),
     TIP_RECEIVED(isSuppressible = true, canSuppressByQuietHours = true, suppressionCategory = null),
 
+    // #11 склад — a material crossed below its low-stock threshold. Operational soft alert to the
+    // master (in-app inbox only); quiet-hours-suppressible (no 3am pings), no marketing category.
+    LOW_STOCK(isSuppressible = true, canSuppressByQuietHours = true, suppressionCategory = null),
+
     // ── T3 marketing — category opt-out + quiet hours apply ─────────────────
     REBOOK_REMINDER(
         isSuppressible = true,
