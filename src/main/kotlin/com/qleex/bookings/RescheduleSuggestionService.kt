@@ -3,6 +3,7 @@ package com.qleex.bookings
 import com.qleex.bookings.dto.SlotDto
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.masters.RecurringBreakExpander
 import com.qleex.masters.TimeWindow
 import com.qleex.masters.repository.MasterScheduleExceptionRepository
 import com.qleex.masters.repository.MasterScheduleRepository
@@ -20,6 +21,7 @@ class RescheduleSuggestionService(
     private val masterScheduleExceptionRepository: MasterScheduleExceptionRepository,
     private val timeBlockRepository: MasterTimeBlockRepository,
     private val slotEngine: SlotEngine,
+    private val recurringBreakExpander: RecurringBreakExpander,
     private val clock: Clock,
 ) {
     companion object {
@@ -57,8 +59,10 @@ class RescheduleSuggestionService(
             listOf(master.id!!), rangeStart, rangeEnd,
         ).map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) }
 
+        // T1.5 — one-off blocks + expanded recurring-break windows (inert when the flag is off).
         val timeBlocks = timeBlockRepository.findOverlappingRange(master.id!!, rangeStart, rangeEnd)
-            .map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) }
+            .map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) } +
+            recurringBreakExpander.expandSlices(master.id!!, rangeStart, rangeEnd, master.timezone)
 
         val ctx = SlotEngine.SlotSearchContext(
             zone = zone,

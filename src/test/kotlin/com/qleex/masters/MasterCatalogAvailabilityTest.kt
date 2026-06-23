@@ -82,7 +82,8 @@ class MasterCatalogAvailabilityTest {
 
     private fun buildService(enabled: Boolean = true): MasterCatalogService {
         val batch = BatchSlotAvailabilityService(
-            scheduleRepository, exceptionRepository, timeBlockRepository, bookingRepository, slotEngine, fixedClock,
+            scheduleRepository, exceptionRepository, timeBlockRepository, bookingRepository, slotEngine,
+            mock<com.qleex.masters.RecurringBreakExpander>(), fixedClock,
         )
         val flag = MasterAvailabilityFeatureFlag(MasterAvailabilityProperties(enabled = enabled))
         return MasterCatalogService(

@@ -2,6 +2,7 @@ package com.qleex.bookings
 
 import com.qleex.bookings.dto.SlotDto
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.masters.RecurringBreakExpander
 import com.qleex.masters.TimeWindow
 import com.qleex.masters.repository.MasterScheduleExceptionRepository
 import com.qleex.masters.repository.MasterScheduleRepository
@@ -49,6 +50,7 @@ class BatchSlotAvailabilityService(
     private val timeBlockRepository: MasterTimeBlockRepository,
     private val bookingRepository: BookingRepository,
     private val slotEngine: SlotEngine,
+    private val recurringBreakExpander: RecurringBreakExpander,
     private val clock: Clock,
 ) {
     /**
@@ -81,6 +83,10 @@ class BatchSlotAvailabilityService(
             .groupBy { it.master.id!! }
         val timeBlocksByMaster = timeBlockRepository.findOverlappingRange(ids, rangeStart, rangeEnd)
             .groupBy { it.master.id!! }
+        // T1.5 — recurring-break slices per master (each probe carries its zone); inert when off.
+        val breakSlicesByMaster = recurringBreakExpander.expandSlicesForMasters(
+            ids, rangeStart, rangeEnd, probes.associate { it.masterId to it.zone.id },
+        )
 
         val now = Instant.now(clock)
 
@@ -102,7 +108,8 @@ class BatchSlotAvailabilityService(
                     .mapValues { (_, v) -> v.map { TimeWindow(it.startTime, it.endTime) } },
                 exceptionsByDate = exceptions.associateBy { it.exceptionDate },
                 bookings = bookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
-                timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) },
+                timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) } +
+                    (breakSlicesByMaster[mid] ?: emptyList()),
                 maxBookingsPerDay = probe.maxBookingsPerDay,
             )
 

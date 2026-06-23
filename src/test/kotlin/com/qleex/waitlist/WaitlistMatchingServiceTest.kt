@@ -45,6 +45,8 @@ class WaitlistMatchingServiceTest {
 
     @Mock lateinit var slotEngine: SlotEngine
 
+    @Mock private lateinit var recurringBreakExpander: com.qleex.masters.RecurringBreakExpander
+
     private val clock = Clock.fixed(Instant.parse("2026-03-22T10:00:00Z"), ZoneId.of("UTC"))
 
     private lateinit var matchingService: WaitlistMatchingService
@@ -101,7 +103,7 @@ class WaitlistMatchingServiceTest {
         matchingService = WaitlistMatchingService(
             waitlistRepository, masterProfileRepository, masterServiceRepository,
             masterScheduleRepository, masterScheduleExceptionRepository,
-            bookingRepository, timeBlockRepository, slotEngine, clock,
+            bookingRepository, timeBlockRepository, slotEngine, recurringBreakExpander, clock,
         )
     }
 

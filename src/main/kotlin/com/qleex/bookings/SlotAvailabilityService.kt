@@ -5,6 +5,7 @@ import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.masters.RecurringBreakExpander
 import com.qleex.masters.TimeWindow
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.enums.ClosedReason
@@ -54,6 +55,7 @@ class SlotAvailabilityService(
     private val salonMasterServiceRepository: SalonMasterServiceRepository,
     private val salonMasterExceptionRepository: SalonMasterScheduleExceptionRepository,
     private val salonMasterTimeBlockRepository: SalonMasterTimeBlockRepository,
+    private val recurringBreakExpander: RecurringBreakExpander,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -172,7 +174,10 @@ class SlotAvailabilityService(
                 .mapValues { (_, v) -> v.map { TimeWindow(it.startTime, it.endTime) } },
             exceptionsByDate = if (exception != null) mapOf(date to exception) else emptyMap(),
             bookings = existingBookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
-            timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) },
+            // T1.5 — one-off blocks PLUS expanded recurring-break windows for this day (inert when the
+            // feature flag is off → expander returns empty). SlotEngine subtracts them like any block.
+            timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) } +
+                recurringBreakExpander.expandSlices(master.id!!, dayStart, dayEnd, master.timezone),
             // Honour the master's min-advance so listed slots match what
             // createBooking accepts (else a 30-min-out slot is shown then rejected).
             minLeadTimeMinutes = master.minAdvanceMinutes.toLong(),
@@ -251,6 +256,13 @@ class SlotAvailabilityService(
 
         if (timeBlockRepository.existsOverlapping(master.id!!, startsAt, endsAt)) {
             throw BusinessRuleException("Это время заблокировано мастером")
+        }
+
+        // T1.5 — also reject a booking landing inside a recurring break, so the write-path matches what
+        // getAvailableSlots hides (the listed-vs-bookable invariant). Inert when the flag is off.
+        val breakSlices = recurringBreakExpander.expandSlices(master.id!!, dayStart, dayEnd, master.timezone)
+        if (breakSlices.any { it.startsAt < endsAt && it.endsAt > startsAt }) {
+            throw BusinessRuleException("Это время — повторяющийся перерыв мастера")
         }
     }
 

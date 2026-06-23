@@ -103,6 +103,8 @@ class BookingServiceMultiServiceTest {
 
     @Mock lateinit var timeBlockRepository: com.qleex.masters.repository.MasterTimeBlockRepository
 
+    @Mock private lateinit var recurringBreakExpander: com.qleex.masters.RecurringBreakExpander
+
     @Mock lateinit var intakeFormRepository: com.qleex.intake.repository.IntakeFormRepository
 
     @Mock lateinit var intakeResponseRepository: com.qleex.intake.repository.IntakeResponseRepository
@@ -165,7 +167,7 @@ class BookingServiceMultiServiceTest {
             bookingRepository, timeBlockRepository, serviceBundleResolver, slotEngine,
             salonMasterRepository = mock(), salonMasterScheduleRepository = mock(), salonMasterServiceRepository = mock(),
             salonMasterExceptionRepository = mock(), salonMasterTimeBlockRepository = mock(),
-            fixedClock,
+            recurringBreakExpander, fixedClock,
         )
         bookingReadEnrichmentService = BookingReadEnrichmentService(
             reviewRepository, clientNoteRepository, clientTagAssignmentRepository,

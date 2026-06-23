@@ -41,6 +41,8 @@ class AnyMasterSlotServiceTest {
 
     @Mock lateinit var reviewRepository: ReviewRepository
 
+    @Mock private lateinit var recurringBreakExpander: com.qleex.masters.RecurringBreakExpander
+
     // Monday 2026-03-16T08:00:00Z
     private val fixedClock = Clock.fixed(Instant.parse("2026-03-16T08:00:00Z"), ZoneOffset.UTC)
     private val slotEngine = SlotEngine(fixedClock)
@@ -123,7 +125,7 @@ class AnyMasterSlotServiceTest {
         val batchService = BatchSlotAvailabilityService(
             masterScheduleRepository, masterScheduleExceptionRepository,
             timeBlockRepository, bookingRepository,
-            slotEngine, fixedClock,
+            slotEngine, recurringBreakExpander, fixedClock,
         )
         service = AnyMasterSlotService(
             masterProfileRepository, masterServiceRepository,
@@ -199,7 +201,7 @@ class AnyMasterSlotServiceTest {
             slotEngine,
             BatchSlotAvailabilityService(
                 masterScheduleRepository, masterScheduleExceptionRepository,
-                timeBlockRepository, bookingRepository, slotEngine, fixedClock,
+                timeBlockRepository, bookingRepository, slotEngine, recurringBreakExpander, fixedClock,
             ),
             com.qleex.masters.MasterCatalogProperties(requireTaxDeclaration = true),
         )

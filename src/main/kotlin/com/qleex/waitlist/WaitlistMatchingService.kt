@@ -3,6 +3,7 @@ package com.qleex.waitlist
 import com.qleex.bookings.SlotEngine
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.masters.RecurringBreakExpander
 import com.qleex.masters.TimeWindow
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterScheduleExceptionRepository
@@ -30,6 +31,7 @@ class WaitlistMatchingService(
     private val bookingRepository: BookingRepository,
     private val timeBlockRepository: MasterTimeBlockRepository,
     private val slotEngine: SlotEngine,
+    private val recurringBreakExpander: RecurringBreakExpander,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -56,7 +58,9 @@ class WaitlistMatchingService(
         val exception = masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(master.id!!, date)
         val exceptionsByDate = if (exception != null) mapOf(date to exception) else emptyMap()
         val blocks = timeBlockRepository.findOverlappingRange(master.id!!, dayStart, dayEnd)
-        val blockSlices = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) }
+        // T1.5 — add expanded recurring-break windows for the day (inert when the flag is off).
+        val blockSlices = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) } +
+            recurringBreakExpander.expandSlices(master.id!!, dayStart, dayEnd, master.timezone)
 
         val serviceCache = mutableMapOf<UUID, com.qleex.masters.entity.MasterService?>()
 

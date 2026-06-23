@@ -4,6 +4,7 @@ import com.qleex.bookings.dto.SlotDto
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.masters.RecurringBreakExpander
 import com.qleex.masters.TimeWindow
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.repository.MasterProfileRepository
@@ -29,6 +30,7 @@ class NextSlotService(
     private val masterScheduleExceptionRepository: MasterScheduleExceptionRepository,
     private val bookingRepository: BookingRepository,
     private val timeBlockRepository: MasterTimeBlockRepository,
+    private val recurringBreakExpander: RecurringBreakExpander,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -79,7 +81,9 @@ class NextSlotService(
                 .mapValues { (_, v) -> v.map { TimeWindow(it.startTime, it.endTime) } },
             exceptionsByDate = exceptions.associateBy { it.exceptionDate },
             bookings = bookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
-            timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) },
+            // T1.5 — one-off blocks + expanded recurring-break windows (inert when the flag is off).
+            timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) } +
+                recurringBreakExpander.expandSlices(masterId, now, bookingRangeEnd, master.timezone),
             minLeadTimeMinutes = master.minAdvanceMinutes.toLong(),
             maxBookingsPerDay = master.effectiveDailyBookingCap, // feature #13
         )
@@ -124,6 +128,9 @@ class NextSlotService(
             .groupBy { it.master.id!! }
 
         val allTimeBlocks = timeBlockRepository.findOverlappingRange(masterIds, now, bookingRangeEnd)
+        // T1.5 — recurring-break slices per master (the timezone map is already available here, unlike
+        // the #13 cap below); inert when the flag is off.
+        val breakSlicesByMaster = recurringBreakExpander.expandSlicesForMasters(masterIds, now, bookingRangeEnd, timezones)
 
         return masterIds.associateWith { masterId ->
             val services = servicesByMaster[masterId]
@@ -151,7 +158,8 @@ class NextSlotService(
                     .mapValues { (_, v) -> v.map { TimeWindow(it.startTime, it.endTime) } },
                 exceptionsByDate = exceptions.associateBy { it.exceptionDate },
                 bookings = bookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
-                timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) },
+                timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) } +
+                    (breakSlicesByMaster[masterId] ?: emptyList()),
                 // TODO feature #13 — the catalog "next available date" does not yet honour the daily
                 // cap (would need a per-master cap map threaded in from MasterCatalogService). Lowest-
                 // impact surface (forward-looking next-date); /slots + the write-guard backstop it.

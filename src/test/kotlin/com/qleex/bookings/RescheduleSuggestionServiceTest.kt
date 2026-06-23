@@ -37,6 +37,8 @@ class RescheduleSuggestionServiceTest {
 
     @Mock lateinit var timeBlockRepository: MasterTimeBlockRepository
 
+    @Mock private lateinit var recurringBreakExpander: com.qleex.masters.RecurringBreakExpander
+
     // Monday 2026-03-16T08:00:00Z
     private val fixedClock = Clock.fixed(Instant.parse("2026-03-16T08:00:00Z"), ZoneOffset.UTC)
     private val slotEngine = SlotEngine(fixedClock)
@@ -136,7 +138,7 @@ class RescheduleSuggestionServiceTest {
         service = RescheduleSuggestionService(
             bookingRepository, masterScheduleRepository,
             masterScheduleExceptionRepository, timeBlockRepository,
-            slotEngine, fixedClock,
+            slotEngine, recurringBreakExpander, fixedClock,
         )
     }
 

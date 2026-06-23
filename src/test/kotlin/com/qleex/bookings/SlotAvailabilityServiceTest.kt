@@ -43,6 +43,8 @@ class SlotAvailabilityServiceTest {
 
     @Mock lateinit var serviceBundleResolver: ServiceBundleResolver
 
+    @Mock private lateinit var recurringBreakExpander: com.qleex.masters.RecurringBreakExpander
+
     private lateinit var slotEngine: SlotEngine
     private lateinit var slotAvailabilityService: SlotAvailabilityService
 
@@ -83,7 +85,7 @@ class SlotAvailabilityServiceTest {
             bookingRepository, timeBlockRepository, serviceBundleResolver, slotEngine,
             salonMasterRepository = mock(), salonMasterScheduleRepository = mock(), salonMasterServiceRepository = mock(),
             salonMasterExceptionRepository = mock(), salonMasterTimeBlockRepository = mock(),
-            fixedClock,
+            recurringBreakExpander, fixedClock,
         )
     }
 
