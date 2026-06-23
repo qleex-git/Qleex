@@ -3,7 +3,9 @@ package com.qleex.finance
 import com.qleex.bookings.MasterIncomeQueries
 import com.qleex.common.exception.NotFoundException
 import com.qleex.finance.dto.ProfitLossDto
+import com.qleex.finance.enums.ExpenseCategory
 import com.qleex.finance.repository.ExpenseEntryRepository
+import com.qleex.inventory.InventoryProperties
 import com.qleex.inventory.repository.MaterialConsumptionRepository
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.users.entity.User
@@ -25,6 +27,7 @@ class FinanceReportService(
     private val expenseRepository: ExpenseEntryRepository,
     private val masterProfileRepository: MasterProfileRepository,
     private val properties: FinanceProperties,
+    private val inventoryProperties: InventoryProperties,
 ) {
 
     @Transactional(readOnly = true)
@@ -35,7 +38,11 @@ class FinanceReportService(
         val retail = incomeQueries.retailIncomeKopecks(masterId, from, to)
         val cogs = consumptionRepository.sumCostByMasterAndPeriod(masterId, from, to)
 
+        // Material cost has one home: with the warehouse on it is COGS, so any MATERIALS expense rows
+        // (only creatable while inventory was off — see ExpenseService guard) are superseded and dropped
+        // from both the subtraction and the breakdown to avoid double-counting after a flag flip.
         val expenses = expenseRepository.findByMasterAndPeriod(masterId, from, to)
+            .filterNot { inventoryProperties.enabled && it.category == ExpenseCategory.MATERIALS }
         val expensesTotal = expenses.sumOf { it.amountKopecks }
         val byCategory = expenses.groupBy { it.category }.mapValues { (_, list) -> list.sumOf { it.amountKopecks } }
 

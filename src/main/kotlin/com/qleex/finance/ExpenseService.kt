@@ -1,10 +1,13 @@
 package com.qleex.finance
 
+import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.finance.dto.ExpenseDto
 import com.qleex.finance.dto.UpsertExpenseDto
 import com.qleex.finance.entity.ExpenseEntry
+import com.qleex.finance.enums.ExpenseCategory
 import com.qleex.finance.repository.ExpenseEntryRepository
+import com.qleex.inventory.InventoryProperties
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.users.entity.User
@@ -22,6 +25,7 @@ class ExpenseService(
     private val expenseRepository: ExpenseEntryRepository,
     private val masterProfileRepository: MasterProfileRepository,
     private val properties: FinanceProperties,
+    private val inventoryProperties: InventoryProperties,
 ) {
 
     @Transactional(readOnly = true)
@@ -33,6 +37,7 @@ class ExpenseService(
     @Transactional
     fun createExpense(user: User, dto: UpsertExpenseDto): ExpenseDto {
         val master = masterProfile(user)
+        rejectMaterialsWhenInventoryTracked(dto.category)
         val saved = expenseRepository.save(
             ExpenseEntry(
                 master = master,
@@ -48,6 +53,7 @@ class ExpenseService(
     @Transactional
     fun updateExpense(user: User, id: UUID, dto: UpsertExpenseDto): ExpenseDto {
         val e = ownedExpense(id, masterId(user))
+        rejectMaterialsWhenInventoryTracked(dto.category)
         e.category = dto.category
         e.amountKopecks = dto.amountKopecks
         e.incurredAt = dto.incurredAt
@@ -58,6 +64,21 @@ class ExpenseService(
     @Transactional
     fun deleteExpense(user: User, id: UUID) {
         expenseRepository.delete(ownedExpense(id, masterId(user)))
+    }
+
+    /**
+     * Material cost has exactly ONE home in the P&L. With the warehouse on, it is recognised as COGS
+     * (BOM consumption); a `MATERIALS` expense entry would then be subtracted a second time. Reject it
+     * so the two paths are mutually exclusive — when inventory is OFF the category stays available as
+     * the only way to capture material spend.
+     */
+    private fun rejectMaterialsWhenInventoryTracked(category: ExpenseCategory) {
+        if (category == ExpenseCategory.MATERIALS && inventoryProperties.enabled) {
+            throw BusinessRuleException(
+                "Расходники учитываются через склад (себестоимость списывается автоматически). " +
+                    "Не заносите их отдельной статьёй «Материалы», иначе они вычтутся дважды.",
+            )
+        }
     }
 
     private fun masterProfile(user: User): MasterProfile {

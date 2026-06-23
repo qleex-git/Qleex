@@ -24,7 +24,8 @@ class ExpenseServiceTest {
     private val expenseRepository: ExpenseEntryRepository = mock()
     private val masterProfileRepository: MasterProfileRepository = mock()
     private val properties = FinanceProperties(enabled = true)
-    private val service = ExpenseService(expenseRepository, masterProfileRepository, properties)
+    private val inventoryOff = com.qleex.inventory.InventoryProperties(enabled = false)
+    private val service = ExpenseService(expenseRepository, masterProfileRepository, properties, inventoryOff)
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-0000000000c1")
     private val masterId = UUID.fromString("00000000-0000-0000-0000-0000000000c2")
@@ -86,9 +87,23 @@ class ExpenseServiceTest {
 
     @Test
     fun `listExpenses throws 404 when the finance feature is disabled`() {
-        val disabled = ExpenseService(expenseRepository, masterProfileRepository, FinanceProperties(enabled = false))
+        val disabled = ExpenseService(expenseRepository, masterProfileRepository, FinanceProperties(enabled = false), inventoryOff)
         assertThrows(NotFoundException::class.java) {
             disabled.listExpenses(user, now, now.plusSeconds(86_400))
         }
+    }
+
+    @Test
+    fun `MATERIALS expense is rejected when the warehouse is on (material cost is COGS)`() {
+        val withInventory = ExpenseService(
+            expenseRepository, masterProfileRepository, properties, com.qleex.inventory.InventoryProperties(enabled = true),
+        )
+        assertThrows(com.qleex.common.exception.BusinessRuleException::class.java) {
+            withInventory.createExpense(user, UpsertExpenseDto(ExpenseCategory.MATERIALS, 50_000, now))
+        }
+        // a non-material category is still accepted with inventory on
+        whenever(expenseRepository.save(any<ExpenseEntry>())).thenAnswer { (it.arguments[0] as ExpenseEntry).also { e -> setId(e, expenseId) } }
+        val ok = withInventory.createExpense(user, UpsertExpenseDto(ExpenseCategory.RENT, 50_000, now))
+        assertEquals(ExpenseCategory.RENT, ok.category)
     }
 }

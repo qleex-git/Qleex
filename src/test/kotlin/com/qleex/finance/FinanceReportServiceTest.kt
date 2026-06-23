@@ -25,7 +25,8 @@ class FinanceReportServiceTest {
     private val expenseRepository: ExpenseEntryRepository = mock()
     private val masterProfileRepository: MasterProfileRepository = mock()
     private val service = FinanceReportService(
-        incomeQueries, consumptionRepository, expenseRepository, masterProfileRepository, FinanceProperties(enabled = true),
+        incomeQueries, consumptionRepository, expenseRepository, masterProfileRepository,
+        FinanceProperties(enabled = true), com.qleex.inventory.InventoryProperties(enabled = false),
     )
 
     private val userId = UUID.randomUUID()
@@ -57,5 +58,30 @@ class FinanceReportServiceTest {
         assertEquals(175_000, pnl.netProfitKopecks) // 150000 + 80000 − 5000 − 50000
         assertEquals(30_000, pnl.expensesByCategory[ExpenseCategory.RENT])
         assertEquals(20_000, pnl.expensesByCategory[ExpenseCategory.MARKETING])
+    }
+
+    @Test
+    fun `with the warehouse on, stale MATERIALS expense rows are dropped (COGS already covers them)`() {
+        val withInventory = FinanceReportService(
+            incomeQueries, consumptionRepository, expenseRepository, masterProfileRepository,
+            FinanceProperties(enabled = true), com.qleex.inventory.InventoryProperties(enabled = true),
+        )
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(masterProfile)
+        whenever(incomeQueries.incomeKopecks(eq(masterId), any(), any())).thenReturn(150_000)
+        whenever(incomeQueries.retailIncomeKopecks(eq(masterId), any(), any())).thenReturn(0)
+        whenever(consumptionRepository.sumCostByMasterAndPeriod(eq(masterId), any(), any())).thenReturn(5_000)
+        whenever(expenseRepository.findByMasterAndPeriod(eq(masterId), any(), any())).thenReturn(
+            listOf(
+                ExpenseEntry(masterProfile, ExpenseCategory.MATERIALS, 40_000, from), // superseded by COGS
+                ExpenseEntry(masterProfile, ExpenseCategory.RENT, 30_000, from),
+            ),
+        )
+
+        val pnl = withInventory.profitLoss(user, from, to)
+
+        assertEquals(5_000, pnl.materialCostKopecks)
+        assertEquals(30_000, pnl.expensesKopecks) // MATERIALS dropped, only RENT counts
+        assertEquals(115_000, pnl.netProfitKopecks) // 150000 − 5000 − 30000, materials NOT double-subtracted
+        assertEquals(null, pnl.expensesByCategory[ExpenseCategory.MATERIALS])
     }
 }
