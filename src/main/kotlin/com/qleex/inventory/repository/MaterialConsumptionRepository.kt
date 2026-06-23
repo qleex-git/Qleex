@@ -22,4 +22,11 @@ interface MaterialConsumptionRepository : JpaRepository<MaterialConsumption, UUI
         @Param("from") from: Instant,
         @Param("to") to: Instant,
     ): Long
+
+    /** Per-consumption COGS lines for a master in `[from, to)` (newest first) — for the operations journal. */
+    fun findAllByMasterIdAndConsumedAtGreaterThanEqualAndConsumedAtLessThanOrderByConsumedAtDesc(
+        masterId: UUID,
+        from: Instant,
+        to: Instant,
+    ): List<MaterialConsumption>
 }

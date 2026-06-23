@@ -100,6 +100,24 @@ class MasterIncomeQueries(
             ).bind(masterId, from, to).setParameter("tz", zoneId).resultList as List<Array<Any>>
         ).map { DayIncome(asLocalDate(it[0]), (it[1] as Number).toLong(), (it[2] as Number).toInt()) }
 
+    /** Per-booking realized service-income lines for the master over `[from, to)` (for the operations journal). */
+    @Suppress("UNCHECKED_CAST")
+    fun incomeLineItems(masterId: UUID, from: Instant, to: Instant): List<MoneyLine> =
+        (
+            em.createNativeQuery("SELECT b.id, b.completed_at, $INCOME $FROM_COMPLETED ORDER BY b.completed_at DESC")
+                .bind(masterId, from, to).resultList as List<Array<Any>>
+        ).map { MoneyLine(it[0] as UUID, asInstant(it[1]), (it[2] as Number).toLong()) }
+
+    /** Per-sale retail-income lines for the master over `[from, to)` (by `sold_at`, for the operations journal). */
+    @Suppress("UNCHECKED_CAST")
+    fun retailLineItems(masterId: UUID, from: Instant, to: Instant): List<MoneyLine> =
+        (
+            em.createNativeQuery(
+                "SELECT id, sold_at, total_kopecks FROM retail_sales " +
+                    "WHERE master_id = :masterId AND sold_at >= :from AND sold_at < :to ORDER BY sold_at DESC",
+            ).bind(masterId, from, to).resultList as List<Array<Any>>
+        ).map { MoneyLine(it[0] as UUID, asInstant(it[1]), (it[2] as Number).toLong()) }
+
     /** Realized income per primary `service_id` for the master over `[from, to)`. */
     @Suppress("UNCHECKED_CAST")
     fun incomeByService(masterId: UUID, from: Instant, to: Instant): Map<UUID, Long> =
@@ -115,6 +133,13 @@ class MasterIncomeQueries(
 
     private fun jakarta.persistence.Query.bindStaff(salonMasterId: UUID, from: Instant, to: Instant) =
         setParameter("salonMasterId", salonMasterId).setParameter("from", from).setParameter("to", to)
+
+    private fun asInstant(v: Any): Instant = when (v) {
+        is Instant -> v
+        is java.sql.Timestamp -> v.toInstant()
+        is java.time.OffsetDateTime -> v.toInstant()
+        else -> error("Unexpected TIMESTAMP type ${v::class}")
+    }
 
     private fun asLocalDate(v: Any): LocalDate = when (v) {
         is LocalDate -> v
@@ -144,3 +169,6 @@ class MasterIncomeQueries(
 
 /** One day's realized income for a master. `incomeKopecks` in kopecks (Long). */
 data class DayIncome(val date: LocalDate, val incomeKopecks: Long, val completedCount: Int)
+
+/** One money line for the operations journal: source row id, when it occurred, amount (kopecks, Long). */
+data class MoneyLine(val refId: UUID, val occurredAt: Instant, val amountKopecks: Long)
