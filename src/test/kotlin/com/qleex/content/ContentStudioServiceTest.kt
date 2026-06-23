@@ -9,6 +9,7 @@ import com.qleex.testUser
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -37,6 +38,7 @@ class ContentStudioServiceTest {
         master = MasterTestFixtures.masterProfile(user = masterUser, timezone = "Europe/Moscow", id = masterId).apply {
             displayName = "Анна"
             city = "Москва"
+            slug = "anna-nails"
         }
         service = ContentStudioService(masterProfileRepository, masterServiceRepository, port)
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
@@ -54,7 +56,7 @@ class ContentStudioServiceTest {
 
         assertEquals(3, result.variants.size)
         assertTrue(result.variants.any { it.text.contains("Маникюр") && it.text.contains("1500") })
-        assertEquals("/masters/$masterId", result.bookingPath)
+        assertEquals("/m/anna-nails", result.bookingPath)
         assertEquals("template", result.provider)
     }
 
@@ -71,7 +73,7 @@ class ContentStudioServiceTest {
         val result = service.generate(masterUser, GenerateContentRequestDto(platform = ContentPlatform.VK, serviceId = serviceId))
 
         assertFalse(result.variants.any { it.text.contains("Секретная услуга") }) // never leaks another master's service
-        assertEquals("/masters/$masterId", result.bookingPath)
+        assertEquals("/m/anna-nails", result.bookingPath)
     }
 
     @Test
@@ -80,5 +82,12 @@ class ContentStudioServiceTest {
 
         assertEquals(3, result.variants.size)
         result.variants.forEach { assertTrue(it.text.contains("{link}")) }
+    }
+
+    @Test
+    fun `bookingPath is null when the master has no slug yet`() {
+        master.slug = null
+        val result = service.generate(masterUser, GenerateContentRequestDto(platform = ContentPlatform.VK))
+        assertNull(result.bookingPath)
     }
 }

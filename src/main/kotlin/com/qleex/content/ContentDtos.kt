@@ -11,8 +11,11 @@ data class GenerateContentRequestDto(
 
 data class GeneratedContentDto(
     val variants: List<ContentVariant>,
-    /** Relative booking path; the frontend builds its same-origin URL + QR and substitutes `{link}`. */
-    val bookingPath: String,
+    /**
+     * Vanity booking path `/m/{slug}`; the frontend builds its client-origin URL + QR and substitutes
+     * the `{link}` token. Null when the master has no slug — the UI then prompts them to set one.
+     */
+    val bookingPath: String?,
     /** "template" today; the real generator's name once a RU-legal LLM is wired. */
     val provider: String,
 )

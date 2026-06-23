@@ -40,8 +40,10 @@ class ContentStudioService(
             priceRubles = service?.priceKopecks?.let { it / 100 },
         )
         return GeneratedContentDto(
+            // Vanity booking path `/m/{slug}` — what a client actually opens. Null when the master has
+            // no slug yet; the frontend then nudges them to set one before the link works in a post.
             variants = port.generate(request),
-            bookingPath = "/masters/$masterId",
+            bookingPath = master.slug?.let { "/m/$it" },
             provider = port.providerName,
         )
     }
