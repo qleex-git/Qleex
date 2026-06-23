@@ -20,6 +20,7 @@ import java.util.UUID
 class StubClientFactory(
     private val userRepository: UserRepository,
     private val stubContactProperties: StubContactProperties,
+    private val stubCreationRateLimiter: StubCreationRateLimiter,
     private val meterRegistry: MeterRegistry,
 ) {
     /**
@@ -30,6 +31,13 @@ class StubClientFactory(
      * the same transaction), so an over-cap batch aborts atomically.
      */
     fun createNameOnlyStub(masterId: UUID, name: String, importBatchId: UUID? = null): User {
+        // Burst throttle on the INTERACTIVE walk-in path only (importBatchId == null). Bulk import is
+        // exempt — it's a deliberate flag-gated preview→commit batch already bounded by the count cap.
+        if (importBatchId == null && !stubCreationRateLimiter.tryAcquire(masterId)) {
+            throw BusinessRuleException(
+                "Слишком много клиентов без телефона за короткое время. Повторите через минуту.",
+            )
+        }
         val active = userRepository
             .countByCreatedByMasterIdAndContactKindAndMergedIntoUserIdIsNull(masterId, ContactKind.STUB)
         if (active >= stubContactProperties.maxActiveStubsPerMaster) {

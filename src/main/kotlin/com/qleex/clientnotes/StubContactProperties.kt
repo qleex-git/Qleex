@@ -19,4 +19,8 @@ import org.springframework.validation.annotation.Validated
 data class StubContactProperties(
     val enabled: Boolean = false,
     @field:Positive val maxActiveStubsPerMaster: Int = 1000,
+    // T1.1 anti-abuse — burst throttle on the INTERACTIVE name-only walk-in path. [maxActiveStubsPerMaster]
+    // above bounds the TOTAL; this bounds the RATE so a master can't spray name-only stubs in a tight loop.
+    // Bulk import is exempt (flag-gated + preview/commit + the count cap govern it).
+    @field:Positive val maxNameOnlyStubsPerMinute: Int = 20,
 )

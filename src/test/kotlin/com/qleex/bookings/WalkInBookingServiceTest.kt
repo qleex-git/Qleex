@@ -91,7 +91,10 @@ class WalkInBookingServiceTest {
             enrichment, registrationService, userRepository, stubProps,
             // Real factory from the same mocks → behavior-preserving: the name-only-stub path still
             // goes through userRepository.countBy/save + meterRegistry exactly as before the extraction.
-            com.qleex.clientnotes.StubClientFactory(userRepository, stubProps, meterRegistry),
+            com.qleex.clientnotes.StubClientFactory(
+                userRepository, stubProps,
+                com.qleex.clientnotes.StubCreationRateLimiter(stubProps, clock), meterRegistry,
+            ),
             auditService, meterRegistry, objectMapper, clock,
         )
 
