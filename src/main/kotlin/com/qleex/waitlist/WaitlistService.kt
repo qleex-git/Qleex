@@ -7,6 +7,8 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.users.entity.User
 import com.qleex.waitlist.dto.AddToWaitlistDto
+import com.qleex.waitlist.dto.ManualOfferResultDto
+import com.qleex.waitlist.dto.ManualOfferStatus
 import com.qleex.waitlist.dto.MasterWaitlistEntryDto
 import com.qleex.waitlist.dto.WaitlistEntryDto
 import com.qleex.waitlist.entity.WaitlistEntry
@@ -170,27 +172,58 @@ class WaitlistService(
         log.info("Waitlist entry {} converted to booking {}", entry.id, bookingId)
     }
 
+    /** Auto path (event-driven on a freed slot): evaluate + offer; the outcome is ignored. */
     fun evaluateWaitlistForDate(masterProfileId: UUID, date: LocalDate, reason: String) {
-        if (!properties.enabled) return
-        if (date.isBefore(LocalDate.now(clock))) return
+        evaluate(masterProfileId, date, reason)
+    }
 
-        lockService.withLock("waitlist:$masterProfileId:$date", Duration.ofMinutes(2)) {
+    /**
+     * T2.1 — MASTER-initiated "offer this idle gap to the queue now". The auto path only fires on a
+     * cancellation / no-show / reschedule event; a naturally-empty gap never triggers it, so a master
+     * with free time and a queue had no way to fill it. This runs the SAME match → rank → offer (fair:
+     * the engine picks the top eligible client, the master can't cherry-pick) and returns an outcome
+     * so the FE can tell the master what happened.
+     */
+    fun triggerOfferForDate(masterProfileId: UUID, date: LocalDate): ManualOfferResultDto {
+        val (status, offeredEntryId) = evaluate(masterProfileId, date, "MANUAL")
+        // Resolve the offered client's name on the MANUAL path only, via a fetch-join read. The entry
+        // from the matcher is detached with a LAZY client, so we must not touch client.name outside a
+        // session — and the auto path (which ignores this) must not pay for a name it never uses.
+        val name = offeredEntryId?.let { repository.findByIdWithDetails(it)?.client?.name }
+        return ManualOfferResultDto(status, name)
+    }
+
+    private fun evaluate(masterProfileId: UUID, date: LocalDate, reason: String): Pair<ManualOfferStatus, UUID?> {
+        if (!properties.enabled) return ManualOfferStatus.DISABLED to null
+        if (date.isBefore(LocalDate.now(clock))) return ManualOfferStatus.PAST_DATE to null
+
+        // Explicit type witness: the block mixes `… to null` (Pair<_, Nothing?>) with `… to top.id`
+        // (Pair<_, UUID?>), so pin T to remove any inference ambiguity.
+        val outcome = lockService.withLock<Pair<ManualOfferStatus, UUID?>>("waitlist:$masterProfileId:$date", Duration.ofMinutes(2)) {
             meterRegistry.counter("waitlist.evaluated", "reason", reason).increment()
 
             if (repository.existsByMasterIdAndDesiredDateAndStatus(masterProfileId, date, WaitlistEntryStatus.OFFERED)) {
                 log.debug("Skipping waitlist evaluation for {}:{} — offer already pending", masterProfileId, date)
-                return@withLock
+                return@withLock ManualOfferStatus.OFFER_PENDING to null
             }
 
             val eligible = matchingService.findMatchingEntries(masterProfileId, date)
             if (eligible.isEmpty()) {
                 meterRegistry.counter("waitlist.no_match").increment()
-                return@withLock
+                return@withLock ManualOfferStatus.NO_MATCH to null
             }
 
             // #12 Инкр.1 — предлагаем слот самому лояльному из тех, у кого он реально доступен
             // (раньше было строго FIFO `eligible.first()`); FIFO остаётся tiebreaker внутри ранкера.
-            offerService.issueOffer(rankingService.rank(masterProfileId, eligible).first())
+            val top = rankingService.rank(masterProfileId, eligible).first()
+            offerService.issueOffer(top)
+            // issueOffer flips status to OFFERED in-place on success; if it bailed (optimistic-lock
+            // race or inactive master/service) the entry stays ACTIVE → NO_MATCH so the master can
+            // retry. Return only the id (never the lazy association) so neither path trips a LazyInit.
+            if (top.status == WaitlistEntryStatus.OFFERED) ManualOfferStatus.OFFERED to top.id else ManualOfferStatus.NO_MATCH to null
         }
+        // withLock returns null when the lock wasn't acquired (a concurrent evaluation holds it) → an
+        // offer is effectively in flight; tell the master to wait rather than silently doing nothing.
+        return outcome ?: (ManualOfferStatus.OFFER_PENDING to null)
     }
 }

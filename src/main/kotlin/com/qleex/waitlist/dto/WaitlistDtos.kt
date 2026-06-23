@@ -97,6 +97,30 @@ data class MasterWaitlistEntryDto(
     }
 }
 
+/** Outcome of a master-initiated "offer this idle gap to the queue" (T2.1). */
+enum class ManualOfferStatus {
+    /** An offer was issued to the top eligible client. */
+    OFFERED,
+
+    /** Nobody in the queue can be matched to an available slot on this day. */
+    NO_MATCH,
+
+    /** An offer for this master+date is already outstanding (one at a time). */
+    OFFER_PENDING,
+
+    /** The requested day is in the past. */
+    PAST_DATE,
+
+    /** The waitlist feature is disabled (app.waitlist.enabled=false). */
+    DISABLED,
+}
+
+data class ManualOfferResultDto(
+    val status: ManualOfferStatus,
+    /** The client the offer went to (only when status == OFFERED). */
+    val offeredClientName: String? = null,
+)
+
 data class WaitlistNotificationData(
     val entryId: UUID,
     val clientId: UUID,

@@ -9,6 +9,8 @@ import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
 import com.qleex.testUser
 import com.qleex.users.enums.Role
+import com.qleex.waitlist.dto.ManualOfferResultDto
+import com.qleex.waitlist.dto.ManualOfferStatus
 import com.qleex.waitlist.dto.MasterWaitlistEntryDto
 import com.qleex.waitlist.enums.WaitlistEntryStatus
 import org.junit.jupiter.api.Test
@@ -22,6 +24,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.time.Instant
@@ -78,5 +81,18 @@ class MasterWaitlistControllerTest {
             .andExpect(jsonPath("$.data[0].position").value(1))
             .andExpect(jsonPath("$.data[0].clientName").value("Анна"))
             .andExpect(jsonPath("$.data[0].status").value("ACTIVE"))
+    }
+
+    @Test
+    fun `POST offer triggers a queue offer and returns the outcome`() {
+        whenever(masterProfileService.getMasterProfileByUser(any())).thenReturn(testMasterProfile())
+        whenever(waitlistService.triggerOfferForDate(eq(masterProfileId), eq(LocalDate.of(2026, 3, 25))))
+            .thenReturn(ManualOfferResultDto(ManualOfferStatus.OFFERED, "Анна"))
+
+        mockMvc.perform(post("/api/v1/app/masters/me/waitlist/offer?date=2026-03-25").with(mockUser(Role.MASTER)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.status").value("OFFERED"))
+            .andExpect(jsonPath("$.data.offeredClientName").value("Анна"))
     }
 }

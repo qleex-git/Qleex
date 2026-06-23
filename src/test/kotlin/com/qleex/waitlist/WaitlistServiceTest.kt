@@ -9,6 +9,7 @@ import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.testUser
 import com.qleex.users.enums.Role
 import com.qleex.waitlist.dto.AddToWaitlistDto
+import com.qleex.waitlist.dto.ManualOfferStatus
 import com.qleex.waitlist.entity.WaitlistEntry
 import com.qleex.waitlist.enums.WaitlistEntryStatus
 import com.qleex.waitlist.repository.WaitlistEntryRepository
@@ -266,6 +267,80 @@ class WaitlistServiceTest {
         assertEquals("Борис", result[1].clientName)
         assertEquals(WaitlistEntryStatus.OFFERED, result[1].status)
         assertNotNull(result[1].offerExpiresAt)
+    }
+
+    // The lock wrapper just executes the block in these unit tests (returns its value). withLock is
+    // generic (<T>) so the type arg must be explicit, else Kotlin can't infer T for the matchers.
+    // evaluate()'s block returns Pair<ManualOfferStatus, UUID?> (status + offered entry id).
+    private fun stubLockExecutes() {
+        whenever(lockService.withLock<Pair<ManualOfferStatus, UUID?>>(any(), any(), any())).thenAnswer {
+            @Suppress("UNCHECKED_CAST")
+            (it.arguments[2] as () -> Pair<ManualOfferStatus, UUID?>).invoke()
+        }
+    }
+
+    @Test
+    fun `triggerOfferForDate offers the top eligible client and returns their name`() {
+        val date = LocalDate.of(2026, 3, 25)
+        val clientA = testUser(id = UUID.fromString("00000000-0000-0000-0000-0000000000c1"), role = Role.CLIENT, name = "Анна")
+        val entryId = UUID.fromString("00000000-0000-0000-0000-0000000000e1")
+        val entry = WaitlistEntry(
+            client = clientA, master = testMasterProfile(), service = testMasterService(),
+            desiredDate = date, expiresAt = Instant.now(),
+        )
+        setId(entry, entryId)
+
+        stubLockExecutes()
+        whenever(repository.existsByMasterIdAndDesiredDateAndStatus(masterId, date, WaitlistEntryStatus.OFFERED)).thenReturn(false)
+        whenever(matchingService.findMatchingEntries(masterId, date)).thenReturn(listOf(entry))
+        whenever(rankingService.rank(masterId, listOf(entry))).thenReturn(listOf(entry))
+        // issueOffer flips the entry to OFFERED in-place on success (mirrors the real service).
+        whenever(offerService.issueOffer(any())).thenAnswer {
+            (it.arguments[0] as WaitlistEntry).status = WaitlistEntryStatus.OFFERED
+            Unit
+        }
+        // The manual path re-reads the offered client's name via a fetch-join (LazyInit-safe).
+        whenever(repository.findByIdWithDetails(entryId)).thenReturn(entry)
+
+        val result = service.triggerOfferForDate(masterId, date)
+
+        assertEquals(ManualOfferStatus.OFFERED, result.status)
+        assertEquals("Анна", result.offeredClientName)
+        verify(offerService).issueOffer(entry)
+    }
+
+    @Test
+    fun `triggerOfferForDate returns NO_MATCH when nobody in the queue is eligible`() {
+        val date = LocalDate.of(2026, 3, 25)
+        stubLockExecutes()
+        whenever(repository.existsByMasterIdAndDesiredDateAndStatus(masterId, date, WaitlistEntryStatus.OFFERED)).thenReturn(false)
+        whenever(matchingService.findMatchingEntries(masterId, date)).thenReturn(emptyList())
+
+        val result = service.triggerOfferForDate(masterId, date)
+
+        assertEquals(ManualOfferStatus.NO_MATCH, result.status)
+        verify(offerService, never()).issueOffer(any())
+    }
+
+    @Test
+    fun `triggerOfferForDate returns OFFER_PENDING when an offer is already outstanding`() {
+        val date = LocalDate.of(2026, 3, 25)
+        stubLockExecutes()
+        whenever(repository.existsByMasterIdAndDesiredDateAndStatus(masterId, date, WaitlistEntryStatus.OFFERED)).thenReturn(true)
+
+        val result = service.triggerOfferForDate(masterId, date)
+
+        assertEquals(ManualOfferStatus.OFFER_PENDING, result.status)
+        verify(offerService, never()).issueOffer(any())
+    }
+
+    @Test
+    fun `triggerOfferForDate rejects a past date before taking the lock`() {
+        // clock is fixed at 2026-03-22 → 2026-03-20 is in the past.
+        val result = service.triggerOfferForDate(masterId, LocalDate.of(2026, 3, 20))
+
+        assertEquals(ManualOfferStatus.PAST_DATE, result.status)
+        verify(matchingService, never()).findMatchingEntries(any(), any())
     }
 
     @Test
