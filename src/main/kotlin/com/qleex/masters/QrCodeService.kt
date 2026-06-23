@@ -17,7 +17,10 @@ class QrCodeService(private val deepLinkBuilder: DeepLinkBuilder) {
         // T2.3 — encode the canonical SHARE url (/m/{slug}?source=shared), matching the FE share card,
         // so a scan opens the valid by-slug page AND is attributed to BookingSource.SHARED. (Was
         // masterProfileUrl → /masters/{slug}, which is the by-id route + carried no source attribution.)
-        val url = deepLinkBuilder.masterShareUrl(profile.id!!, profile.slug)
+        val url = deepLinkBuilder.masterShareUrl(
+            requireNotNull(profile.id) { "QR requested for a transient MasterProfile" },
+            profile.slug,
+        )
         val hints = mapOf<EncodeHintType, Any>(
             EncodeHintType.CHARACTER_SET to "UTF-8",
             EncodeHintType.MARGIN to 1,

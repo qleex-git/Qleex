@@ -43,6 +43,22 @@ interface WaitlistEntryRepository : JpaRepository<WaitlistEntry, UUID> {
         clientId: UUID, statuses: Collection<WaitlistEntryStatus>,
     ): List<WaitlistEntry>
 
+    /**
+     * The offer path (WaitlistMatchingService.findMatchingEntries → ranking →
+     * WaitlistOfferService.issueOffer). Fetch-join client/master/service: the match → rank → offer
+     * chain is intentionally non-@Transactional (so a gist / optimistic-lock rollback inside
+     * issueOffer doesn't poison the lock-guarded retry) and OSIV is off (application.yml), so the
+     * entry is detached by the time issueOffer reads master.isActive / service.isActive /
+     * client.telegramClientChatId — without the fetch-join those LAZY associations throw
+     * LazyInitializationException. Mirrors findByIdWithDetails. (The derived-name finder this
+     * replaces returned uninitialised proxies; findMatchingEntries only touches `service.id`, which
+     * doesn't initialise the proxy, so the crash surfaced in issueOffer.)
+     */
+    @Query(
+        "SELECT e FROM WaitlistEntry e JOIN FETCH e.client JOIN FETCH e.master JOIN FETCH e.service " +
+            "WHERE e.master.id = :masterId AND e.desiredDate = :desiredDate AND e.status = :status " +
+            "ORDER BY e.createdAt ASC",
+    )
     fun findAllByMasterIdAndDesiredDateAndStatusOrderByCreatedAtAsc(
         masterId: UUID, desiredDate: LocalDate, status: WaitlistEntryStatus,
     ): List<WaitlistEntry>
