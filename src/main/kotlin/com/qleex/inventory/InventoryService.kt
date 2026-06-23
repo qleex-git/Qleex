@@ -92,7 +92,7 @@ class InventoryService(
     fun receiveStock(user: User, id: UUID, dto: ReceiveStockDto): InventoryItemDto {
         val mid = masterId(user)
         val item = ownedItem(id, mid)
-        if (dto.supplierId != null) ownedSupplier(dto.supplierId, mid) // ownership-check the supplier
+        val supplier = dto.supplierId?.let { ownedSupplier(it, mid) } // resolved + ownership-checked
         if (dto.unitCostKopecks != null) {
             item.unitCostKopecks =
                 weightedAverageCost(item.stockMilliunits, item.unitCostKopecks, dto.quantityMilliunits, dto.unitCostKopecks)
@@ -100,7 +100,7 @@ class InventoryService(
         item.stockMilliunits += dto.quantityMilliunits
         item.updatedAt = Instant.now()
         itemRepository.save(item)
-        recordMovement(item, StockMovementType.RECEIPT, dto.quantityMilliunits, dto.unitCostKopecks, null, dto.supplierId, dto.note)
+        recordMovement(item, StockMovementType.RECEIPT, dto.quantityMilliunits, dto.unitCostKopecks, null, supplier, dto.note)
         return InventoryItemDto.from(item)
     }
 
@@ -239,7 +239,9 @@ class InventoryService(
         deltaMilliunits: Long,
         unitCostKopecks: Long?,
         referenceId: UUID?,
-        supplierId: UUID?,
+        // Pass the ownership-checked Supplier entity, never a raw id — so a movement can only ever
+        // reference a supplier that was resolved via ownedSupplier (no cross-master id can slip in).
+        supplier: Supplier?,
         note: String?,
     ) {
         movementRepository.save(
@@ -251,7 +253,7 @@ class InventoryService(
                 balanceAfterMilliunits = item.stockMilliunits, // already updated by the caller
                 unitCostKopecks = unitCostKopecks,
                 referenceId = referenceId,
-                supplierId = supplierId,
+                supplierId = supplier?.id,
                 note = note,
             ),
         )

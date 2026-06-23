@@ -244,7 +244,6 @@ class InventoryServiceTest {
 
         assertEquals("ООО Краски", dto.name)
         assertEquals("+7 999", dto.contact)
-        assertTrue(dto.isActive)
     }
 
     @Test

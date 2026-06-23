@@ -27,10 +27,11 @@ interface StockMovementRepository : JpaRepository<StockMovement, UUID> {
         pageable: Pageable,
     ): List<StockMovement>
 
-    /** Purchase history for one supplier (RECEIPT movements that reference it), newest first. */
+    /** Purchase history for one supplier — RECEIPT movements that reference it, newest first. */
     @Query(
         "SELECT m FROM StockMovement m JOIN FETCH m.item " +
-            "WHERE m.master.id = :masterId AND m.supplierId = :supplierId ORDER BY m.createdAt DESC",
+            "WHERE m.master.id = :masterId AND m.supplierId = :supplierId " +
+            "AND m.type = com.qleex.inventory.enums.StockMovementType.RECEIPT ORDER BY m.createdAt DESC",
     )
     fun findRecentByMasterAndSupplier(
         @Param("masterId") masterId: UUID,

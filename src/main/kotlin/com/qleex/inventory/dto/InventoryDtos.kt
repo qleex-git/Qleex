@@ -104,10 +104,11 @@ data class SupplierDto(
     val name: String,
     val contact: String?,
     val note: String?,
-    val isActive: Boolean,
 ) {
     companion object {
-        fun from(s: Supplier): SupplierDto = SupplierDto(s.id!!, s.name, s.contact, s.note, s.isActive)
+        // The list endpoint is inherently active-only and delete is a soft-delete with no re-activate,
+        // so isActive would always be true in responses — omitted from the contract.
+        fun from(s: Supplier): SupplierDto = SupplierDto(s.id!!, s.name, s.contact, s.note)
     }
 }
 
