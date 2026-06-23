@@ -31,3 +31,17 @@ data class ExpenseDto(
             ExpenseDto(e.id!!, e.category, e.amountKopecks, e.incurredAt, e.note)
     }
 }
+
+/**
+ * P&L over a period: чистая прибыль = доход(услуги) + retail − материалы(COGS) − расходы. Income lines
+ * are payment-independent (booking blend + retail). COGS is BOM material consumption; expenses are the
+ * manual entries. The four components are exposed so the master sees the full breakdown.
+ */
+data class ProfitLossDto(
+    val incomeKopecks: Long,
+    val retailIncomeKopecks: Long,
+    val materialCostKopecks: Long,
+    val expensesKopecks: Long,
+    val netProfitKopecks: Long,
+    val expensesByCategory: Map<ExpenseCategory, Long>,
+)
