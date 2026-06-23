@@ -3,6 +3,7 @@ package com.qleex.inventory.dto
 import com.qleex.inventory.entity.InventoryItem
 import com.qleex.inventory.entity.ServiceMaterial
 import jakarta.validation.Valid
+import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotNull
@@ -44,9 +45,11 @@ data class InventoryItemDto(
 data class UpsertInventoryItemDto(
     @field:NotBlank @field:Size(max = 100) val name: String,
     @field:NotBlank @field:Size(max = 20) val unit: String,
-    @field:Min(0) val unitCostKopecks: Long,
-    @field:Min(0) val stockMilliunits: Long,
-    @field:Min(0) val lowStockThresholdMilliunits: Long? = null,
+    // Upper bounds keep COGS arithmetic (unitCost × qty × count / 1000) far from Long overflow while
+    // staying far above any plausible real value: ≤ 1,000,000 ₽ per unit, ≤ 100,000 units of stock.
+    @field:Min(0) @field:Max(MAX_COST_KOPECKS) val unitCostKopecks: Long,
+    @field:Min(0) @field:Max(MAX_QTY_MILLIUNITS) val stockMilliunits: Long,
+    @field:Min(0) @field:Max(MAX_QTY_MILLIUNITS) val lowStockThresholdMilliunits: Long? = null,
 )
 
 data class ServiceMaterialDto(
@@ -72,5 +75,9 @@ data class SetServiceMaterialsDto(
 
 data class ServiceMaterialLine(
     @field:NotNull val inventoryItemId: UUID,
-    @field:Min(1) val quantityMilliunits: Long,
+    @field:Min(1) @field:Max(MAX_QTY_MILLIUNITS) val quantityMilliunits: Long,
 )
+
+/** Anti-overflow caps for inventory money/quantity (far above any real value). */
+const val MAX_COST_KOPECKS: Long = 100_000_000L // 1,000,000 ₽ per unit
+const val MAX_QTY_MILLIUNITS: Long = 100_000_000L // 100,000 units
