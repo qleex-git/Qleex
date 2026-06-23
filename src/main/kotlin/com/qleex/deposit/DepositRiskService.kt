@@ -79,8 +79,10 @@ class DepositRiskService(
             riskLevel = level,
             depositRequired = percent > 0,
             recommendedDepositPercent = percent,
-            noShowCount = noShows.toInt(),
-            lateCancelCount = lateCancels.toInt(),
+            // COUNT(*) is non-negative; coerce the upper bound so a pathological count never wraps
+            // negative through Long.toInt() (which would silently suppress the badge).
+            noShowCount = noShows.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            lateCancelCount = lateCancels.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
         )
     }
 }
