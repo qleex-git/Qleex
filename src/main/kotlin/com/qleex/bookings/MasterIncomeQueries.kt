@@ -63,6 +63,28 @@ class MasterIncomeQueries(
         ).toLong()
 
     /**
+     * Realized **service** income for ONE salon staff member over `[from, to)` — keyed on
+     * `bookings.salon_master_id` (the actual performer), not `master_id` (the salon owner). Same
+     * settlement blend as [incomeKopecks]. This is the per-staff dimension the payroll module needs;
+     * owner-performed salon bookings have `salon_master_id IS NULL` and are excluded here by design.
+     */
+    fun incomeBySalonMaster(salonMasterId: UUID, from: Instant, to: Instant): Long =
+        (
+            em.createNativeQuery("SELECT COALESCE(SUM($INCOME), 0) $FROM_COMPLETED_STAFF")
+                .bindStaff(salonMasterId, from, to)
+                .singleResult as Number
+        ).toLong()
+
+    /** Completed-booking count for ONE salon staff member over `[from, to)` (by `salon_master_id`). */
+    fun completedCountBySalonMaster(salonMasterId: UUID, from: Instant, to: Instant): Long =
+        (
+            em.createNativeQuery(
+                "SELECT COUNT(*) FROM bookings b WHERE b.salon_master_id = :salonMasterId " +
+                    "AND b.status = 'COMPLETED' AND b.completed_at >= :from AND b.completed_at < :to",
+            ).bindStaff(salonMasterId, from, to).singleResult as Number
+        ).toLong()
+
+    /**
      * Daily realized income + completed count, bucketed by `completed_at` day in [zoneId] (sparse).
      * Analytics passes `"UTC"` (aligns with the booking/payment timelines); the earnings chart passes
      * the master's own timezone so days match the master's calendar. [zoneId] is bound as a parameter.
@@ -91,6 +113,9 @@ class MasterIncomeQueries(
     private fun jakarta.persistence.Query.bind(masterId: UUID, from: Instant, to: Instant) =
         setParameter("masterId", masterId).setParameter("from", from).setParameter("to", to)
 
+    private fun jakarta.persistence.Query.bindStaff(salonMasterId: UUID, from: Instant, to: Instant) =
+        setParameter("salonMasterId", salonMasterId).setParameter("from", from).setParameter("to", to)
+
     private fun asLocalDate(v: Any): LocalDate = when (v) {
         is LocalDate -> v
         is java.sql.Date -> v.toLocalDate()
@@ -106,6 +131,13 @@ class MasterIncomeQueries(
             "FROM bookings b " +
                 "LEFT JOIN payments p ON p.booking_id = b.id AND p.status = 'CAPTURED' AND p.role = 'DEPOSIT' " +
                 "WHERE b.master_id = :masterId AND b.status = 'COMPLETED' " +
+                "AND b.completed_at >= :from AND b.completed_at < :to"
+
+        /** Same blend as [FROM_COMPLETED] but keyed on the staff member (`salon_master_id`). */
+        const val FROM_COMPLETED_STAFF =
+            "FROM bookings b " +
+                "LEFT JOIN payments p ON p.booking_id = b.id AND p.status = 'CAPTURED' AND p.role = 'DEPOSIT' " +
+                "WHERE b.salon_master_id = :salonMasterId AND b.status = 'COMPLETED' " +
                 "AND b.completed_at >= :from AND b.completed_at < :to"
     }
 }
