@@ -40,6 +40,19 @@ class MasterIncomeQueries(
                 .singleResult as Number
         ).toLong()
 
+    /**
+     * Retail product-sale revenue for the master over `[from, to)` (by `sold_at`). Kept SEPARATE from
+     * booking income so it can be shown as its own line without distorting service GMV/margin (retail
+     * has no per-service COGS). The `retail_sales` table always exists (empty until retail is sold).
+     */
+    fun retailIncomeKopecks(masterId: UUID, from: Instant, to: Instant): Long =
+        (
+            em.createNativeQuery(
+                "SELECT COALESCE(SUM(total_kopecks), 0) FROM retail_sales " +
+                    "WHERE master_id = :masterId AND sold_at >= :from AND sold_at < :to",
+            ).bind(masterId, from, to).singleResult as Number
+        ).toLong()
+
     /** Completed-booking count for the master over `[from, to)` (by `completed_at`). */
     fun completedCount(masterId: UUID, from: Instant, to: Instant): Long =
         (

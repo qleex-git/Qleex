@@ -50,6 +50,7 @@ class MasterSelfAnalyticsQueriesTest {
         // Realized income (offline-safe blend) for the period then the comparison period.
         whenever(incomeQueries.incomeKopecks(eq(masterId), any(), any())).thenReturn(100000L, 80000L)
         whenever(incomeQueries.incomeByDay(eq(masterId), any(), any(), any())).thenReturn(emptyList())
+        whenever(incomeQueries.retailIncomeKopecks(eq(masterId), any(), any())).thenReturn(7000L)
 
         // Each createNativeQuery call, in order: #11 material cost, unique clients, repeat rate,
         // avg rating, review count, prev avg rating, booking timeline. (Revenue timeline now comes
@@ -91,6 +92,7 @@ class MasterSelfAnalyticsQueriesTest {
 
         verify(incomeQueries, times(2)).incomeKopecks(eq(masterId), any(), any())
         assertEquals(100000L, result.gmvKopecks)
+        assertEquals(7000L, result.retailIncomeKopecks) // retail revenue is a separate line from gmv
     }
 
     @Test

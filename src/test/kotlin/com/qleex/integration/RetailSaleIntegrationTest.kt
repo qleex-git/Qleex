@@ -1,5 +1,6 @@
 package com.qleex.integration
 
+import com.qleex.bookings.MasterIncomeQueries
 import com.qleex.inventory.InventoryService
 import com.qleex.inventory.dto.SellRetailDto
 import com.qleex.inventory.dto.UpsertInventoryItemDto
@@ -8,6 +9,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.test.context.TestPropertySource
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 /**
  * #11 Фаза 1 — a retail sale (V60) must decrement stock (a SALE movement), persist the revenue, and
@@ -17,6 +20,8 @@ import org.springframework.test.context.TestPropertySource
 class RetailSaleIntegrationTest : AbstractIntegrationTest() {
 
     @Autowired lateinit var inventoryService: InventoryService
+
+    @Autowired lateinit var incomeQueries: MasterIncomeQueries
 
     @Test
     fun `selling a product decrements stock, records the sale, and shows it in history`() {
@@ -42,5 +47,10 @@ class RetailSaleIntegrationTest : AbstractIntegrationTest() {
         val saleMove = movements.first { it.type == StockMovementType.SALE }
         assertEquals(-3_000, saleMove.quantityDeltaMilliunits)
         assertEquals(7_000, saleMove.balanceAfterMilliunits)
+
+        // The sale revenue feeds the master's separate retail-income line (by sold_at).
+        val from = Instant.now().minus(1, ChronoUnit.DAYS)
+        val to = Instant.now().plus(1, ChronoUnit.DAYS)
+        assertEquals(240_000, incomeQueries.retailIncomeKopecks(setup.masterId, from, to))
     }
 }

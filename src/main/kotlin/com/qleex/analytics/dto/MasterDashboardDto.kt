@@ -15,6 +15,9 @@ data class MasterDashboardDto(
     // dashboard correct when the inventory feature is off (no consumption rows).
     val materialCostKopecks: Long = 0,
     val marginKopecks: Long = gmvKopecks - materialCostKopecks,
+    // #11 retail: product-sale revenue over the period — a SEPARATE line from service gmv (no per-service
+    // COGS), so it never distorts margin. Default 0 when no retail sold / inventory off.
+    val retailIncomeKopecks: Long = 0,
     val uniqueClients: Long,
     val avgRating: Double?,
     val reviewCount: Long,

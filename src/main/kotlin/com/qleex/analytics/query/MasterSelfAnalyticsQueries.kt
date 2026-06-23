@@ -44,6 +44,8 @@ class MasterSelfAnalyticsQueries(
         val prevPeriod = AnalyticsPeriod(period.comparisonFrom, period.from.minusDays(1))
         val gmv = incomeQueries.incomeKopecks(masterId, period.fromInstant, period.toInstant)
         val prevGmv = incomeQueries.incomeKopecks(masterId, prevPeriod.fromInstant, prevPeriod.toInstant)
+        // Retail product-sale revenue — a separate line from service gmv (does not feed margin).
+        val retailIncome = incomeQueries.retailIncomeKopecks(masterId, period.fromInstant, period.toInstant)
 
         // #11 — material cost (COGS) consumed over the period (by consumed_at). 0 when inventory is
         // off (no consumption rows); margin = gmv − COGS is derived in the DTO.
@@ -110,6 +112,7 @@ class MasterSelfAnalyticsQueries(
             gmvKopecks = gmv,
             deltaGmvPercent = deltaPercent(gmv, prevGmv),
             materialCostKopecks = materialCost, // marginKopecks = gmv − COGS (DTO default)
+            retailIncomeKopecks = retailIncome,
             uniqueClients = uniqueClients,
             avgRating = avgRating,
             reviewCount = reviewCount,
