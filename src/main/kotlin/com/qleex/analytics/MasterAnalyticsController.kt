@@ -1,6 +1,7 @@
 package com.qleex.analytics
 
 import com.qleex.analytics.dto.MasterDashboardDto
+import com.qleex.analytics.dto.MasterOccupancyDto
 import com.qleex.analytics.dto.MasterPeakTimesDto
 import com.qleex.analytics.dto.MasterServiceBreakdownDto
 import com.qleex.analytics.query.MasterSelfAnalyticsQueries
@@ -55,6 +56,16 @@ class MasterAnalyticsController(
     ): ResponseEntity<ApiResponse<MasterServiceBreakdownDto>> {
         val p = period(from, to)
         return ResponseEntity.ok(ApiResponse.success(queries.getServiceBreakdown(masterId(user), p)))
+    }
+
+    @GetMapping("/occupancy")
+    fun occupancy(
+        @AuthenticationPrincipal user: User,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
+    ): ResponseEntity<ApiResponse<MasterOccupancyDto>> {
+        val p = period(from, to)
+        return ResponseEntity.ok(ApiResponse.success(queries.getOccupancy(masterId(user), p)))
     }
 
     @GetMapping("/peak-times")

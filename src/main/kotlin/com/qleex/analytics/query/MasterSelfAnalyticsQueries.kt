@@ -8,15 +8,19 @@ import com.qleex.analytics.dto.AnalyticsResponseMeta
 import com.qleex.analytics.dto.DayCount
 import com.qleex.analytics.dto.HourCount
 import com.qleex.analytics.dto.MasterDashboardDto
+import com.qleex.analytics.dto.MasterOccupancyDto
 import com.qleex.analytics.dto.MasterPeakTimesDto
 import com.qleex.analytics.dto.MasterServiceBreakdownDto
 import com.qleex.analytics.dto.ServiceBreakdownItem
 import com.qleex.analytics.dto.TimelinePoint
+import com.qleex.analytics.dto.WorkloadState
 import com.qleex.analytics.nativeQueryNullableRows
 import com.qleex.analytics.nativeQueryRows
+import com.qleex.masters.repository.MasterScheduleRepository
 import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
+import java.time.Duration
 import java.util.UUID
 
 @Component
@@ -24,6 +28,7 @@ class MasterSelfAnalyticsQueries(
     em: EntityManager,
     private val outcomeAggregator: BookingOutcomeAggregator,
     private val incomeQueries: com.qleex.bookings.MasterIncomeQueries,
+    private val scheduleRepository: MasterScheduleRepository,
 ) : AnalyticsQuerySupport(em) {
 
     @Transactional(readOnly = true)
@@ -207,5 +212,49 @@ class MasterSelfAnalyticsQueries(
         ).map { DayCount(dayNames[(it[0] as Number).toInt()], (it[1] as Number).toLong()) }
 
         return MasterPeakTimesDto(meta = meta, peakHours = hours, peakDays = days)
+    }
+
+    /**
+     * Occupancy / загрузка: booked vs available working time over the period, plus a percentage-point
+     * MoM delta. Available minutes = each weekly schedule block × the number of matching weekdays in the
+     * period (UTC dates, consistent with the salon occupancy approximation); booked = non-cancelled
+     * booking durations by `starts_at`. Percent is null when the master has no schedule.
+     */
+    @Transactional(readOnly = true)
+    fun getOccupancy(masterId: UUID, period: AnalyticsPeriod): MasterOccupancyDto {
+        val meta = AnalyticsResponseMeta.from(period)
+        val cur = occupancyRaw(masterId, period)
+        val prev = occupancyRaw(masterId, AnalyticsPeriod(period.comparisonFrom, period.from.minusDays(1)))
+        val deltaPoints = if (cur.third != null && prev.third != null) deltaAbsolute(cur.third!!, prev.third!!) else null
+        return MasterOccupancyDto(
+            meta = meta,
+            availableMinutes = cur.first,
+            bookedMinutes = cur.second,
+            occupancyPercent = cur.third,
+            workloadState = WorkloadState.from(cur.third),
+            deltaOccupancyPoints = deltaPoints,
+        )
+    }
+
+    /** (availableMinutes, bookedMinutes, occupancyPercent?) for one period. */
+    private fun occupancyRaw(masterId: UUID, period: AnalyticsPeriod): Triple<Long, Long, Double?> {
+        // Weekday counts over [from, to] inclusive — mirrors the booked window [fromInstant, toInstant).
+        val weekdayCounts = HashMap<String, Long>()
+        var d = period.from
+        while (!d.isAfter(period.to)) {
+            weekdayCounts[d.dayOfWeek.name] = (weekdayCounts[d.dayOfWeek.name] ?: 0) + 1
+            d = d.plusDays(1)
+        }
+        val availableMinutes = scheduleRepository.findAllByMasterId(masterId).sumOf { block ->
+            val mins = Duration.between(block.startTime, block.endTime).toMinutes().coerceAtLeast(0)
+            mins * (weekdayCounts[block.dayOfWeek.name] ?: 0)
+        }
+        val bookedMinutes = queryLong(
+            "SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (ends_at - starts_at)) / 60), 0) FROM bookings " +
+                "WHERE master_id = ?1 AND status != 'CANCELLED' AND starts_at >= ?2 AND starts_at < ?3",
+            masterId, period.fromInstant, period.toInstant,
+        )
+        val percent = if (availableMinutes > 0) bookedMinutes.toDouble() / availableMinutes * 100 else null
+        return Triple(availableMinutes, bookedMinutes, percent)
     }
 }

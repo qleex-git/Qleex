@@ -18,6 +18,7 @@ class MasterSelfAnalyticsQueriesTest {
     private lateinit var em: EntityManager
     private lateinit var outcomeAggregator: BookingOutcomeAggregator
     private lateinit var incomeQueries: MasterIncomeQueries
+    private lateinit var scheduleRepository: com.qleex.masters.repository.MasterScheduleRepository
     private lateinit var queries: MasterSelfAnalyticsQueries
 
     private val masterId = UUID.randomUUID()
@@ -28,7 +29,8 @@ class MasterSelfAnalyticsQueriesTest {
         em = mock()
         outcomeAggregator = mock()
         incomeQueries = mock()
-        queries = MasterSelfAnalyticsQueries(em, outcomeAggregator, incomeQueries)
+        scheduleRepository = mock()
+        queries = MasterSelfAnalyticsQueries(em, outcomeAggregator, incomeQueries, scheduleRepository)
     }
 
     private fun mockScalarQuery(result: Any?): Query {
