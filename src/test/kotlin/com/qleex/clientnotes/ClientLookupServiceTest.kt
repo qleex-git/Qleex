@@ -6,6 +6,9 @@ import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
+import com.qleex.deposit.DepositRiskDecision
+import com.qleex.deposit.DepositRiskLevel
+import com.qleex.deposit.DepositRiskService
 import com.qleex.fixtures.MasterTestFixtures
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.testUser
@@ -39,6 +42,7 @@ class ClientLookupServiceTest {
     @Mock lateinit var userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository
     @Mock lateinit var bookingRepository: BookingRepository
     @Mock lateinit var auditService: AuditService
+    @Mock lateinit var depositRiskService: DepositRiskService
 
     private val masterUserId = UUID.fromString("00000000-0000-0000-0000-000000000002")
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
@@ -60,7 +64,7 @@ class ClientLookupServiceTest {
             platformFeePercent = BigDecimal.ZERO
         }
         rateLimiter = ClientLookupRateLimiter(clock)
-        service = ClientLookupService(masterProfileRepository, userAuthIdentityRepository, bookingRepository, auditService, rateLimiter)
+        service = ClientLookupService(masterProfileRepository, userAuthIdentityRepository, bookingRepository, auditService, rateLimiter, depositRiskService)
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
     }
 
@@ -94,6 +98,39 @@ class ClientLookupServiceTest {
         assertEquals(serviceId, result.lastServiceId)
         assertEquals(3L, result.completedVisits)
         verify(auditService).log(eq("CLIENT_PHONE_LOOKUP"), eq(masterUserId), eq("MASTER"), eq(masterId.toString()), eq("""{"matched":true}"""), isNull(), isNull(), isNull(), isNull())
+    }
+
+    @Test
+    fun `surfaces the deposit-risk reliability signal when the feature returns a decision`() {
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, phone, AccountContext.CLIENT))
+            .thenReturn(identity())
+        whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientId)).thenReturn(true)
+        whenever(bookingRepository.countByClientIdAndMasterIdAndStatus(clientId, masterId, BookingStatus.COMPLETED)).thenReturn(0L)
+        whenever(depositRiskService.evaluate(eq(clientId), eq(masterId), anyOrNull())).thenReturn(
+            DepositRiskDecision(DepositRiskLevel.HIGH, depositRequired = true, recommendedDepositPercent = 50, noShowCount = 2, lateCancelCount = 0),
+        )
+
+        val result = service.lookupByPhone(masterUser, phone)!!
+
+        assertEquals(DepositRiskLevel.HIGH, result.reliabilityRisk)
+        assertEquals(2, result.noShowCount)
+        assertEquals(0, result.lateCancelCount)
+        assertEquals(50, result.recommendedDepositPercent)
+    }
+
+    @Test
+    fun `omits the reliability signal when the feature is off (evaluate returns null)`() {
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, phone, AccountContext.CLIENT))
+            .thenReturn(identity())
+        whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientId)).thenReturn(true)
+        whenever(bookingRepository.countByClientIdAndMasterIdAndStatus(clientId, masterId, BookingStatus.COMPLETED)).thenReturn(1L)
+        whenever(depositRiskService.evaluate(eq(clientId), eq(masterId), anyOrNull())).thenReturn(null) // flag off
+
+        val result = service.lookupByPhone(masterUser, phone)!!
+
+        assertNull(result.reliabilityRisk)
+        assertNull(result.noShowCount)
+        assertNull(result.recommendedDepositPercent)
     }
 
     @Test

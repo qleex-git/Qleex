@@ -8,11 +8,16 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
-/** Immutable per-booking deposit decision — persisted on the Booking (idempotency + audit + CRM). */
+/**
+ * The deposit decision + the reliability counts behind it. Persisted on the Booking (idempotency +
+ * audit); also surfaced to the master at booking-time lookup (the CRM reliability signal).
+ */
 data class DepositRiskDecision(
     val riskLevel: DepositRiskLevel,
     val depositRequired: Boolean,
     val recommendedDepositPercent: Int,
+    val noShowCount: Int,
+    val lateCancelCount: Int,
 )
 
 /**
@@ -34,7 +39,11 @@ class DepositRiskService(
     private val properties: DepositRiskProperties,
     private val clock: Clock,
 ) {
-    fun evaluate(clientId: UUID, masterId: UUID, startsAt: Instant): DepositRiskDecision? {
+    /**
+     * @param startsAt reserved for future lead-time scoring (strategy §3); the current heuristic does
+     *   not use it, so the master-facing lookup (which has no booking time) may omit it.
+     */
+    fun evaluate(clientId: UUID, masterId: UUID, startsAt: Instant? = null): DepositRiskDecision? {
         if (!properties.enabled) return null
         val now = Instant.now(clock)
         val noShows = bookingRepository.countNoShowsByClientSince(
@@ -47,26 +56,31 @@ class DepositRiskService(
             clientId, masterId, BookingStatus.COMPLETED,
         )
 
-        return when {
+        val (level, percent) = when {
             // Red flags dominate even for a regular — repeated flaking earns a deposit.
             noShows >= properties.highRiskNoShowThreshold || lateCancels >= properties.highRiskLateCancelThreshold ->
-                decision(DepositRiskLevel.HIGH, properties.highDepositPercent)
+                DepositRiskLevel.HIGH to properties.highDepositPercent
             // Proven regular with THIS master → trusted, no deposit. A single past slip (1 no-show /
             // late-cancel, below the HIGH threshold) is forgiven for a loyalty-proven regular — only
             // REPEATED flaking (the HIGH branch above) overrides loyalty.
             completedWithMaster >= properties.trustedRegularThreshold ->
-                decision(DepositRiskLevel.LOW, 0)
+                DepositRiskLevel.LOW to 0
             // Some flaking history (below the high threshold) → moderate deposit.
             noShows >= 1L || lateCancels >= 1L ->
-                decision(DepositRiskLevel.MEDIUM, properties.baseDepositPercent)
+                DepositRiskLevel.MEDIUM to properties.baseDepositPercent
             // Cold-start stranger (never completed with this master) → optional small deposit.
             completedWithMaster == 0L ->
-                decision(DepositRiskLevel.MEDIUM, properties.newToMasterDepositPercent)
+                DepositRiskLevel.MEDIUM to properties.newToMasterDepositPercent
             // Returning, clean history, not yet a trusted regular → no deposit.
-            else -> decision(DepositRiskLevel.LOW, 0)
+            else -> DepositRiskLevel.LOW to 0
         }
-    }
 
-    private fun decision(level: DepositRiskLevel, percent: Int) =
-        DepositRiskDecision(level, depositRequired = percent > 0, recommendedDepositPercent = percent)
+        return DepositRiskDecision(
+            riskLevel = level,
+            depositRequired = percent > 0,
+            recommendedDepositPercent = percent,
+            noShowCount = noShows.toInt(),
+            lateCancelCount = lateCancels.toInt(),
+        )
+    }
 }

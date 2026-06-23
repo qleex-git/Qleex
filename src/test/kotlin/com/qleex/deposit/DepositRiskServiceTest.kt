@@ -50,6 +50,9 @@ class DepositRiskServiceTest {
         assertEquals(DepositRiskLevel.HIGH, d.riskLevel)
         assertEquals(50, d.recommendedDepositPercent)
         assertTrue(d.depositRequired)
+        // the raw counts behind the decision are surfaced for the master-facing signal
+        assertEquals(2, d.noShowCount)
+        assertEquals(0, d.lateCancelCount)
     }
 
     @Test

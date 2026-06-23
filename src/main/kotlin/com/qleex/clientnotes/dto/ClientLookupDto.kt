@@ -1,5 +1,6 @@
 package com.qleex.clientnotes.dto
 
+import com.qleex.deposit.DepositRiskLevel
 import java.time.Instant
 import java.util.UUID
 
@@ -18,4 +19,12 @@ data class ClientLookupDto(
     val completedVisits: Long,
     /** Last COMPLETED service with this master — pre-selects the walk-in/«Записать» form. */
     val lastServiceId: UUID?,
+    // feature #1 «Депозит по риску» — the booking-time reliability signal. All null when the deposit-
+    // risk feature is OFF (app.deposit.risk.enabled). Only ever for an existing client of this master,
+    // so it adds no phone-enumeration surface. `recommendedDepositPercent` is what a deposit WOULD be
+    // (charged only once payments are live).
+    val reliabilityRisk: DepositRiskLevel? = null,
+    val noShowCount: Int? = null,
+    val lateCancelCount: Int? = null,
+    val recommendedDepositPercent: Int? = null,
 )

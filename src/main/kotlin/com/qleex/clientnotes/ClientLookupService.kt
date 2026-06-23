@@ -11,10 +11,10 @@ import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.UserAuthIdentityRepository
+import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.ResponseStatus
-import org.springframework.http.HttpStatus
 
 /** 429 when a master probes the dup-lookup too fast. */
 @ResponseStatus(HttpStatus.TOO_MANY_REQUESTS)
@@ -33,6 +33,9 @@ class ClientLookupService(
     private val bookingRepository: BookingRepository,
     private val auditService: AuditService,
     private val rateLimiter: ClientLookupRateLimiter,
+    // Trailing-default — feature #1 «Депозит по риску» booking-time reliability signal (null when the
+    // service is absent in older test constructions or the feature flag is off → no signal surfaced).
+    private val depositRiskService: com.qleex.deposit.DepositRiskService? = null,
 ) {
 
     @Transactional(readOnly = true)
@@ -64,6 +67,10 @@ class ClientLookupService(
         val completedVisits = bookingRepository
             .countByClientIdAndMasterIdAndStatus(clientId, masterId, BookingStatus.COMPLETED)
 
+        // feature #1 — booking-time reliability signal (null when the deposit-risk feature is off).
+        // Same scoping as the rest of the DTO: only ever computed for an existing client of this master.
+        val risk = depositRiskService?.evaluate(clientId, masterId)
+
         audit(masterUser.id, masterId, matched = true)
         return ClientLookupDto(
             clientId = clientId,
@@ -72,6 +79,10 @@ class ClientLookupService(
             lastVisitAt = lastVisit?.startsAt,
             completedVisits = completedVisits,
             lastServiceId = lastCompleted?.service?.id,
+            reliabilityRisk = risk?.riskLevel,
+            noShowCount = risk?.noShowCount,
+            lateCancelCount = risk?.lateCancelCount,
+            recommendedDepositPercent = risk?.recommendedDepositPercent,
         )
     }
 
