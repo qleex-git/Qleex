@@ -29,6 +29,7 @@ class FinanceReportService(
 
     @Transactional(readOnly = true)
     fun profitLoss(user: User, from: Instant, to: Instant): ProfitLossDto {
+        requireValidPeriod(from, to)
         val masterId = masterId(user)
         val income = incomeQueries.incomeKopecks(masterId, from, to)
         val retail = incomeQueries.retailIncomeKopecks(masterId, from, to)

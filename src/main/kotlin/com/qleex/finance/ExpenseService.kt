@@ -25,8 +25,10 @@ class ExpenseService(
 ) {
 
     @Transactional(readOnly = true)
-    fun listExpenses(user: User, from: Instant, to: Instant): List<ExpenseDto> =
-        expenseRepository.findByMasterAndPeriod(masterId(user), from, to).map { ExpenseDto.from(it) }
+    fun listExpenses(user: User, from: Instant, to: Instant): List<ExpenseDto> {
+        requireValidPeriod(from, to)
+        return expenseRepository.findByMasterAndPeriod(masterId(user), from, to).map { ExpenseDto.from(it) }
+    }
 
     @Transactional
     fun createExpense(user: User, dto: UpsertExpenseDto): ExpenseDto {
