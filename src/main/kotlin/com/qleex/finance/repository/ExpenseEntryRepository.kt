@@ -33,4 +33,17 @@ interface ExpenseEntryRepository : JpaRepository<ExpenseEntry, UUID> {
         @Param("from") from: Instant,
         @Param("to") to: Instant,
     ): Long
+
+    /** Per-(month, category) expense sums for a master in `[from, to)` (UTC month "YYYY-MM") — trend sparkline. */
+    @Query(
+        value = "SELECT to_char(date_trunc('month', incurred_at), 'YYYY-MM') AS m, category, " +
+            "COALESCE(SUM(amount_kopecks), 0) FROM expense_entries " +
+            "WHERE master_id = :masterId AND incurred_at >= :from AND incurred_at < :to GROUP BY 1, 2",
+        nativeQuery = true,
+    )
+    fun expensesByMonthAndCategory(
+        @Param("masterId") masterId: UUID,
+        @Param("from") from: Instant,
+        @Param("to") to: Instant,
+    ): List<Array<Any>>
 }

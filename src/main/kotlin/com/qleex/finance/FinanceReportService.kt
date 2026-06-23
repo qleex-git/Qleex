@@ -3,6 +3,7 @@ package com.qleex.finance
 import com.qleex.analytics.deltaPercent
 import com.qleex.bookings.MasterIncomeQueries
 import com.qleex.common.exception.NotFoundException
+import com.qleex.finance.dto.MonthlyPnlPointDto
 import com.qleex.finance.dto.ProfitLossDto
 import com.qleex.finance.enums.ExpenseCategory
 import com.qleex.finance.repository.ExpenseEntryRepository
@@ -14,6 +15,8 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Duration
 import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -57,6 +60,38 @@ class FinanceReportService(
         )
     }
 
+    /**
+     * Net-profit trend for the last [months] calendar months (UTC), oldest→newest, dense (zero-filled).
+     * Four month-grouped queries combined in memory — net = доход + retail − COGS − расходы per month,
+     * with the same MATERIALS-vs-COGS drop as the period P&L. Powers the dashboard sparkline.
+     */
+    @Transactional(readOnly = true)
+    fun monthlyNet(user: User, months: Int): List<MonthlyPnlPointDto> {
+        val masterId = masterId(user)
+        val span = months.coerceIn(1, MAX_TREND_MONTHS)
+        val end = YearMonth.now(ZoneOffset.UTC)
+        val start = end.minusMonths((span - 1).toLong())
+        val from = start.atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant()
+        val to = end.plusMonths(1).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant()
+
+        val income = incomeQueries.incomeByMonth(masterId, from, to)
+        val retail = incomeQueries.retailByMonth(masterId, from, to)
+        val cogs = consumptionRepository.cogsByMonth(masterId, from, to)
+            .associate { (it[0] as String) to (it[1] as Number).toLong() }
+        // Drop MATERIALS expense rows when inventory is on (superseded by COGS) — mirrors the period P&L.
+        val expenses = expenseRepository.expensesByMonthAndCategory(masterId, from, to)
+            .filterNot { inventoryProperties.enabled && (it[1] as String) == ExpenseCategory.MATERIALS.name }
+            .groupBy { it[0] as String }
+            .mapValues { (_, rows) -> rows.sumOf { (it[2] as Number).toLong() } }
+
+        return (0 until span).map { i ->
+            val key = start.plusMonths(i.toLong()).toString() // "YYYY-MM"
+            val inc = (income[key] ?: 0) + (retail[key] ?: 0)
+            val net = inc - (cogs[key] ?: 0) - (expenses[key] ?: 0)
+            MonthlyPnlPointDto(month = key, netProfitKopecks = net, incomeKopecks = inc)
+        }
+    }
+
     /** Raw P&L numbers for one period, before delta wiring. */
     private fun computeRaw(masterId: UUID, from: Instant, to: Instant): RawPnl {
         val income = incomeQueries.incomeKopecks(masterId, from, to)
@@ -85,5 +120,9 @@ class FinanceReportService(
     private fun masterId(user: User): UUID {
         if (!properties.enabled) throw NotFoundException("Финмодуль недоступен")
         return (masterProfileRepository.findByUserId(requireNotNull(user.id)) ?: throw NotFoundException("Мастер не найден")).id!!
+    }
+
+    private companion object {
+        const val MAX_TREND_MONTHS = 24
     }
 }

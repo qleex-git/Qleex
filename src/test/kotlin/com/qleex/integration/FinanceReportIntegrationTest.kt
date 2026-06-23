@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.test.context.TestPropertySource
 import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 
 /**
@@ -71,5 +73,34 @@ class FinanceReportIntegrationTest : AbstractIntegrationTest() {
         assertEquals(30_000, pnl.expensesKopecks)
         assertEquals(115_000, pnl.netProfitKopecks) // 150000 − 5000 − 30000
         assertEquals(30_000, pnl.expensesByCategory[ExpenseCategory.RENT])
+    }
+
+    @Test
+    fun `monthlyNet returns a dense net-profit series ending with the current month`() {
+        val setup = setupMasterWithSchedule()
+        val master = masterProfileRepository.findById(setup.masterId).orElseThrow()
+        val service = masterServiceRepository.findById(setup.serviceId).orElseThrow()
+        val now = Instant.now()
+
+        // One completed 1500 ₽ booking in the current calendar month.
+        bookingRepository.saveAndFlush(
+            Booking(
+                client = setup.clientUser,
+                master = master,
+                service = service,
+                startsAt = now.minus(1, ChronoUnit.HOURS),
+                endsAt = now,
+                status = BookingStatus.COMPLETED,
+                servicePriceSnapshotKopecks = 150_000,
+                bookingNumber = bookingRepository.nextBookingNumber(),
+            ).apply { completedAt = now },
+        )
+
+        val series = financeReportService.monthlyNet(setup.masterUser, 3)
+
+        assertEquals(3, series.size) // dense, zero-filled
+        val current = series.first { it.month == YearMonth.now(ZoneOffset.UTC).toString() }
+        assertEquals(150_000, current.incomeKopecks)
+        assertEquals(150_000, current.netProfitKopecks)
     }
 }

@@ -100,6 +100,26 @@ class MasterIncomeQueries(
             ).bind(masterId, from, to).setParameter("tz", zoneId).resultList as List<Array<Any>>
         ).map { DayIncome(asLocalDate(it[0]), (it[1] as Number).toLong(), (it[2] as Number).toInt()) }
 
+    /** Realized service income grouped by calendar month (UTC), keyed "YYYY-MM" — for the P&L trend sparkline. */
+    @Suppress("UNCHECKED_CAST")
+    fun incomeByMonth(masterId: UUID, from: Instant, to: Instant): Map<String, Long> =
+        (
+            em.createNativeQuery(
+                "SELECT to_char(date_trunc('month', b.completed_at), 'YYYY-MM') AS m, COALESCE(SUM($INCOME), 0) " +
+                    "$FROM_COMPLETED GROUP BY 1",
+            ).bind(masterId, from, to).resultList as List<Array<Any>>
+        ).associate { (it[0] as String) to (it[1] as Number).toLong() }
+
+    /** Retail income grouped by calendar month (UTC), keyed "YYYY-MM" — for the P&L trend sparkline. */
+    @Suppress("UNCHECKED_CAST")
+    fun retailByMonth(masterId: UUID, from: Instant, to: Instant): Map<String, Long> =
+        (
+            em.createNativeQuery(
+                "SELECT to_char(date_trunc('month', sold_at), 'YYYY-MM') AS m, COALESCE(SUM(total_kopecks), 0) " +
+                    "FROM retail_sales WHERE master_id = :masterId AND sold_at >= :from AND sold_at < :to GROUP BY 1",
+            ).bind(masterId, from, to).resultList as List<Array<Any>>
+        ).associate { (it[0] as String) to (it[1] as Number).toLong() }
+
     /** Per-booking realized service-income lines for the master over `[from, to)` (for the operations journal). */
     @Suppress("UNCHECKED_CAST")
     fun incomeLineItems(masterId: UUID, from: Instant, to: Instant): List<MoneyLine> =

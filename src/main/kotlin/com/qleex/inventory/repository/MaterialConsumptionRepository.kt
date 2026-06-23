@@ -29,4 +29,17 @@ interface MaterialConsumptionRepository : JpaRepository<MaterialConsumption, UUI
         from: Instant,
         to: Instant,
     ): List<MaterialConsumption>
+
+    /** COGS grouped by calendar month (UTC "YYYY-MM") for a master in `[from, to)` — for the P&L trend sparkline. */
+    @Query(
+        value = "SELECT to_char(date_trunc('month', consumed_at), 'YYYY-MM') AS m, " +
+            "COALESCE(SUM(material_cost_kopecks), 0) FROM material_consumptions " +
+            "WHERE master_id = :masterId AND consumed_at >= :from AND consumed_at < :to GROUP BY 1",
+        nativeQuery = true,
+    )
+    fun cogsByMonth(
+        @Param("masterId") masterId: UUID,
+        @Param("from") from: Instant,
+        @Param("to") to: Instant,
+    ): List<Array<Any>>
 }

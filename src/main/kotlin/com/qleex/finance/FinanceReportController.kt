@@ -1,6 +1,7 @@
 package com.qleex.finance
 
 import com.qleex.common.response.ApiResponse
+import com.qleex.finance.dto.MonthlyPnlPointDto
 import com.qleex.finance.dto.ProfitLossDto
 import com.qleex.users.entity.User
 import org.springframework.format.annotation.DateTimeFormat
@@ -28,4 +29,12 @@ class FinanceReportController(
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) to: Instant,
     ): ResponseEntity<ApiResponse<ProfitLossDto>> =
         ResponseEntity.ok(ApiResponse.success(financeReportService.profitLoss(user, from, to)))
+
+    /** Net-profit trend (last N calendar months, default 12) for the dashboard sparkline. */
+    @GetMapping("/pnl/monthly")
+    fun monthly(
+        @AuthenticationPrincipal user: User,
+        @RequestParam(defaultValue = "12") months: Int,
+    ): ResponseEntity<ApiResponse<List<MonthlyPnlPointDto>>> =
+        ResponseEntity.ok(ApiResponse.success(financeReportService.monthlyNet(user, months)))
 }

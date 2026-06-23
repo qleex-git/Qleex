@@ -37,6 +37,13 @@ data class ExpenseDto(
  * are payment-independent (booking blend + retail). COGS is BOM material consumption; expenses are the
  * manual entries. The four components are exposed so the master sees the full breakdown.
  */
+/** One month of the net-profit trend (sparkline). `month` is "YYYY-MM" (UTC). */
+data class MonthlyPnlPointDto(
+    val month: String,
+    val netProfitKopecks: Long,
+    val incomeKopecks: Long,
+)
+
 data class ProfitLossDto(
     val incomeKopecks: Long,
     val retailIncomeKopecks: Long,
