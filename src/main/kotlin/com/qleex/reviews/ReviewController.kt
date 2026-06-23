@@ -5,6 +5,7 @@ import com.qleex.common.response.ApiResponse
 import com.qleex.reviews.dto.CreateReviewDto
 import com.qleex.reviews.dto.CreateReviewReplyDto
 import com.qleex.reviews.dto.PagedReviewsDto
+import com.qleex.reviews.dto.PublicReviewShowcaseResponseDto
 import com.qleex.reviews.dto.ReviewDto
 import com.qleex.reviews.dto.ReviewPhotoUploadDto
 import com.qleex.reviews.dto.ReviewPhotoUploadResult
@@ -72,6 +73,13 @@ class ReviewController(
         @PathVariable masterId: UUID,
     ): ResponseEntity<ApiResponse<ReviewSummaryDto>> =
         ResponseEntity.ok(ApiResponse.success(reviewService.getReviewSummary(masterId)))
+
+    /** Platform-wide testimonial showcase + real trust stats for the public marketing /reviews page. */
+    @GetMapping("/api/v1/public/reviews/showcase")
+    fun getPublicShowcase(
+        @RequestParam(defaultValue = "12") limit: Int,
+    ): ResponseEntity<ApiResponse<PublicReviewShowcaseResponseDto>> =
+        ResponseEntity.ok(ApiResponse.success(reviewService.getPublicShowcase(limit)))
 
     @PostMapping("/api/v1/app/masters/me/reviews/{reviewId}/reply")
     @PreAuthorize("hasRole('MASTER')")

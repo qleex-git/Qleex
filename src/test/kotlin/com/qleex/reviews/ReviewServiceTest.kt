@@ -842,4 +842,27 @@ class ReviewServiceTest {
 
         verify(masterProfileRepository, never()).refreshRatingCache(any())
     }
+
+    // --- public showcase ---
+
+    @Test
+    fun `getPublicShowcase masks client names and maps reviews + real stats`() {
+        whenever(reviewRepository.findApprovedShowcase(any())).thenReturn(listOf(testReview()))
+        whenever(reviewRepository.averageApprovedRating()).thenReturn(4.57)
+        whenever(reviewRepository.countApprovedShowcase()).thenReturn(10L)
+        whenever(reviewRepository.countDistinctMastersWithApproved()).thenReturn(3L)
+
+        val result = reviewService.getPublicShowcase(12)
+
+        assertEquals(1, result.reviews.size)
+        val card = result.reviews[0]
+        assertEquals("Test C.", card.clientName) // "Test Client" → first name + last initial
+        assertEquals("Master", card.masterName)
+        assertEquals("Haircut", card.serviceName)
+        assertEquals(4, card.rating)
+        assertEquals("Nice", card.text)
+        assertEquals(4.6, result.stats.averageRating!!, 0.001) // 4.57 rounded to 1dp
+        assertEquals(10L, result.stats.totalReviews)
+        assertEquals(3L, result.stats.mastersCount)
+    }
 }

@@ -179,4 +179,35 @@ interface ReviewRepository : JpaRepository<Review, UUID> {
     // --- Admin ---
 
     fun findByModerationStatus(status: ReviewModerationStatus, pageable: Pageable): Page<Review>
+
+    // --- Public platform-wide showcase (marketing /reviews page) ---
+
+    /**
+     * Recent high-rated APPROVED reviews with text, across all masters. JOIN FETCH the ToOne
+     * associations the showcase DTO reads (client/master/service) to avoid N+1 + LazyInit. Photos
+     * load separately. ToOne-only fetch → pagination stays DB-side (no in-memory-paging warning).
+     */
+    @Query(
+        """
+        SELECT r FROM Review r
+        JOIN FETCH r.client
+        JOIN FETCH r.master
+        JOIN FETCH r.booking b
+        JOIN FETCH b.service
+        WHERE r.moderationStatus = 'APPROVED'
+          AND r.text IS NOT NULL AND TRIM(r.text) <> ''
+          AND r.rating >= 4
+        ORDER BY r.createdAt DESC
+        """,
+    )
+    fun findApprovedShowcase(pageable: Pageable): List<Review>
+
+    @Query("SELECT COUNT(r) FROM Review r WHERE r.moderationStatus = 'APPROVED'")
+    fun countApprovedShowcase(): Long
+
+    @Query("SELECT AVG(r.rating) FROM Review r WHERE r.moderationStatus = 'APPROVED'")
+    fun averageApprovedRating(): Double?
+
+    @Query("SELECT COUNT(DISTINCT r.master.id) FROM Review r WHERE r.moderationStatus = 'APPROVED'")
+    fun countDistinctMastersWithApproved(): Long
 }

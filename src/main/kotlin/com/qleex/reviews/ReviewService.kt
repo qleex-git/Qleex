@@ -14,6 +14,9 @@ import com.qleex.reviews.dto.CreateReviewDto
 import com.qleex.reviews.dto.CreateReviewReplyDto
 import com.qleex.reviews.dto.ModerateReviewDto
 import com.qleex.reviews.dto.PagedReviewsDto
+import com.qleex.reviews.dto.PublicReviewShowcaseResponseDto
+import com.qleex.reviews.dto.PublicReviewStatsDto
+import com.qleex.reviews.dto.PublicShowcaseReviewDto
 import com.qleex.reviews.dto.RatingCount
 import com.qleex.reviews.dto.ReviewDto
 import com.qleex.reviews.dto.ReviewFiltersDto
@@ -197,6 +200,51 @@ class ReviewService(
         val reviews = reviewRepository.findAllByMasterIdOrderByCreatedAtDesc(masterId)
             .filter { it.moderationStatus == ReviewModerationStatus.APPROVED }
         return withPhotos(reviews)
+    }
+
+    /**
+     * Platform-wide testimonial showcase for the public marketing /reviews page. APPROVED-only,
+     * names masked. Real aggregate stats replace the page's former hardcoded figures.
+     */
+    @Transactional(readOnly = true)
+    fun getPublicShowcase(limit: Int): PublicReviewShowcaseResponseDto {
+        val safeLimit = limit.coerceIn(1, 30)
+        val reviews = reviewRepository.findApprovedShowcase(PageRequest.of(0, safeLimit))
+        val photosByReview = reviews.mapNotNull { it.id }
+            .takeIf { it.isNotEmpty() }
+            ?.let { reviewPhotoRepository.findAllByReviewIdIn(it).groupBy { p -> p.review.id!! } }
+            ?: emptyMap()
+
+        val cards = reviews.map { r ->
+            PublicShowcaseReviewDto(
+                id = r.id!!,
+                clientName = maskClientName(r.client.name),
+                rating = r.rating,
+                text = r.text!!,
+                serviceName = r.booking.service.name,
+                masterName = r.master.displayName,
+                masterSlug = r.master.slug,
+                photos = photosByReview[r.id]?.map { ReviewPhotoDto.from(it) } ?: emptyList(),
+                createdAt = r.createdAt,
+            )
+        }
+
+        val stats = PublicReviewStatsDto(
+            averageRating = reviewRepository.averageApprovedRating()?.let { Math.round(it * 10) / 10.0 },
+            totalReviews = reviewRepository.countApprovedShowcase(),
+            mastersCount = reviewRepository.countDistinctMastersWithApproved(),
+        )
+        return PublicReviewShowcaseResponseDto(stats = stats, reviews = cards)
+    }
+
+    /** "Анна Иванова" → "Анна И."; single name kept as-is; blank/null → "Гость". */
+    private fun maskClientName(name: String?): String {
+        val parts = name?.trim().orEmpty().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        return when {
+            parts.isEmpty() -> "Гость"
+            parts.size == 1 -> parts[0]
+            else -> "${parts[0]} ${parts[1].first().uppercaseChar()}."
+        }
     }
 
     fun getReviewsForCurrentMaster(user: User, page: Int, size: Int): List<ReviewDto> {
