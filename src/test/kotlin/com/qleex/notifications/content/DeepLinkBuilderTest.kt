@@ -38,6 +38,18 @@ class DeepLinkBuilderTest {
     }
 
     @Test
+    fun `masterShareUrl uses the by-slug page with source=shared (T2_3 attribution)`() {
+        val masterId = UUID.randomUUID()
+        assertEquals("https://qleex.com/m/anna-nails?source=shared", builder.masterShareUrl(masterId, "anna-nails"))
+    }
+
+    @Test
+    fun `masterShareUrl falls back to the by-id page when the master has no slug`() {
+        val masterId = UUID.randomUUID()
+        assertEquals("https://qleex.com/masters/$masterId?source=shared", builder.masterShareUrl(masterId, null))
+    }
+
+    @Test
     fun `ticketNotificationLink CLIENT builds correct URL`() {
         val url = builder.ticketNotificationLink(RecipientRole.CLIENT, ticketId)
         assertEquals("https://qleex.com/tickets/$ticketId", url)

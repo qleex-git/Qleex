@@ -40,28 +40,20 @@ class QrCodeServiceTest {
     }
 
     @Test
-    fun `uses slug in URL when present`() {
-        // Verify the URL builder uses slug — test indirectly via DeepLinkBuilder
-        val url = deepLinkBuilder.masterProfileUrl(
-            UUID.fromString("00000000-0000-0000-0000-000000000010"), "anna-beauty"
+    fun `QR encodes the by-slug SHARE url with source=shared when a slug is present`() {
+        // The QR encodes masterShareUrl (T2.3) — the by-slug page + source attribution.
+        val url = deepLinkBuilder.masterShareUrl(
+            UUID.fromString("00000000-0000-0000-0000-000000000010"), "anna-beauty",
         )
-        assertTrue(url.contains("/masters/anna-beauty"))
+        assertEquals("https://qleex.com/m/anna-beauty?source=shared", url)
         assertFalse(url.contains("00000000"))
     }
 
     @Test
-    fun `uses ID in URL when no slug`() {
-        val url = deepLinkBuilder.masterProfileUrl(
-            UUID.fromString("00000000-0000-0000-0000-000000000010"), null
+    fun `QR falls back to the by-id SHARE url when no slug`() {
+        val url = deepLinkBuilder.masterShareUrl(
+            UUID.fromString("00000000-0000-0000-0000-000000000010"), null,
         )
-        assertTrue(url.contains("/masters/00000000-0000-0000-0000-000000000010"))
-    }
-
-    @Test
-    fun `URL uses canonical DeepLinkBuilder path`() {
-        val url = deepLinkBuilder.masterProfileUrl(
-            UUID.fromString("00000000-0000-0000-0000-000000000010"), "test-slug"
-        )
-        assertEquals("https://qleex.com/masters/test-slug", url)
+        assertEquals("https://qleex.com/masters/00000000-0000-0000-0000-000000000010?source=shared", url)
     }
 }

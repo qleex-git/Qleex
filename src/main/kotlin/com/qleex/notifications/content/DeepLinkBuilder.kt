@@ -82,6 +82,17 @@ class DeepLinkBuilder(private val urlProperties: AppUrlProperties) {
         return urlProperties.clientUrl(path)
     }
 
+    /**
+     * T2.3 — the SHAREABLE booking URL (QR + any backend-emitted share link). Matches what the FE
+     * ShareProfileCard builds: the canonical by-slug page `/m/{slug}` with `?source=shared` so a scan /
+     * tap is attributed to BookingSource.SHARED (the share-loop growth metric). Slug-less masters fall
+     * back to the by-id page (`/m/{slug}` is by-slug only — an id there would 404).
+     */
+    fun masterShareUrl(masterId: UUID, slug: String?): String {
+        val path = if (slug != null) "/m/$slug" else "/masters/$masterId"
+        return urlProperties.clientUrl("$path?source=shared")
+    }
+
     fun bookingEmailCta(eventType: DomainEventType, role: RecipientRole, bookingId: UUID): EmailCta {
         val url = bookingNotificationLink(role, bookingId)
         val label = when (eventType) {
