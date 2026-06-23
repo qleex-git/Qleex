@@ -15,20 +15,20 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 
 /**
- * Regression for the offer path's LazyInitializationException. The match → rank → offer chain is
- * deliberately non-@Transactional (so a gist / optimistic-lock rollback inside issueOffer can't poison
- * the lock-guarded retry) and OSIV is off (application.yml), so by the time WaitlistOfferService.issueOffer
- * reads master.isActive / service.isActive / client.telegramClientChatId the WaitlistEntry is detached.
- * The matcher's finder previously returned uninitialised LAZY proxies (it only touches `service.id`, which
- * doesn't initialise the proxy), so issueOffer threw `LazyInitializationException: could not initialize
- * proxy - no Session` on the first real evaluation of any non-empty queue. The five existing waitlist tests
- * are all mock-based POJOs, so none caught it. The fix is a JOIN FETCH on
- * findAllByMasterIdAndDesiredDateAndStatusOrderByCreatedAtAsc; this test exercises the chain on real
- * Hibernate (no surrounding tx — the base class cleans via TRUNCATE, not rollback) and asserts the offer
- * goes out instead of crashing.
+ * Manual /offer happy-path on real Hibernate (OSIV off; the base class cleans via TRUNCATE, not a
+ * rollback, so there is NO surrounding tx — same shape as the HTTP controller path). A master triggers
+ * "offer this idle gap now"; the match → rank → offer chain runs and the top eligible entry flips to
+ * OFFERED.
+ *
+ * History: originally written as a regression for a SUSPECTED detached-entity LazyInitializationException
+ * in WaitlistOfferService.issueOffer (it reads master.isActive / service.isActive /
+ * client.telegramClientChatId on the entry the matcher returns). Empirical runs of the pre-fix derived
+ * finder showed it does NOT throw here — the LazyInit I expected did not occur in this Hibernate setup —
+ * so the repo fetch-join is an N+1 optimisation, not a crash fix, and this stands as the manual-offer
+ * end-to-end test.
  */
 @TestPropertySource(properties = ["app.waitlist.enabled=true"])
-class WaitlistOfferLazyInitIntegrationTest : AbstractIntegrationTest() {
+class WaitlistManualOfferIntegrationTest : AbstractIntegrationTest() {
 
     @Autowired lateinit var waitlistService: WaitlistService
     @Autowired lateinit var waitlistRepository: WaitlistEntryRepository
@@ -38,7 +38,7 @@ class WaitlistOfferLazyInitIntegrationTest : AbstractIntegrationTest() {
         .with(TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY))
 
     @Test
-    fun `manual offer reads master+service+client on the detached entry without LazyInit and offers the slot`() {
+    fun `manual offer issues an offer to the top eligible entry end-to-end (real PG, OSIV off)`() {
         val setup = setupMasterWithSchedule() // active, bookable MONDAY 9-18 master + 60-min service
         val master = masterProfileRepository.findById(setup.masterId).orElseThrow()
         val service = masterServiceRepository.findById(setup.serviceId).orElseThrow()
@@ -54,11 +54,10 @@ class WaitlistOfferLazyInitIntegrationTest : AbstractIntegrationTest() {
             ),
         )
 
-        // Pre-fix: this throws LazyInitializationException inside issueOffer (detached LAZY proxies).
         val result = waitlistService.triggerOfferForDate(setup.masterId, monday)
 
         assertEquals(ManualOfferStatus.OFFERED, result.status)
-        // issueOffer flipped + persisted the status → confirms the whole chain ran past the lazy reads.
+        // issueOffer flipped + persisted the status → confirms the whole chain ran (incl. the assoc reads).
         assertEquals(WaitlistEntryStatus.OFFERED, waitlistRepository.findById(entry.id!!).orElseThrow().status)
     }
 }

@@ -45,14 +45,15 @@ interface WaitlistEntryRepository : JpaRepository<WaitlistEntry, UUID> {
 
     /**
      * The offer path (WaitlistMatchingService.findMatchingEntries → ranking →
-     * WaitlistOfferService.issueOffer). Fetch-join client/master/service: the match → rank → offer
-     * chain is intentionally non-@Transactional (so a gist / optimistic-lock rollback inside
-     * issueOffer doesn't poison the lock-guarded retry) and OSIV is off (application.yml), so the
-     * entry is detached by the time issueOffer reads master.isActive / service.isActive /
-     * client.telegramClientChatId — without the fetch-join those LAZY associations throw
-     * LazyInitializationException. Mirrors findByIdWithDetails. (The derived-name finder this
-     * replaces returned uninitialised proxies; findMatchingEntries only touches `service.id`, which
-     * doesn't initialise the proxy, so the crash surfaced in issueOffer.)
+     * WaitlistOfferService.issueOffer). Fetch-join client/master/service so issueOffer reads their
+     * fields (master.isActive / service.isActive / client.telegramClientChatId, master.displayName/…)
+     * in ONE query rather than per-association lazy loads in the non-@Transactional offer chain.
+     *
+     * NB: this is an N+1 optimisation + defence-in-depth, NOT a confirmed crash fix. A real-PG
+     * integration test (WaitlistManualOfferIntegrationTest) showed the derived (non-fetch-join) finder
+     * does NOT throw LazyInitializationException on this path with OSIV off — the detached-entity
+     * LazyInit originally expected here did not occur in this Hibernate setup. Mirrors
+     * findByIdWithDetails / findMasterQueueForDate for consistency.
      */
     @Query(
         "SELECT e FROM WaitlistEntry e JOIN FETCH e.client JOIN FETCH e.master JOIN FETCH e.service " +
