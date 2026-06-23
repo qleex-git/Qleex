@@ -708,6 +708,13 @@ app:
     max-entries-per-master-service-date: 50
     offer-expiry-minutes: 60
 
+  # T2.2 CalDAV calendar sync. OFF by default (dark-launch). When enabled, the encryption-key MUST be
+  # set (CalendarSyncEncryptionService fails fast otherwise — no plaintext external-calendar creds).
+  calendarsync:
+    enabled: ${CALENDAR_SYNC_ENABLED:false}
+    pull-window-days: 60
+    encryption-key: ${CALENDAR_SYNC_ENCRYPTION_KEY:}
+
   # Yandex CDN cache invalidation. Off by default — enable in prod
   # once a CDN resource fronts the media bucket. When off,
   # NoopCdnPurgeClient is wired and callers are no-ops; stale-cache
