@@ -2,21 +2,29 @@ package com.qleex.inventory
 
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.inventory.dto.AdjustStockDto
 import com.qleex.inventory.dto.InventoryItemDto
+import com.qleex.inventory.dto.ReceiveStockDto
 import com.qleex.inventory.dto.ServiceMaterialDto
 import com.qleex.inventory.dto.SetServiceMaterialsDto
+import com.qleex.inventory.dto.StockMovementDto
 import com.qleex.inventory.dto.UpsertInventoryItemDto
 import com.qleex.inventory.entity.InventoryItem
 import com.qleex.inventory.entity.ServiceMaterial
+import com.qleex.inventory.entity.StockMovement
+import com.qleex.inventory.enums.StockMovementType
 import com.qleex.inventory.repository.InventoryItemRepository
 import com.qleex.inventory.repository.ServiceMaterialRepository
+import com.qleex.inventory.repository.StockMovementRepository
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.users.entity.User
+import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -30,6 +38,7 @@ class InventoryService(
     private val materialRepository: ServiceMaterialRepository,
     private val masterProfileRepository: MasterProfileRepository,
     private val masterServiceRepository: MasterServiceRepository,
+    private val movementRepository: StockMovementRepository,
     private val properties: InventoryProperties,
 ) {
 
@@ -51,6 +60,10 @@ class InventoryService(
                 lowStockThresholdMilliunits = dto.lowStockThresholdMilliunits,
             ),
         )
+        // Opening-balance ledger row so the stock ledger is complete (balance == Σ movement deltas).
+        if (saved.stockMilliunits > 0L) {
+            recordMovement(saved, StockMovementType.ADJUSTMENT, saved.stockMilliunits, dto.unitCostKopecks, null, "Начальный остаток")
+        }
         return InventoryItemDto.from(saved)
     }
 
@@ -62,8 +75,55 @@ class InventoryService(
         item.unitCostKopecks = dto.unitCostKopecks
         item.stockMilliunits = dto.stockMilliunits
         item.lowStockThresholdMilliunits = dto.lowStockThresholdMilliunits
+        item.updatedAt = Instant.now()
         return InventoryItemDto.from(itemRepository.save(item))
     }
+
+    /** Приёмка/закуп — add stock; an optional unit cost blends into the weighted-average cost. */
+    @Transactional
+    fun receiveStock(user: User, id: UUID, dto: ReceiveStockDto): InventoryItemDto {
+        val item = ownedItem(id, masterId(user))
+        if (dto.unitCostKopecks != null) {
+            item.unitCostKopecks =
+                weightedAverageCost(item.stockMilliunits, item.unitCostKopecks, dto.quantityMilliunits, dto.unitCostKopecks)
+        }
+        item.stockMilliunits += dto.quantityMilliunits
+        item.updatedAt = Instant.now()
+        itemRepository.save(item)
+        recordMovement(item, StockMovementType.RECEIPT, dto.quantityMilliunits, dto.unitCostKopecks, null, dto.note)
+        return InventoryItemDto.from(item)
+    }
+
+    /** Корректировка/инвентаризация — set on-hand stock to an absolute value; records the signed delta. */
+    @Transactional
+    fun adjustStock(user: User, id: UUID, dto: AdjustStockDto): InventoryItemDto {
+        val item = ownedItem(id, masterId(user))
+        val delta = dto.newStockMilliunits - item.stockMilliunits
+        item.stockMilliunits = dto.newStockMilliunits
+        item.updatedAt = Instant.now()
+        itemRepository.save(item)
+        recordMovement(item, StockMovementType.ADJUSTMENT, delta, null, null, dto.note)
+        return InventoryItemDto.from(item)
+    }
+
+    /** Stock-movement history (newest first), all items or one item. Capped at 200. */
+    @Transactional(readOnly = true)
+    fun listMovements(user: User, itemId: UUID?): List<StockMovementDto> {
+        val mid = masterId(user)
+        val page = PageRequest.of(0, 200)
+        val movements = if (itemId != null) {
+            ownedItem(itemId, mid) // ownership check
+            movementRepository.findRecentByMasterAndItem(mid, itemId, page)
+        } else {
+            movementRepository.findRecentByMaster(mid, page)
+        }
+        return movements.map { StockMovementDto.from(it) }
+    }
+
+    /** Active items at or below their low-stock threshold (threshold set). */
+    @Transactional(readOnly = true)
+    fun lowStockItems(user: User): List<InventoryItemDto> =
+        itemRepository.findLowStock(masterId(user)).map { InventoryItemDto.from(it) }
 
     @Transactional
     fun deleteItem(user: User, id: UUID) {
@@ -115,6 +175,39 @@ class InventoryService(
         // Ownership-scoped query — avoids a LAZY `service.master` proxy traversal that can throw outside
         // the session and costs an extra round-trip.
         masterServiceRepository.findByIdAndMasterId(serviceId, masterId) ?: throw notFound()
+
+    private fun recordMovement(
+        item: InventoryItem,
+        type: StockMovementType,
+        deltaMilliunits: Long,
+        unitCostKopecks: Long?,
+        referenceId: UUID?,
+        note: String?,
+    ) {
+        movementRepository.save(
+            StockMovement(
+                master = item.master,
+                item = item,
+                type = type,
+                quantityDeltaMilliunits = deltaMilliunits,
+                balanceAfterMilliunits = item.stockMilliunits, // already updated by the caller
+                unitCostKopecks = unitCostKopecks,
+                referenceId = referenceId,
+                note = note,
+            ),
+        )
+    }
+
+    /**
+     * Weighted-average unit cost after receiving [addQty] units at [addCost]. Keeps inventory valuation
+     * accurate (vs last-cost). All Long; divides last; falls back to [addCost] when there is no prior
+     * stock (or both are zero) to avoid a divide-by-zero.
+     */
+    private fun weightedAverageCost(oldQty: Long, oldCost: Long, addQty: Long, addCost: Long): Long {
+        val total = oldQty + addQty
+        if (total <= 0L) return addCost
+        return (oldQty * oldCost + addQty * addCost) / total
+    }
 
     private fun notFound() = NotFoundException("Материал не найден")
 }

@@ -2,6 +2,8 @@ package com.qleex.inventory.dto
 
 import com.qleex.inventory.entity.InventoryItem
 import com.qleex.inventory.entity.ServiceMaterial
+import com.qleex.inventory.entity.StockMovement
+import com.qleex.inventory.enums.StockMovementType
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
@@ -81,3 +83,42 @@ data class ServiceMaterialLine(
 /** Anti-overflow caps for inventory money/quantity (far above any real value). */
 const val MAX_COST_KOPECKS: Long = 100_000_000L // 1,000,000 ₽ per unit
 const val MAX_QTY_MILLIUNITS: Long = 100_000_000L // 100,000 units
+
+/** Приёмка/закуп — add stock; an optional unitCost blends into the item's weighted-average cost. */
+data class ReceiveStockDto(
+    @field:Min(1) @field:Max(MAX_QTY_MILLIUNITS) val quantityMilliunits: Long,
+    @field:Min(0) @field:Max(MAX_COST_KOPECKS) val unitCostKopecks: Long? = null,
+    @field:Size(max = 200) val note: String? = null,
+)
+
+/** Корректировка/инвентаризация — set on-hand stock to an absolute value (records the signed delta). */
+data class AdjustStockDto(
+    @field:Min(0) @field:Max(MAX_QTY_MILLIUNITS) val newStockMilliunits: Long,
+    @field:Size(max = 200) val note: String? = null,
+)
+
+data class StockMovementDto(
+    val id: UUID,
+    val itemId: UUID,
+    val itemName: String,
+    val type: StockMovementType,
+    val quantityDeltaMilliunits: Long,
+    val balanceAfterMilliunits: Long,
+    val unitCostKopecks: Long?,
+    val note: String?,
+    val createdAt: java.time.Instant,
+) {
+    companion object {
+        fun from(m: StockMovement): StockMovementDto = StockMovementDto(
+            id = m.id!!,
+            itemId = m.item.id!!,
+            itemName = m.item.name,
+            type = m.type,
+            quantityDeltaMilliunits = m.quantityDeltaMilliunits,
+            balanceAfterMilliunits = m.balanceAfterMilliunits,
+            unitCostKopecks = m.unitCostKopecks,
+            note = m.note,
+            createdAt = m.createdAt,
+        )
+    }
+}

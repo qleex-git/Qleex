@@ -1,9 +1,12 @@
 package com.qleex.inventory
 
 import com.qleex.common.response.ApiResponse
+import com.qleex.inventory.dto.AdjustStockDto
 import com.qleex.inventory.dto.InventoryItemDto
+import com.qleex.inventory.dto.ReceiveStockDto
 import com.qleex.inventory.dto.ServiceMaterialDto
 import com.qleex.inventory.dto.SetServiceMaterialsDto
+import com.qleex.inventory.dto.StockMovementDto
 import com.qleex.inventory.dto.UpsertInventoryItemDto
 import com.qleex.users.entity.User
 import jakarta.validation.Valid
@@ -17,6 +20,7 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
@@ -52,6 +56,33 @@ class InventoryController(
         inventoryService.deleteItem(user, id)
         return ResponseEntity.ok(ApiResponse.success(null))
     }
+
+    @PostMapping("/items/{id}/receive")
+    fun receiveStock(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: ReceiveStockDto,
+    ): ResponseEntity<ApiResponse<InventoryItemDto>> =
+        ResponseEntity.ok(ApiResponse.success(inventoryService.receiveStock(user, id, dto)))
+
+    @PostMapping("/items/{id}/adjust")
+    fun adjustStock(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: AdjustStockDto,
+    ): ResponseEntity<ApiResponse<InventoryItemDto>> =
+        ResponseEntity.ok(ApiResponse.success(inventoryService.adjustStock(user, id, dto)))
+
+    @GetMapping("/movements")
+    fun listMovements(
+        @AuthenticationPrincipal user: User,
+        @RequestParam(required = false) itemId: UUID?,
+    ): ResponseEntity<ApiResponse<List<StockMovementDto>>> =
+        ResponseEntity.ok(ApiResponse.success(inventoryService.listMovements(user, itemId)))
+
+    @GetMapping("/low-stock")
+    fun lowStock(@AuthenticationPrincipal user: User): ResponseEntity<ApiResponse<List<InventoryItemDto>>> =
+        ResponseEntity.ok(ApiResponse.success(inventoryService.lowStockItems(user)))
 
     @GetMapping("/services/{serviceId}/materials")
     fun getServiceMaterials(

@@ -2,13 +2,17 @@ package com.qleex.inventory
 
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.inventory.dto.AdjustStockDto
+import com.qleex.inventory.dto.ReceiveStockDto
 import com.qleex.inventory.dto.ServiceMaterialLine
 import com.qleex.inventory.dto.SetServiceMaterialsDto
 import com.qleex.inventory.dto.UpsertInventoryItemDto
 import com.qleex.inventory.entity.InventoryItem
 import com.qleex.inventory.entity.ServiceMaterial
+import com.qleex.inventory.enums.StockMovementType
 import com.qleex.inventory.repository.InventoryItemRepository
 import com.qleex.inventory.repository.ServiceMaterialRepository
+import com.qleex.inventory.repository.StockMovementRepository
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.repository.MasterProfileRepository
@@ -21,6 +25,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argThat
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
@@ -36,8 +41,9 @@ class InventoryServiceTest {
     private val materialRepository: ServiceMaterialRepository = mock()
     private val masterProfileRepository: MasterProfileRepository = mock()
     private val masterServiceRepository: MasterServiceRepository = mock()
+    private val movementRepository: StockMovementRepository = mock()
     private val properties = InventoryProperties(enabled = true)
-    private val service = InventoryService(itemRepository, materialRepository, masterProfileRepository, masterServiceRepository, properties)
+    private val service = InventoryService(itemRepository, materialRepository, masterProfileRepository, masterServiceRepository, movementRepository, properties)
 
     private val userId = UUID.fromString("00000000-0000-0000-0000-0000000000a1")
     private val masterId = UUID.fromString("00000000-0000-0000-0000-0000000000a2")
@@ -122,7 +128,7 @@ class InventoryServiceTest {
 
     @Test
     fun `disabled flag yields 404 on every method`() {
-        val disabled = InventoryService(itemRepository, materialRepository, masterProfileRepository, masterServiceRepository, InventoryProperties(enabled = false))
+        val disabled = InventoryService(itemRepository, materialRepository, masterProfileRepository, masterServiceRepository, movementRepository, InventoryProperties(enabled = false))
         assertThrows(NotFoundException::class.java) { disabled.listItems(user) }
     }
 
@@ -165,5 +171,59 @@ class InventoryServiceTest {
         assertThrows(BusinessRuleException::class.java) {
             service.setServiceMaterials(user, serviceId, SetServiceMaterialsDto(listOf(ServiceMaterialLine(itemId, 100))))
         }
+    }
+
+    @Test
+    fun `receiveStock adds stock, blends weighted-average cost, records a RECEIPT movement`() {
+        val existing = item(stock = 5_000) // cost 15_000
+        whenever(itemRepository.findByIdAndMasterId(itemId, masterId)).thenReturn(existing)
+        whenever(itemRepository.save(any<InventoryItem>())).thenAnswer { it.arguments[0] }
+
+        // Receive 5_000 @ 25_000 → stock 10_000, cost = (5000*15000 + 5000*25000)/10000 = 20_000.
+        val dto = service.receiveStock(user, itemId, ReceiveStockDto(quantityMilliunits = 5_000, unitCostKopecks = 25_000))
+
+        assertEquals(10_000, dto.stockMilliunits)
+        assertEquals(20_000, dto.unitCostKopecks)
+        verify(movementRepository).save(
+            argThat {
+                type == StockMovementType.RECEIPT && quantityDeltaMilliunits == 5_000L && balanceAfterMilliunits == 10_000L
+            },
+        )
+    }
+
+    @Test
+    fun `receiveStock keeps the current cost when no unit cost is given`() {
+        val existing = item(stock = 5_000)
+        whenever(itemRepository.findByIdAndMasterId(itemId, masterId)).thenReturn(existing)
+        whenever(itemRepository.save(any<InventoryItem>())).thenAnswer { it.arguments[0] }
+
+        val dto = service.receiveStock(user, itemId, ReceiveStockDto(quantityMilliunits = 2_000))
+
+        assertEquals(7_000, dto.stockMilliunits)
+        assertEquals(15_000, dto.unitCostKopecks) // unchanged
+    }
+
+    @Test
+    fun `adjustStock sets stock to the new value and records the signed delta`() {
+        val existing = item(stock = 5_000)
+        whenever(itemRepository.findByIdAndMasterId(itemId, masterId)).thenReturn(existing)
+        whenever(itemRepository.save(any<InventoryItem>())).thenAnswer { it.arguments[0] }
+
+        val dto = service.adjustStock(user, itemId, AdjustStockDto(newStockMilliunits = 3_000))
+
+        assertEquals(3_000, dto.stockMilliunits)
+        verify(movementRepository).save(
+            argThat {
+                type == StockMovementType.ADJUSTMENT && quantityDeltaMilliunits == -2_000L && balanceAfterMilliunits == 3_000L
+            },
+        )
+    }
+
+    @Test
+    fun `lowStockItems returns the master's low-stock items`() {
+        whenever(itemRepository.findLowStock(masterId)).thenReturn(listOf(item(stock = 200, threshold = 1_000)))
+        val result = service.lowStockItems(user)
+        assertEquals(1, result.size)
+        assertTrue(result.single().lowStock)
     }
 }

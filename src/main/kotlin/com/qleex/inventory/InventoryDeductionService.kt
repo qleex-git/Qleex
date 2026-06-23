@@ -2,9 +2,12 @@ package com.qleex.inventory
 
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.inventory.entity.MaterialConsumption
+import com.qleex.inventory.entity.StockMovement
+import com.qleex.inventory.enums.StockMovementType
 import com.qleex.inventory.repository.InventoryItemRepository
 import com.qleex.inventory.repository.MaterialConsumptionRepository
 import com.qleex.inventory.repository.ServiceMaterialRepository
+import com.qleex.inventory.repository.StockMovementRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
@@ -25,6 +28,7 @@ class InventoryDeductionService(
     private val serviceMaterialRepository: ServiceMaterialRepository,
     private val itemRepository: InventoryItemRepository,
     private val consumptionRepository: MaterialConsumptionRepository,
+    private val movementRepository: StockMovementRepository,
     private val properties: InventoryProperties,
     private val meterRegistry: MeterRegistry,
     private val clock: Clock,
@@ -56,8 +60,22 @@ class InventoryDeductionService(
                 if (!item.isActive) continue // a deactivated material no longer deducts or costs
                 val needed = sm.quantityMilliunits * count
                 costKopecks += item.unitCostKopecks * needed / 1000 // Long arithmetic, divide last
-                item.stockMilliunits = (item.stockMilliunits - needed).coerceAtLeast(0)
+                val before = item.stockMilliunits
+                item.stockMilliunits = (before - needed).coerceAtLeast(0)
+                item.updatedAt = now
                 itemRepository.save(item)
+                // Ledger row for the consumption (signed actual delta, may be clamped above 0).
+                movementRepository.save(
+                    StockMovement(
+                        master = item.master,
+                        item = item,
+                        type = StockMovementType.CONSUMPTION,
+                        quantityDeltaMilliunits = item.stockMilliunits - before,
+                        balanceAfterMilliunits = item.stockMilliunits,
+                        referenceId = bookingId,
+                        createdAt = now,
+                    ),
+                )
             }
             consumptionRepository.save(
                 MaterialConsumption(
