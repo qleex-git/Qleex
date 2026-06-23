@@ -61,7 +61,7 @@ class PayrollServiceTest {
     }
 
     private fun stubSave() {
-        whenever(statementRepository.save(any<PayrollStatement>())).thenAnswer {
+        whenever(statementRepository.saveAndFlush(any<PayrollStatement>())).thenAnswer {
             (it.arguments[0] as PayrollStatement).also { s -> setId(s, UUID.randomUUID()) }
         }
     }
@@ -95,6 +95,18 @@ class PayrollServiceTest {
 
         assertEquals(150_000, s.serviceRevenueKopecks) // revenue still recorded
         assertEquals(80_000, s.earnedKopecks) // flat salary
+    }
+
+    @Test
+    fun `a second statement for the same staff and period is rejected`() {
+        whenever(payrollRepository.findBySalonMasterId(salonMasterId))
+            .thenReturn(SalonMasterPayroll(salonMasterId, salonId, PayrollSchemeType.SALARY, salaryKopecks = 80_000))
+        whenever(statementRepository.findBySalonMasterIdAndPeriodFromAndPeriodTo(salonMasterId, from, to))
+            .thenReturn(PayrollStatement(salonId, salonMasterId, from, to, PayrollSchemeType.SALARY, null, 80_000, 0, 0, 80_000))
+
+        assertThrows(BusinessRuleException::class.java) {
+            service.generateStatement(user, salonMasterId, from, to)
+        }
     }
 
     @Test

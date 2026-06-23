@@ -74,6 +74,12 @@ class PayrollIntegrationTest : AbstractIntegrationTest() {
         assertEquals(1, stmt.completedBookings)
         assertEquals(60_000, stmt.earnedKopecks) // 40% of 1500 ₽
         assertEquals(1, payrollService.listStatements(setup.masterUser, staff.id!!).size)
+
+        // A second statement for the same staff + period is blocked (no duplicate payout history).
+        assertThrows(com.qleex.common.exception.BusinessRuleException::class.java) {
+            payrollService.generateStatement(setup.masterUser, staff.id!!, from, to)
+        }
+        assertEquals(1, payrollService.listStatements(setup.masterUser, staff.id!!).size)
     }
 
     @Test

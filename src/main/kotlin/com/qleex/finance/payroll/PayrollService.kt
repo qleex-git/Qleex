@@ -18,6 +18,7 @@ import com.qleex.salons.entity.SalonMaster
 import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.salons.repository.SalonRepository
 import com.qleex.users.entity.User
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -60,19 +61,12 @@ class PayrollService(
         val salon = ownedSalon(user)
         ownedStaff(salonMasterId, salon)
         validateScheme(dto)
-        val config = payrollRepository.findBySalonMasterId(salonMasterId)?.apply {
-            schemeType = dto.schemeType
-            percentBps = dto.percentBps
-            salaryKopecks = dto.salaryKopecks
-            updatedAt = Instant.now()
-        } ?: SalonMasterPayroll(
-            salonMasterId = salonMasterId,
-            salonId = salon.id!!,
-            schemeType = dto.schemeType,
-            percentBps = dto.percentBps,
-            salaryKopecks = dto.salaryKopecks,
+        // Atomic ON CONFLICT upsert — race-free for concurrent first-time writes (a read-then-save would
+        // collide on the salon_master_id UNIQUE constraint and 500). Re-read to return the persisted row.
+        payrollRepository.upsert(
+            salonMasterId, salon.id!!, dto.schemeType.name, dto.percentBps, dto.salaryKopecks,
         )
-        return PayrollConfigDto.from(payrollRepository.save(config))
+        return PayrollConfigDto.from(requireNotNull(payrollRepository.findBySalonMasterId(salonMasterId)))
     }
 
     @Transactional
@@ -83,24 +77,33 @@ class PayrollService(
         val config = payrollRepository.findBySalonMasterId(salonMasterId)
             ?: throw BusinessRuleException("Сначала задайте схему оплаты для сотрудника")
 
+        // One immutable statement per (staff, period). Pre-check handles the sequential case with a clear
+        // message; saveAndFlush + the uq_payroll_stmt_staff_period unique index is the concurrency backstop.
+        statementRepository.findBySalonMasterIdAndPeriodFromAndPeriodTo(salonMasterId, from, to)
+            ?.let { throw BusinessRuleException("Ведомость за этот период уже сформирована") }
+
         val revenue = incomeQueries.incomeBySalonMaster(salonMasterId, from, to)
         val completed = incomeQueries.completedCountBySalonMaster(salonMasterId, from, to).toInt()
         val earned = earnedKopecks(config, revenue)
 
-        val saved = statementRepository.save(
-            PayrollStatement(
-                salonId = salon.id!!,
-                salonMasterId = salonMasterId,
-                periodFrom = from,
-                periodTo = to,
-                schemeType = config.schemeType,
-                percentBps = config.percentBps,
-                salaryKopecks = config.salaryKopecks,
-                serviceRevenueKopecks = revenue,
-                completedBookings = completed,
-                earnedKopecks = earned,
-            ),
-        )
+        val saved = try {
+            statementRepository.saveAndFlush(
+                PayrollStatement(
+                    salonId = salon.id!!,
+                    salonMasterId = salonMasterId,
+                    periodFrom = from,
+                    periodTo = to,
+                    schemeType = config.schemeType,
+                    percentBps = config.percentBps,
+                    salaryKopecks = config.salaryKopecks,
+                    serviceRevenueKopecks = revenue,
+                    completedBookings = completed,
+                    earnedKopecks = earned,
+                ),
+            )
+        } catch (e: DataIntegrityViolationException) {
+            throw BusinessRuleException("Ведомость за этот период уже сформирована")
+        }
         return PayrollStatementDto.from(saved)
     }
 
