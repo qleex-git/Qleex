@@ -36,6 +36,16 @@ interface MasterTimeBlockRepository : JpaRepository<MasterTimeBlock, UUID> {
         @Param("endsAt") endsAt: Instant,
     ): Boolean
 
+    // T2.2 — overlap check that ignores one block (the row being moved during a pull upsert), so a
+    // small shift of an external event isn't mistaken for a self-collision.
+    @Query("SELECT COUNT(t) > 0 FROM MasterTimeBlock t WHERE t.master.id = :masterId AND t.id <> :excludeId AND t.startsAt < :endsAt AND t.endsAt > :startsAt")
+    fun existsOverlappingExcluding(
+        @Param("masterId") masterId: UUID,
+        @Param("startsAt") startsAt: Instant,
+        @Param("endsAt") endsAt: Instant,
+        @Param("excludeId") excludeId: UUID,
+    ): Boolean
+
     // T2.2 — idempotent CalDAV pull: look up the existing synced block for an external event UID.
     fun findByMasterIdAndExternalUid(masterId: UUID, externalUid: String): MasterTimeBlock?
 

@@ -36,28 +36,31 @@ class CalendarPushEventHandler(
 
     override fun handle(type: DomainEventType, payload: String) { /* 3-arg variant preferred */ }
 
-    override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
+    // NB: the 3rd arg is the OUTBOX event id (per DomainEventHandler), NOT the booking aggregate id —
+    // so the booking id must come from the payload (data.bookingId), never from this.
+    override fun handle(type: DomainEventType, payload: String, outboxEventId: UUID) {
         if (!properties.enabled) return
         try {
             when (type) {
-                DomainEventType.BOOKING_CONFIRMED -> onConfirmed(payload, aggregateId)
-                DomainEventType.BOOKING_CANCELLED -> onCancelled(payload, aggregateId)
+                DomainEventType.BOOKING_CONFIRMED -> onConfirmed(payload)
+                DomainEventType.BOOKING_CANCELLED -> onCancelled(payload)
                 DomainEventType.BOOKING_RESCHEDULED -> onRescheduled(payload)
                 else -> {}
             }
         } catch (e: Exception) {
-            log.error("Calendar-push handler failed for {} {}", type, aggregateId, e)
+            log.error("Calendar-push handler failed for {} (outbox {})", type, outboxEventId, e)
         }
     }
 
-    private fun onConfirmed(payload: String, aggregateId: UUID) {
+    private fun onConfirmed(payload: String) {
         val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
         val profile = resolveProfile(data.masterId) ?: return
+        val bookingId = data.bookingId ?: return // can't derive a stable external UID without it; skip
         val endsAt = data.endsAt ?: return // legacy event without an end → can't represent; skip
         pushService.pushBooking(
             PushBookingInfo(
-                masterProfileId = profile.id!!,
-                bookingId = data.bookingId ?: aggregateId,
+                masterProfileId = requireNotNull(profile.id) { "master profile lacks id" },
+                bookingId = bookingId,
                 startsAt = data.startsAt,
                 endsAt = endsAt,
                 serviceName = data.serviceName,
@@ -66,19 +69,21 @@ class CalendarPushEventHandler(
         )
     }
 
-    private fun onCancelled(payload: String, aggregateId: UUID) {
+    private fun onCancelled(payload: String) {
         val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
         val profile = resolveProfile(data.masterId) ?: return
-        pushService.removeBooking(profile.id!!, data.bookingId ?: aggregateId)
+        val bookingId = data.bookingId ?: return
+        pushService.removeBooking(requireNotNull(profile.id) { "master profile lacks id" }, bookingId)
     }
 
     private fun onRescheduled(payload: String) {
         val data = objectMapper.readValue(payload, RescheduleEventData::class.java)
         val profile = resolveProfile(data.masterId) ?: return
-        pushService.removeBooking(profile.id!!, data.oldBookingId)
+        val masterProfileId = requireNotNull(profile.id) { "master profile lacks id" }
+        pushService.removeBooking(masterProfileId, data.oldBookingId)
         pushService.pushBooking(
             PushBookingInfo(
-                masterProfileId = profile.id!!,
+                masterProfileId = masterProfileId,
                 bookingId = data.newBookingId,
                 startsAt = data.newStartsAt,
                 endsAt = data.newEndsAt,

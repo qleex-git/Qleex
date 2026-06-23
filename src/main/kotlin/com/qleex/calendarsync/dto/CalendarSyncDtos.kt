@@ -34,7 +34,7 @@ data class CalendarSyncAccountDto(
 ) {
     companion object {
         fun from(account: CalendarSyncAccount) = CalendarSyncAccountDto(
-            id = account.id!!,
+            id = requireNotNull(account.id) { "CalendarSyncAccount not persisted" },
             provider = account.provider,
             piiLocality = account.piiLocality,
             direction = account.direction,

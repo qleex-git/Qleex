@@ -6,8 +6,10 @@ import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.stereotype.Component
+import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
+import java.net.HttpURLConnection
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.Base64
@@ -27,7 +29,14 @@ class CalDavClient {
 
     private val rest: RestClient = RestClient.builder()
         .requestFactory(
-            SimpleClientHttpRequestFactory().apply {
+            // Disable redirect-following (SSRF defence-in-depth: a trusted CalDAV host must not be able
+            // to 302 us to an internal target). HttpURLConnection follows redirects by default.
+            object : SimpleClientHttpRequestFactory() {
+                override fun prepareConnection(connection: HttpURLConnection, httpMethod: String) {
+                    super.prepareConnection(connection, httpMethod)
+                    connection.instanceFollowRedirects = false
+                }
+            }.apply {
                 setConnectTimeout(CONNECT_TIMEOUT_MS)
                 setReadTimeout(READ_TIMEOUT_MS)
             },
@@ -44,8 +53,18 @@ class CalDavClient {
                 .header("Depth", "1")
                 .contentType(MediaType.APPLICATION_XML)
                 .body(body)
-                .retrieve()
-                .body(String::class.java)
+                .exchange { _, response ->
+                    // exchange() skips default status handling → check it ourselves (a 401 must surface
+                    // as an error, not be parsed as "0 events"). 207 Multi-Status is the CalDAV success.
+                    val status = response.statusCode
+                    if (!status.is2xxSuccessful && status.value() != 207) {
+                        throw CalDavException("CalDAV REPORT returned ${status.value()}")
+                    }
+                    // Bound the buffered body (DoS: a malicious/misconfigured server could stream GBs).
+                    val bytes = response.body.readNBytes(MAX_RESPONSE_BYTES + 1)
+                    if (bytes.size > MAX_RESPONSE_BYTES) throw CalDavException("CalDAV response exceeds $MAX_RESPONSE_BYTES bytes")
+                    String(bytes, Charsets.UTF_8)
+                }
                 ?: ""
         } catch (e: RestClientException) {
             log.warn("CalDAV REPORT failed for {}: {}", redactUrl(collectionUrl), e.message)
@@ -80,9 +99,13 @@ class CalDavClient {
                 .header(HttpHeaders.AUTHORIZATION, basic(username, password))
                 .retrieve()
                 .toBodilessEntity()
+        } catch (e: HttpClientErrorException) {
+            // Tolerate "not found" — the goal state (event absent) is already met. Typed status check
+            // (not a brittle message.contains("404")).
+            if (e.statusCode.value() == 404) return
+            log.warn("CalDAV DELETE failed for event {} at {}: {}", uid, redactUrl(collectionUrl), e.message)
+            throw CalDavException("DELETE failed: ${e.statusCode}", e)
         } catch (e: RestClientException) {
-            // Tolerate "not found" — the goal state (event absent) is already met.
-            if (e.message?.contains("404") == true) return
             log.warn("CalDAV DELETE failed for event {} at {}: {}", uid, redactUrl(collectionUrl), e.message)
             throw CalDavException("DELETE failed: ${e.message}", e)
         }
@@ -114,6 +137,9 @@ class CalDavClient {
     companion object {
         private const val CONNECT_TIMEOUT_MS = 5_000
         private const val READ_TIMEOUT_MS = 15_000
+        // Cap the buffered REPORT response (a master's whole-calendar busy list is tiny; 8 MiB is
+        // generous). Bounds the SSRF/DoS surface of a hostile or misconfigured CalDAV server.
+        private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
         private val UTC_BASIC: DateTimeFormatter =
             DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(java.time.ZoneOffset.UTC)
     }

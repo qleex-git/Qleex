@@ -5,10 +5,10 @@ import com.qleex.masters.entity.MasterTimeBlock
 import com.qleex.masters.enums.TimeBlockSource
 import com.qleex.masters.repository.MasterTimeBlockRepository
 import org.slf4j.LoggerFactory
-import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
+import java.time.Duration
 import java.util.UUID
 
 /** Outcome of upserting one external interval into master_time_blocks. */
@@ -33,51 +33,62 @@ class CalendarSyncBlockWriter(
         if (blockIds.isNotEmpty()) timeBlockRepository.deleteAllById(blockIds)
     }
 
+    /**
+     * Each block in its OWN tx (REQUIRES_NEW) so one block's failure can't roll back the others.
+     *
+     * We PRE-CHECK the 30-day CHECK and the GIST overlap rather than relying on catch-the-violation:
+     * a constraint violation marks the REQUIRES_NEW tx rollback-only, and catching it + returning would
+     * surface as an UnexpectedRollbackException at the call boundary (defeating the per-block isolation).
+     * Pre-checking keeps the common path clean; a rare concurrent insert that still races the GIST throws
+     * out of here and is absorbed by the pull loop's per-block guard.
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun upsertBlock(profile: MasterProfile, interval: ExternalBusyInterval): BlockUpsertResult {
         val masterId = requireNotNull(profile.id) { "master profile lacks id" }
-        val existing = timeBlockRepository.findByMasterIdAndExternalUid(masterId, interval.externalUid)
-        return try {
-            if (existing == null) {
-                timeBlockRepository.save(
-                    MasterTimeBlock(
-                        master = profile,
-                        startsAt = interval.startsAt,
-                        endsAt = interval.endsAt,
-                        reason = EXTERNAL_REASON,
-                        source = TimeBlockSource.EXTERNAL_SYNC,
-                        externalUid = interval.externalUid,
-                        externalEtag = interval.etag,
-                    ),
-                )
-                BlockUpsertResult.INSERTED
-            } else if (existing.startsAt != interval.startsAt || existing.endsAt != interval.endsAt || existing.externalEtag != interval.etag) {
-                // The entity's start/end are `val`; replace the row to apply the new range (a moved event).
-                timeBlockRepository.delete(existing)
-                timeBlockRepository.flush()
-                timeBlockRepository.save(
-                    MasterTimeBlock(
-                        master = profile,
-                        startsAt = interval.startsAt,
-                        endsAt = interval.endsAt,
-                        reason = EXTERNAL_REASON,
-                        source = TimeBlockSource.EXTERNAL_SYNC,
-                        externalUid = interval.externalUid,
-                        externalEtag = interval.etag,
-                    ),
-                )
-                BlockUpsertResult.UPDATED
-            } else {
-                BlockUpsertResult.UNCHANGED
-            }
-        } catch (e: DataIntegrityViolationException) {
-            // Overlaps a manual block / another external event (GIST), or exceeds the 30d CHECK → skip.
-            log.debug("Skipping external block {} for master {}: {}", interval.externalUid, masterId, e.message)
-            BlockUpsertResult.SKIPPED_CONFLICT
+        if (!interval.endsAt.isAfter(interval.startsAt)) return BlockUpsertResult.SKIPPED_CONFLICT
+        if (Duration.between(interval.startsAt, interval.endsAt) > MAX_BLOCK_DURATION) {
+            // Exceeds the master_time_blocks duration CHECK — can't represent; skip (logged).
+            log.debug("Skipping external block {} for master {}: exceeds max duration", interval.externalUid, masterId)
+            return BlockUpsertResult.SKIPPED_CONFLICT
         }
+
+        val existing = timeBlockRepository.findByMasterIdAndExternalUid(masterId, interval.externalUid)
+        if (existing != null &&
+            existing.startsAt == interval.startsAt && existing.endsAt == interval.endsAt &&
+            existing.externalEtag == interval.etag
+        ) {
+            return BlockUpsertResult.UNCHANGED
+        }
+
+        // Does the (new) range collide with any OTHER block (manual or another synced event)?
+        val overlaps = if (existing?.id != null) {
+            timeBlockRepository.existsOverlappingExcluding(masterId, interval.startsAt, interval.endsAt, existing.id!!)
+        } else {
+            timeBlockRepository.existsOverlapping(masterId, interval.startsAt, interval.endsAt)
+        }
+        if (overlaps) return BlockUpsertResult.SKIPPED_CONFLICT
+
+        if (existing != null) {
+            timeBlockRepository.delete(existing) // moved event: replace the row (start/end are immutable val)
+            timeBlockRepository.flush()
+        }
+        timeBlockRepository.save(
+            MasterTimeBlock(
+                master = profile,
+                startsAt = interval.startsAt,
+                endsAt = interval.endsAt,
+                reason = EXTERNAL_REASON,
+                source = TimeBlockSource.EXTERNAL_SYNC,
+                externalUid = interval.externalUid,
+                externalEtag = interval.etag,
+            ),
+        )
+        return if (existing == null) BlockUpsertResult.INSERTED else BlockUpsertResult.UPDATED
     }
 
     companion object {
         const val EXTERNAL_REASON = "Внешний календарь"
+        // Mirrors the master_time_blocks chk_time_block_max_duration (30 days) — pre-checked here.
+        private val MAX_BLOCK_DURATION: Duration = Duration.ofDays(30)
     }
 }

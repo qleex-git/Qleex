@@ -42,8 +42,12 @@ class CalendarSyncService(
         val profile = masterProfileService.getMasterProfileByUser(user)
         val masterProfileId = requireNotNull(profile.id) { "master profile lacks id" }
 
-        if (dto.provider in CALDAV_PROVIDERS && dto.caldavUrl.isNullOrBlank()) {
-            throw BusinessRuleException("Для CalDAV-календаря нужен адрес коллекции (caldav_url)")
+        if (dto.provider in CALDAV_PROVIDERS) {
+            if (dto.caldavUrl.isNullOrBlank()) {
+                throw BusinessRuleException("Для CalDAV-календаря нужен адрес коллекции (caldav_url)")
+            }
+            // SSRF guard: reject internal/loopback/metadata targets before we ever fetch the URL.
+            com.qleex.calendarsync.caldav.CalDavUrlGuard.validate(dto.caldavUrl)
         }
         if (dto.provider == CalendarProvider.GOOGLE) {
             throw BusinessRuleException("Google-календарь пока не поддерживается (нужен OAuth) — используйте Яндекс 360 или Apple")
@@ -83,7 +87,8 @@ class CalendarSyncService(
     @Transactional(readOnly = true)
     fun list(user: User): List<CalendarSyncAccountDto> {
         val profile = masterProfileService.getMasterProfileByUser(user)
-        return accountRepository.findAllByMasterId(profile.id!!).map { CalendarSyncAccountDto.from(it) }
+        val masterProfileId = requireNotNull(profile.id) { "master profile lacks id" }
+        return accountRepository.findAllByMasterId(masterProfileId).map { CalendarSyncAccountDto.from(it) }
     }
 
     @Transactional
@@ -93,7 +98,9 @@ class CalendarSyncService(
         // Remove this master's externally-synced blocks. NOTE: blocks aren't linked to a specific
         // account, so with multiple pull-calendars this also clears the others' blocks — which the next
         // scheduled pull re-creates (self-healing). The common case is a single connected calendar.
-        val synced = timeBlockRepository.findAllByMasterIdAndSource(profile.id!!, TimeBlockSource.EXTERNAL_SYNC)
+        val synced = timeBlockRepository.findAllByMasterIdAndSource(
+            requireNotNull(profile.id) { "master profile lacks id" }, TimeBlockSource.EXTERNAL_SYNC,
+        )
         if (synced.isNotEmpty()) timeBlockRepository.deleteAll(synced)
         auditService.log("CALENDAR_SYNC_DISCONNECTED", user.id, "CALENDAR_SYNC_ACCOUNT", accountId.toString())
     }

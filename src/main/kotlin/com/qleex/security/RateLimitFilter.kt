@@ -158,6 +158,9 @@ class RateLimitFilter(
                 // a large multipart body in memory. A Redis blip must NOT uncap mass stub-creation
                 // or a memory-pressure flood from a single IP → fail-CLOSED (503), not fail-open.
                 "walk_in", "csv_import",
+                // T2.2 — calendar-sync connect triggers an OUTBOUND fetch to a master-supplied URL
+                // (SSRF-probe surface even with the URL guard). A Redis blip must not uncap probing.
+                "caldav_connect",
             )
 
         /**
@@ -295,6 +298,10 @@ class RateLimitFilter(
         // and parses it. Own tight bucket, fail-CLOSED (SECURITY_CRITICAL) so a Redis blip can't
         // uncap a memory-pressure flood. Distinct from csv_export (read) — this WRITES.
         path.startsWith("/api/v1/app/masters/me/clients/import") -> "csv_import"
+        // T2.2 — calendar-sync connect makes an OUTBOUND fetch to a master-supplied URL → own tight,
+        // fail-CLOSED bucket so a Redis blip can't uncap SSRF probing. Manual sync also fetches.
+        path == "/api/v1/app/masters/me/calendar-sync/connect" && method == "POST" -> "caldav_connect"
+        path.startsWith("/api/v1/app/masters/me/calendar-sync/") && path.endsWith("/sync") && method == "POST" -> "caldav_sync"
         // 152-ФЗ data-export endpoint surfaced на /settings/privacy. DB-level cooldown 1/24h
         // блокирует actual ZIP generation, но без category каждый IP может делать 100 fruitless
         // FOR UPDATE acquisitions/min. Категория ограничивает на edge.
@@ -393,6 +400,8 @@ class RateLimitFilter(
         "card_ops" -> CategoryLimit(10, Duration.ofHours(1))
         "booking_create" -> CategoryLimit(5, Duration.ofMinutes(1))
         "walk_in" -> CategoryLimit(30, Duration.ofMinutes(1)) // generous for a busy salon; blocks mass stub creation
+        "caldav_connect" -> CategoryLimit(5, Duration.ofHours(1)) // each connect triggers an outbound fetch
+        "caldav_sync" -> CategoryLimit(20, Duration.ofHours(1)) // manual re-sync of a connected calendar
         "csv_import" -> CategoryLimit(10, Duration.ofHours(1)) // heavy multipart parse; a master imports their base rarely
         // 10/hr matches the plan §9.1 cap. Legitimate "I'm just adding my email"
         // is one request per user per session — the per-IP cap exists to block

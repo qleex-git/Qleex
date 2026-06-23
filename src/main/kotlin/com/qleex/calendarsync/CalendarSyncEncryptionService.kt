@@ -38,6 +38,9 @@ class CalendarSyncEncryptionService(
         else SecretKeySpec(Base64.getDecoder().decode(encryptionKeyBase64), "AES")
     }
 
+    // SecureRandom is thread-safe + expensive to seed → one shared instance, not one per encrypt().
+    private val secureRandom = SecureRandom()
+
     @PostConstruct
     fun validateConfig() {
         if (syncEnabled && !isConfigured) {
@@ -57,7 +60,7 @@ class CalendarSyncEncryptionService(
 
     fun encrypt(plaintext: String): String {
         val key = secretKey ?: return plaintext // passthrough when no key configured (dev/disabled)
-        val iv = ByteArray(GCM_IV_LENGTH).also { SecureRandom().nextBytes(it) }
+        val iv = ByteArray(GCM_IV_LENGTH).also { secureRandom.nextBytes(it) }
         val cipher = Cipher.getInstance(ALGORITHM)
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_LENGTH, iv))
         val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))

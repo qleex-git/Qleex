@@ -78,7 +78,14 @@ class CalendarPullService(
 
                 var inserted = 0; var updated = 0; var skipped = 0
                 for (interval in pulled) {
-                    when (blockWriter.upsertBlock(profile, interval)) {
+                    // Per-block guard: a rare concurrent insert that races the GIST throws out of the
+                    // block writer's REQUIRES_NEW tx — absorb it as a skip so one event can't fail the pull.
+                    val result = runCatching { blockWriter.upsertBlock(profile, interval) }
+                        .getOrElse {
+                            log.debug("External block {} lost a write race for master {}: {}", interval.externalUid, masterId, it.message)
+                            BlockUpsertResult.SKIPPED_CONFLICT
+                        }
+                    when (result) {
                         BlockUpsertResult.INSERTED -> inserted++
                         BlockUpsertResult.UPDATED -> updated++
                         BlockUpsertResult.SKIPPED_CONFLICT -> skipped++
@@ -96,10 +103,12 @@ class CalendarPullService(
                 log.info("CalDAV pull {} master {}: +{} ~{} -{} (skipped {})", account.id, masterId, inserted, updated, toDelete.size, skipped)
                 PullOutcome(SyncAccountStatus.ACTIVE, inserted, updated, toDelete.size, skipped)
             } catch (e: Exception) {
-                markError(account, e.message, now)
+                val safe = sanitizeError(e.message)
+                markError(account, safe, now)
                 meterRegistry.counter("calendarsync.pull", "result", "error").increment()
+                // Full detail to the server log; only the sanitised message is persisted/returned.
                 log.warn("CalDAV pull failed for account {}: {}", account.id, e.message)
-                PullOutcome(SyncAccountStatus.ERROR, error = e.message)
+                PullOutcome(SyncAccountStatus.ERROR, error = safe)
             }
         }
         // Lock not acquired (a concurrent pull holds it) → report current status, nothing changed.
@@ -116,5 +125,21 @@ class CalendarPullService(
         account.lastError = message?.take(500)
         account.updatedAt = now
         accountRepository.save(account)
+    }
+
+    /**
+     * Map a raw error to a safe, master-facing message. NEVER echo the raw exception text — it can carry
+     * the target URL, internal host/port details (SSRF probe feedback), or a partial internal-service
+     * response body. The full detail stays in the server log only.
+     */
+    private fun sanitizeError(msg: String?): String? = when {
+        msg == null -> "Ошибка синхронизации"
+        msg.contains("401") || msg.contains("403") -> "Ошибка авторизации — проверьте логин и пароль приложения"
+        msg.contains("404") -> "Календарь не найден — проверьте адрес коллекции"
+        msg.contains("exceeds") -> "Ответ сервера календаря слишком большой"
+        msg.contains("timed out", ignoreCase = true) || msg.contains("timeout", ignoreCase = true) ||
+            msg.contains("Connection", ignoreCase = true) || msg.contains("resolve", ignoreCase = true) ->
+            "Не удалось подключиться к серверу календаря"
+        else -> "Ошибка синхронизации"
     }
 }
