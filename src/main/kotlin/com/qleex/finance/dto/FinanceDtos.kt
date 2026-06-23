@@ -1,0 +1,33 @@
+package com.qleex.finance.dto
+
+import com.qleex.finance.entity.ExpenseEntry
+import com.qleex.finance.enums.ExpenseCategory
+import jakarta.validation.constraints.Max
+import jakarta.validation.constraints.Min
+import jakarta.validation.constraints.NotNull
+import jakarta.validation.constraints.Size
+import java.time.Instant
+import java.util.UUID
+
+/** Upper bound on a single expense — far above any real value (100M ₽), keeps sums clear of overflow. */
+const val MAX_EXPENSE_KOPECKS: Long = 10_000_000_000L
+
+data class UpsertExpenseDto(
+    @field:NotNull val category: ExpenseCategory,
+    @field:Min(0) @field:Max(MAX_EXPENSE_KOPECKS) val amountKopecks: Long,
+    @field:NotNull val incurredAt: Instant,
+    @field:Size(max = 300) val note: String? = null,
+)
+
+data class ExpenseDto(
+    val id: UUID,
+    val category: ExpenseCategory,
+    val amountKopecks: Long,
+    val incurredAt: Instant,
+    val note: String?,
+) {
+    companion object {
+        fun from(e: ExpenseEntry): ExpenseDto =
+            ExpenseDto(e.id!!, e.category, e.amountKopecks, e.incurredAt, e.note)
+    }
+}
