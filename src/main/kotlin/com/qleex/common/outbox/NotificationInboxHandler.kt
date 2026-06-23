@@ -17,6 +17,16 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
+/**
+ * Writes in-app inbox notifications from domain events.
+ *
+ * **`entityId` is read from the event PAYLOAD, never from the handler's third argument.** The
+ * dispatcher passes the OUTBOX EVENT id there (a generated UUID, NOT the aggregate id — see
+ * [DomainEventHandler] and `OutboxProcessingService`); using it as `entityId` made every inbox
+ * deep-link (`/bookings?open=<id>`, `/tickets/<id>`) target a non-existent entity. Each payload DTO
+ * carries its real entity id (`BookingNotificationData.bookingId`, `TipEventData.bookingId`,
+ * `TicketEventData.ticketId`, …) which is what the FE `resolveNotificationTarget` navigates by.
+ */
 @Component
 class NotificationInboxHandler(
     private val inboxService: InboxNotificationService,
@@ -48,7 +58,7 @@ class NotificationInboxHandler(
         // 3-arg variant preferred; this fallback should not be called
     }
 
-    override fun handle(type: DomainEventType, payload: String, aggregateId: UUID) {
+    override fun handle(type: DomainEventType, payload: String, outboxEventId: UUID) {
         try {
             when (type) {
                 DomainEventType.BOOKING_CREATED,
@@ -59,29 +69,30 @@ class NotificationInboxHandler(
                 DomainEventType.AUTO_NO_SHOW,
                 DomainEventType.AUTO_COMPLETED,
                 DomainEventType.REMINDER_24H,
-                DomainEventType.REVIEW_CREATED -> handleBookingEvent(type, payload, aggregateId)
+                DomainEventType.REVIEW_CREATED -> handleBookingEvent(type, payload)
 
-                DomainEventType.BOOKING_RESCHEDULED -> handleRescheduleEvent(payload, aggregateId)
+                DomainEventType.BOOKING_RESCHEDULED -> handleRescheduleEvent(payload)
 
-                DomainEventType.BOOKING_MOVED -> handleMoveEvent(payload, aggregateId)
+                DomainEventType.BOOKING_MOVED -> handleMoveEvent(payload)
 
-                DomainEventType.REVIEW_REPLY -> handleReviewEvent(payload, aggregateId)
+                DomainEventType.REVIEW_REPLY -> handleReviewEvent(payload)
 
                 DomainEventType.TICKET_REPLY_ADDED,
                 DomainEventType.TICKET_RESOLVED,
-                DomainEventType.TICKET_REOPENED -> handleTicketEvent(type, payload, aggregateId)
+                DomainEventType.TICKET_REOPENED -> handleTicketEvent(type, payload)
 
-                DomainEventType.TIP_RECEIVED -> handleTipEvent(payload, aggregateId)
+                DomainEventType.TIP_RECEIVED -> handleTipEvent(payload)
 
                 else -> {}
             }
         } catch (e: Exception) {
-            log.error("Failed to create inbox notification for {} {}: {}", type, aggregateId, e.message)
+            log.error("Failed to create inbox notification for {} (outbox event {}): {}", type, outboxEventId, e.message)
         }
     }
 
-    private fun handleBookingEvent(type: DomainEventType, payload: String, aggregateId: UUID) {
+    private fun handleBookingEvent(type: DomainEventType, payload: String) {
         val data = objectMapper.readValue(payload, BookingNotificationData::class.java)
+        val bookingId = data.bookingId
         val timeFormatted = formatTime(data)
         val price = PaymentDisplayFormatter.priceSuffix(data.priceKopecks)
         val notifType = NotificationType.valueOf(type.name)
@@ -92,7 +103,7 @@ class NotificationInboxHandler(
                 type = notifType,
                 title = "Новая запись",
                 body = "${data.serviceName} — $timeFormatted$price",
-                entityId = aggregateId,
+                entityId = bookingId,
                 entityType = NotificationEntityType.BOOKING,
             )
 
@@ -101,7 +112,7 @@ class NotificationInboxHandler(
                 type = notifType,
                 title = "Запись подтверждена",
                 body = "${data.serviceName} подтверждён$price",
-                entityId = aggregateId,
+                entityId = bookingId,
                 entityType = NotificationEntityType.BOOKING,
             )
 
@@ -112,7 +123,7 @@ class NotificationInboxHandler(
                     type = notifType,
                     title = "Запись отменена",
                     body = "${data.serviceName} — $timeFormatted$price",
-                    entityId = aggregateId,
+                    entityId = bookingId,
                     entityType = NotificationEntityType.BOOKING,
                 )
             }
@@ -122,7 +133,7 @@ class NotificationInboxHandler(
                 type = notifType,
                 title = "Визит завершён",
                 body = "${data.serviceName} у ${data.masterDisplayName}$price",
-                entityId = aggregateId,
+                entityId = bookingId,
                 entityType = NotificationEntityType.BOOKING,
             )
 
@@ -131,7 +142,7 @@ class NotificationInboxHandler(
                 type = notifType,
                 title = "Клиент не пришёл",
                 body = "${data.serviceName} — $timeFormatted",
-                entityId = aggregateId,
+                entityId = bookingId,
                 entityType = NotificationEntityType.BOOKING,
             )
 
@@ -140,7 +151,7 @@ class NotificationInboxHandler(
                 type = notifType,
                 title = "Автоматическая неявка",
                 body = "${data.serviceName} — $timeFormatted",
-                entityId = aggregateId,
+                entityId = bookingId,
                 entityType = NotificationEntityType.BOOKING,
             )
 
@@ -150,7 +161,7 @@ class NotificationInboxHandler(
                     type = notifType,
                     title = "Напоминание о записи",
                     body = "$timeFormatted — у ${data.masterDisplayName}",
-                    entityId = aggregateId,
+                    entityId = bookingId,
                     entityType = NotificationEntityType.BOOKING,
                 )
                 inboxService.create(
@@ -158,7 +169,7 @@ class NotificationInboxHandler(
                     type = notifType,
                     title = "Напоминание о записи",
                     body = "${data.serviceName} — $timeFormatted",
-                    entityId = aggregateId,
+                    entityId = bookingId,
                     entityType = NotificationEntityType.BOOKING,
                 )
             }
@@ -168,7 +179,7 @@ class NotificationInboxHandler(
                 type = notifType,
                 title = "Новый отзыв",
                 body = "Клиент оставил отзыв за ${data.serviceName}",
-                entityId = aggregateId,
+                entityId = bookingId,
                 entityType = NotificationEntityType.BOOKING,
             )
 
@@ -176,7 +187,7 @@ class NotificationInboxHandler(
         }
     }
 
-    private fun handleRescheduleEvent(payload: String, aggregateId: UUID) {
+    private fun handleRescheduleEvent(payload: String) {
         val data = objectMapper.readValue(payload, RescheduleEventData::class.java)
         val zone = try { ZoneId.of(data.masterTimezone) } catch (_: Exception) { ZoneId.of("UTC") }
         val newTime = data.newStartsAt.atZone(zone).format(TIME_FORMATTER)
@@ -185,7 +196,7 @@ class NotificationInboxHandler(
             type = NotificationType.BOOKING_RESCHEDULED,
             title = "Запись перенесена",
             body = "${data.serviceName} — $newTime",
-            entityId = aggregateId,
+            entityId = data.newBookingId,
             entityType = NotificationEntityType.BOOKING,
         )
         inboxService.create(
@@ -193,7 +204,7 @@ class NotificationInboxHandler(
             type = NotificationType.BOOKING_RESCHEDULED,
             title = "Запись перенесена",
             body = "${data.serviceName} у ${data.masterDisplayName} — $newTime",
-            entityId = aggregateId,
+            entityId = data.newBookingId,
             entityType = NotificationEntityType.BOOKING,
         )
     }
@@ -202,7 +213,7 @@ class NotificationInboxHandler(
      * MASTER in-place move — only the CLIENT gets an inbox entry (the master did it), and only
      * if notifyClient. Reuses the BOOKING_RESCHEDULED user-facing type (same "time changed" copy).
      */
-    private fun handleMoveEvent(payload: String, aggregateId: UUID) {
+    private fun handleMoveEvent(payload: String) {
         val data = objectMapper.readValue(payload, BookingMovedEventData::class.java)
         val clientId = data.clientId
         if (!data.notifyClient || clientId == null) return
@@ -213,27 +224,27 @@ class NotificationInboxHandler(
             type = NotificationType.BOOKING_RESCHEDULED,
             title = "Запись перенесена",
             body = "${data.serviceName} у ${data.masterDisplayName} — $newTime",
-            entityId = aggregateId,
+            entityId = data.bookingId,
             entityType = NotificationEntityType.BOOKING,
         )
     }
 
-    private fun handleReviewEvent(payload: String, aggregateId: UUID) {
+    private fun handleReviewEvent(payload: String) {
         val data = objectMapper.readValue(payload, ReviewReplyEventData::class.java)
         inboxService.create(
             recipientId = data.clientId,
             type = NotificationType.REVIEW_REPLY,
             title = "Мастер ответил на отзыв",
             body = "${data.masterDisplayName} ответил на ваш отзыв",
-            entityId = aggregateId,
+            entityId = data.reviewId,
             entityType = NotificationEntityType.REVIEW,
         )
     }
 
-    private fun handleTicketEvent(type: DomainEventType, payload: String, aggregateId: UUID) {
+    private fun handleTicketEvent(type: DomainEventType, payload: String) {
         val data = objectMapper.readValue(payload, TicketEventData::class.java)
         val notifType = NotificationType.valueOf(type.name)
-        val subjectSnippet = data.subject?.take(50) ?: "Обращение #${aggregateId.toString().take(8)}"
+        val subjectSnippet = data.subject?.take(50) ?: "Обращение #${data.ticketId.toString().take(8)}"
 
         val (title, body) = when (type) {
             DomainEventType.TICKET_REPLY_ADDED -> "Ответ на обращение" to subjectSnippet
@@ -247,19 +258,19 @@ class NotificationInboxHandler(
             type = notifType,
             title = title,
             body = body,
-            entityId = aggregateId,
+            entityId = data.ticketId,
             entityType = NotificationEntityType.TICKET,
         )
     }
 
-    private fun handleTipEvent(payload: String, aggregateId: UUID) {
+    private fun handleTipEvent(payload: String) {
         val data = objectMapper.readValue(payload, TipEventData::class.java)
         inboxService.create(
             recipientId = data.masterId,
             type = NotificationType.TIP_RECEIVED,
             title = "Получены чаевые",
             body = "Вам оставили ${data.amountRubles}₽ за ${data.serviceName}",
-            entityId = aggregateId,
+            entityId = data.bookingId,
             entityType = NotificationEntityType.PAYMENT,
         )
     }

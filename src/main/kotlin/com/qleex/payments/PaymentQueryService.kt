@@ -20,6 +20,7 @@ import java.util.UUID
 @Transactional(readOnly = true)
 class PaymentQueryService(
     private val paymentRepository: PaymentRepository,
+    private val incomeQueries: com.qleex.bookings.MasterIncomeQueries,
 ) {
 
     fun findByBookingId(bookingId: UUID): Payment? =
@@ -42,18 +43,18 @@ class PaymentQueryService(
         else paymentRepository.findBookingIdsWithCapturedTip(bookingIds)
 
     fun getEarnings(masterId: UUID, from: Instant, to: Instant): EarningsDto {
-        // B10 — pageable. Master earnings over a long window (annual report)
-        // can return thousands of rows. Cap at 5000/page — anything larger
-        // means the caller should narrow the period or use the streaming
-        // CSV export endpoint.
-        val payments = paymentRepository.findDepositsByMasterAndPeriod(
+        // «Доход» = realized income (offline-safe per-booking blend) — counts completed bookings paid
+        // offline (cash/transfer) too, so it is never ₽0 when app.payments.enabled is off. Platform
+        // fee / payout are payment-settlement concepts and stay 0 without captured payments; the deposit
+        // page (capped 5000) is read only for those two — total/count come from the income blend.
+        val totalKopecks = incomeQueries.incomeKopecks(masterId, from, to)
+        val bookingsCount = incomeQueries.completedCount(masterId, from, to).toInt()
+        val capturedDeposits = paymentRepository.findDepositsByMasterAndPeriod(
             masterId, from, to,
             org.springframework.data.domain.PageRequest.of(0, 5000),
         )
-        val totalKopecks = payments.sumOf { (it.capturedAmountKopecks ?: it.amountKopecks).toLong() }
-        val feeKopecks = payments.sumOf { it.platformFeeKopecks.toLong() }
-        val payoutKopecks = payments.sumOf { it.masterPayoutKopecks.toLong() }
-        val bookingsCount = payments.map { it.booking.id }.distinct().size
+        val feeKopecks = capturedDeposits.sumOf { it.platformFeeKopecks.toLong() }
+        val payoutKopecks = capturedDeposits.sumOf { it.masterPayoutKopecks.toLong() }
         return EarningsDto(
             totalKopecks = totalKopecks,
             total = totalKopecks / 100,
@@ -62,15 +63,16 @@ class PaymentQueryService(
             payoutKopecks = payoutKopecks,
             payout = payoutKopecks / 100,
             bookingsCount = bookingsCount,
-            avgCheckRubles = if (bookingsCount > 0) totalKopecks / 100 / bookingsCount else 0,
+            // Divide kopecks by count first (stay in kopecks), then ÷100 — minimises rounding loss
+            // vs the reverse order, which discards up to 0.99 ₽ per booking.
+            avgCheckRubles = if (bookingsCount > 0) totalKopecks / bookingsCount / 100 else 0,
         )
     }
 
     fun getDailyRevenue(masterId: UUID, from: Instant, to: Instant, timezone: String): List<RevenueByDayDto> {
-        val sparse = paymentRepository.findDailyRevenue(masterId, from, to, timezone)
-        val sparseMap = sparse.associate {
-            it.getDay().toLocalDate() to RevenueByDayDto(it.getDay().toLocalDate(), it.getTotalRubles(), it.getPaidBookingsCount())
-        }
+        // Realized income per master-local day (offline-safe blend), zero-filled across the range.
+        val sparseMap = incomeQueries.incomeByDay(masterId, from, to, timezone)
+            .associate { it.date to RevenueByDayDto(it.date, it.incomeKopecks / 100, it.completedCount) }
         val zone = safeZoneId(timezone)
         val fromDate = from.atZone(zone).toLocalDate()
         val toDate = to.atZone(zone).toLocalDate()

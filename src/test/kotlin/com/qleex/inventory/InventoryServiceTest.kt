@@ -129,7 +129,7 @@ class InventoryServiceTest {
     @Test
     fun `setServiceMaterials replaces the BOM and dedupes duplicate lines`() {
         val masterService: MasterService = mock { on { id } doReturn serviceId; on { master } doReturn masterProfile }
-        whenever(masterServiceRepository.findById(serviceId)).thenReturn(Optional.of(masterService))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(masterService)
         val theItem = item()
         whenever(itemRepository.findByIdAndMasterId(itemId, masterId)).thenReturn(theItem)
         whenever(materialRepository.findAllByServiceIdWithItem(serviceId))
@@ -159,7 +159,7 @@ class InventoryServiceTest {
     @Test
     fun `setServiceMaterials rejects a material that is not the master's`() {
         val masterService: MasterService = mock { on { id } doReturn serviceId; on { master } doReturn masterProfile }
-        whenever(masterServiceRepository.findById(serviceId)).thenReturn(Optional.of(masterService))
+        whenever(masterServiceRepository.findByIdAndMasterId(serviceId, masterId)).thenReturn(masterService)
         whenever(itemRepository.findByIdAndMasterId(eq(itemId), eq(masterId))).thenReturn(null)
 
         assertThrows(BusinessRuleException::class.java) {

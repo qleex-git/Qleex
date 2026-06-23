@@ -34,7 +34,12 @@ class NotificationInboxHandlerTest {
 
     private val masterId = UUID.randomUUID()
     private val clientId = UUID.randomUUID()
+
+    // `aggregateId` is the real entity id (booking/ticket/review) carried in the PAYLOAD — the value
+    // entityId must equal. `outboxEventId` is the dispatcher's third argument (the generated outbox
+    // row id), DISTINCT on purpose: entityId must come from the payload, never from this arg.
     private val aggregateId = UUID.randomUUID()
+    private val outboxEventId = UUID.randomUUID()
 
     private val bookingData = BookingNotificationData(
         masterChatId = 123L,
@@ -45,6 +50,7 @@ class NotificationInboxHandlerTest {
         serviceName = "Haircut",
         startsAt = Instant.parse("2025-06-01T10:00:00Z"),
         masterTimezone = "Europe/Moscow",
+        bookingId = aggregateId,
     )
 
     private val ticketData = TicketEventData(
@@ -80,7 +86,7 @@ class NotificationInboxHandlerTest {
     fun `BOOKING_CREATED notifies master with entityId`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(bookingData)
 
-        handler.handle(DomainEventType.BOOKING_CREATED, "{}", aggregateId)
+        handler.handle(DomainEventType.BOOKING_CREATED, "{}", outboxEventId)
 
         verify(inboxService).create(
             recipientId = eq(masterId),
@@ -96,7 +102,7 @@ class NotificationInboxHandlerTest {
     fun `BOOKING_CONFIRMED notifies client`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(bookingData)
 
-        handler.handle(DomainEventType.BOOKING_CONFIRMED, "{}", aggregateId)
+        handler.handle(DomainEventType.BOOKING_CONFIRMED, "{}", outboxEventId)
 
         verify(inboxService).create(
             recipientId = eq(clientId),
@@ -113,7 +119,7 @@ class NotificationInboxHandlerTest {
         val cancelledData = bookingData.copy(cancelledBy = CancelledBy.CLIENT)
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(cancelledData)
 
-        handler.handle(DomainEventType.BOOKING_CANCELLED, "{}", aggregateId)
+        handler.handle(DomainEventType.BOOKING_CANCELLED, "{}", outboxEventId)
 
         verify(inboxService).create(
             recipientId = eq(masterId),
@@ -130,7 +136,7 @@ class NotificationInboxHandlerTest {
         val cancelledData = bookingData.copy(cancelledBy = CancelledBy.MASTER)
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(cancelledData)
 
-        handler.handle(DomainEventType.BOOKING_CANCELLED, "{}", aggregateId)
+        handler.handle(DomainEventType.BOOKING_CANCELLED, "{}", outboxEventId)
 
         verify(inboxService).create(
             recipientId = eq(clientId),
@@ -146,7 +152,7 @@ class NotificationInboxHandlerTest {
     fun `BOOKING_COMPLETED notifies client`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(bookingData)
 
-        handler.handle(DomainEventType.BOOKING_COMPLETED, "{}", aggregateId)
+        handler.handle(DomainEventType.BOOKING_COMPLETED, "{}", outboxEventId)
 
         verify(inboxService).create(
             recipientId = eq(clientId),
@@ -162,7 +168,7 @@ class NotificationInboxHandlerTest {
     fun `BOOKING_NO_SHOW notifies master`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(bookingData)
 
-        handler.handle(DomainEventType.BOOKING_NO_SHOW, "{}", aggregateId)
+        handler.handle(DomainEventType.BOOKING_NO_SHOW, "{}", outboxEventId)
 
         verify(inboxService).create(
             recipientId = eq(masterId),
@@ -178,7 +184,7 @@ class NotificationInboxHandlerTest {
     fun `AUTO_NO_SHOW notifies master`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(bookingData)
 
-        handler.handle(DomainEventType.AUTO_NO_SHOW, "{}", aggregateId)
+        handler.handle(DomainEventType.AUTO_NO_SHOW, "{}", outboxEventId)
 
         verify(inboxService).create(
             recipientId = eq(masterId),
@@ -194,7 +200,7 @@ class NotificationInboxHandlerTest {
     fun `REMINDER_24H notifies both client and master`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(bookingData)
 
-        handler.handle(DomainEventType.REMINDER_24H, "{}", aggregateId)
+        handler.handle(DomainEventType.REMINDER_24H, "{}", outboxEventId)
 
         verify(inboxService).create(
             recipientId = eq(clientId),
@@ -222,7 +228,7 @@ class NotificationInboxHandlerTest {
     fun `REVIEW_CREATED notifies master`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(bookingData)
 
-        handler.handle(DomainEventType.REVIEW_CREATED, "{}", aggregateId)
+        handler.handle(DomainEventType.REVIEW_CREATED, "{}", outboxEventId)
 
         verify(inboxService).create(
             recipientId = eq(masterId),
@@ -238,7 +244,7 @@ class NotificationInboxHandlerTest {
     fun `REVIEW_REPLY creates inbox notification for client`() {
         whenever(objectMapper.readValue(eq("{}"), eq(ReviewReplyEventData::class.java))).thenReturn(reviewReplyData)
 
-        handler.handle(DomainEventType.REVIEW_REPLY, "{}", aggregateId)
+        handler.handle(DomainEventType.REVIEW_REPLY, "{}", outboxEventId)
 
         verify(inboxService).create(
             recipientId = eq(clientId),
@@ -254,7 +260,7 @@ class NotificationInboxHandlerTest {
     fun `TICKET_REPLY_ADDED notifies ticket author`() {
         whenever(objectMapper.readValue(eq("{}"), eq(TicketEventData::class.java))).thenReturn(ticketData)
 
-        handler.handle(DomainEventType.TICKET_REPLY_ADDED, "{}", aggregateId)
+        handler.handle(DomainEventType.TICKET_REPLY_ADDED, "{}", outboxEventId)
 
         verify(inboxService).create(
             recipientId = eq(clientId),
@@ -270,7 +276,7 @@ class NotificationInboxHandlerTest {
     fun `TICKET_RESOLVED notifies ticket author`() {
         whenever(objectMapper.readValue(eq("{}"), eq(TicketEventData::class.java))).thenReturn(ticketData)
 
-        handler.handle(DomainEventType.TICKET_RESOLVED, "{}", aggregateId)
+        handler.handle(DomainEventType.TICKET_RESOLVED, "{}", outboxEventId)
 
         verify(inboxService).create(
             recipientId = eq(clientId),
@@ -286,7 +292,7 @@ class NotificationInboxHandlerTest {
     fun `AUTO_COMPLETED notifies client as completed`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(bookingData)
 
-        handler.handle(DomainEventType.AUTO_COMPLETED, "{}", aggregateId)
+        handler.handle(DomainEventType.AUTO_COMPLETED, "{}", outboxEventId)
 
         verify(inboxService).create(
             recipientId = eq(clientId),
@@ -303,7 +309,7 @@ class NotificationInboxHandlerTest {
         val dataWithPrice = bookingData.copy(priceKopecks = 200_000, paymentMode = PaymentMode.FULL_CARD)
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(dataWithPrice)
 
-        handler.handle(DomainEventType.BOOKING_CREATED, "{}", aggregateId)
+        handler.handle(DomainEventType.BOOKING_CREATED, "{}", outboxEventId)
 
         verify(inboxService).create(
             recipientId = eq(masterId),
@@ -319,7 +325,7 @@ class NotificationInboxHandlerTest {
     fun `BOOKING_CREATED body has no price suffix when priceKopecks is zero`() {
         whenever(objectMapper.readValue(eq("{}"), eq(BookingNotificationData::class.java))).thenReturn(bookingData)
 
-        handler.handle(DomainEventType.BOOKING_CREATED, "{}", aggregateId)
+        handler.handle(DomainEventType.BOOKING_CREATED, "{}", outboxEventId)
 
         verify(inboxService).create(
             recipientId = eq(masterId),
@@ -334,8 +340,8 @@ class NotificationInboxHandlerTest {
     @Test
     fun `TIP_RECEIVED creates inbox notification for master`() {
         val tipData = TipEventData(
-            tipPaymentId = aggregateId,
-            bookingId = UUID.randomUUID(),
+            tipPaymentId = UUID.randomUUID(),
+            bookingId = aggregateId,
             masterId = masterId,
             masterChatId = 123L,
             clientName = "Client",
@@ -344,7 +350,7 @@ class NotificationInboxHandlerTest {
         )
         whenever(objectMapper.readValue(eq("{}"), eq(TipEventData::class.java))).thenReturn(tipData)
 
-        handler.handle(DomainEventType.TIP_RECEIVED, "{}", aggregateId)
+        handler.handle(DomainEventType.TIP_RECEIVED, "{}", outboxEventId)
 
         verify(inboxService).create(
             recipientId = eq(masterId),

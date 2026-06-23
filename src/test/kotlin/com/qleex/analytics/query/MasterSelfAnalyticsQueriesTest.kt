@@ -3,6 +3,7 @@ package com.qleex.analytics.query
 import com.qleex.analytics.AnalyticsPeriod
 import com.qleex.analytics.BookingOutcomeAggregator
 import com.qleex.analytics.BookingOutcomeAggregator.BookingOutcome
+import com.qleex.bookings.MasterIncomeQueries
 import jakarta.persistence.EntityManager
 import jakarta.persistence.Query
 import org.junit.jupiter.api.Assertions.*
@@ -16,7 +17,7 @@ class MasterSelfAnalyticsQueriesTest {
 
     private lateinit var em: EntityManager
     private lateinit var outcomeAggregator: BookingOutcomeAggregator
-    private lateinit var moneyAggregation: MoneyAggregation
+    private lateinit var incomeQueries: MasterIncomeQueries
     private lateinit var queries: MasterSelfAnalyticsQueries
 
     private val masterId = UUID.randomUUID()
@@ -26,8 +27,8 @@ class MasterSelfAnalyticsQueriesTest {
     fun setUp() {
         em = mock()
         outcomeAggregator = mock()
-        moneyAggregation = mock()
-        queries = MasterSelfAnalyticsQueries(em, outcomeAggregator, moneyAggregation)
+        incomeQueries = mock()
+        queries = MasterSelfAnalyticsQueries(em, outcomeAggregator, incomeQueries)
     }
 
     private fun mockScalarQuery(result: Any?): Query {
@@ -46,10 +47,13 @@ class MasterSelfAnalyticsQueriesTest {
 
     private fun stubAllQueriesForDashboard(outcome: BookingOutcome, prevOutcome: BookingOutcome) {
         whenever(outcomeAggregator.aggregate(any(), eq(masterId))).thenReturn(outcome, prevOutcome)
-        whenever(moneyAggregation.gmvKopecksForMaster(eq(masterId), any())).thenReturn(100000L, 80000L)
+        // Realized income (offline-safe blend) for the period then the comparison period.
+        whenever(incomeQueries.incomeKopecks(eq(masterId), any(), any())).thenReturn(100000L, 80000L)
+        whenever(incomeQueries.incomeByDay(eq(masterId), any(), any(), any())).thenReturn(emptyList())
 
         // Each createNativeQuery call, in order: #11 material cost, unique clients, repeat rate,
-        // avg rating, review count, prev avg rating, booking timeline, revenue timeline
+        // avg rating, review count, prev avg rating, booking timeline. (Revenue timeline now comes
+        // from incomeQueries.incomeByDay, not a native query.)
         val scalarQuery = mockScalarQuery(5L)
         val nullableScalarQuery = mockScalarQuery(null)
         val emptyListQuery = mockListQuery(emptyList())
@@ -62,7 +66,6 @@ class MasterSelfAnalyticsQueriesTest {
             scalarQuery,       // review count
             nullableScalarQuery, // prev avg rating
             emptyListQuery,    // booking timeline
-            emptyListQuery,    // revenue timeline
         )
     }
 
@@ -80,13 +83,13 @@ class MasterSelfAnalyticsQueriesTest {
     }
 
     @Test
-    fun `getDashboard uses MoneyAggregation for GMV`() {
+    fun `getDashboard uses realized income (offline-safe) for GMV`() {
         val outcome = BookingOutcome(0, 0, 10, 0, 0, 0, 0, 0)
         stubAllQueriesForDashboard(outcome, outcome)
 
         val result = queries.getDashboard(masterId, period)
 
-        verify(moneyAggregation, times(2)).gmvKopecksForMaster(eq(masterId), any())
+        verify(incomeQueries, times(2)).incomeKopecks(eq(masterId), any(), any())
         assertEquals(100000L, result.gmvKopecks)
     }
 
@@ -96,7 +99,8 @@ class MasterSelfAnalyticsQueriesTest {
         val prevOutcome = BookingOutcome.EMPTY
 
         whenever(outcomeAggregator.aggregate(any(), eq(masterId))).thenReturn(outcome, prevOutcome)
-        whenever(moneyAggregation.gmvKopecksForMaster(eq(masterId), any())).thenReturn(50000L, 0L)
+        whenever(incomeQueries.incomeKopecks(eq(masterId), any(), any())).thenReturn(50000L, 0L)
+        whenever(incomeQueries.incomeByDay(eq(masterId), any(), any(), any())).thenReturn(emptyList())
 
         val scalarQuery = mockScalarQuery(3L)
         val nullableScalarQuery = mockScalarQuery(null)
@@ -110,7 +114,6 @@ class MasterSelfAnalyticsQueriesTest {
             scalarQuery,
             nullableScalarQuery,
             emptyListQuery,
-            emptyListQuery,
         )
 
         val result = queries.getDashboard(masterId, period)
@@ -123,6 +126,7 @@ class MasterSelfAnalyticsQueriesTest {
     fun `getServiceBreakdown returns empty list for master with no services`() {
         val emptyListQuery = mockListQuery(emptyList())
         whenever(em.createNativeQuery(any<String>())).thenReturn(emptyListQuery)
+        whenever(incomeQueries.incomeByService(eq(masterId), any(), any())).thenReturn(emptyMap())
 
         val result = queries.getServiceBreakdown(masterId, period)
 
@@ -154,10 +158,11 @@ class MasterSelfAnalyticsQueriesTest {
     }
 
     @Test
-    fun `getDashboard surfaces material cost and derives margin from gmv`() {
+    fun `getDashboard surfaces material cost and derives margin from income`() {
         val outcome = BookingOutcome(0, 0, 10, 0, 0, 0, 0, 0)
         whenever(outcomeAggregator.aggregate(any(), eq(masterId))).thenReturn(outcome, outcome)
-        whenever(moneyAggregation.gmvKopecksForMaster(eq(masterId), any())).thenReturn(100_000L, 80_000L)
+        whenever(incomeQueries.incomeKopecks(eq(masterId), any(), any())).thenReturn(100_000L, 80_000L)
+        whenever(incomeQueries.incomeByDay(eq(masterId), any(), any(), any())).thenReturn(emptyList())
 
         val materialCostQuery = mockScalarQuery(30_000L) // 300 ₽ of materials consumed in the period
         val scalarQuery = mockScalarQuery(5L)
@@ -166,30 +171,34 @@ class MasterSelfAnalyticsQueriesTest {
         whenever(em.createNativeQuery(any<String>())).thenReturn(
             materialCostQuery, // #11 material cost — first native query
             scalarQuery, nullableScalarQuery, nullableScalarQuery, scalarQuery,
-            nullableScalarQuery, emptyListQuery, emptyListQuery,
+            nullableScalarQuery, emptyListQuery,
         )
 
         val result = queries.getDashboard(masterId, period)
 
         assertEquals(30_000L, result.materialCostKopecks)
-        assertEquals(70_000L, result.marginKopecks) // gmv 100000 − COGS 30000
+        assertEquals(70_000L, result.marginKopecks) // income 100000 − COGS 30000
     }
 
     @Test
-    fun `getServiceBreakdown attaches per-service material cost and margin`() {
+    fun `getServiceBreakdown attaches per-service income, material cost and margin`() {
         val serviceId = UUID.randomUUID()
         val rowsQuery = mockListQuery(
-            // ms.id, ms.name, bookings, completed, cancelled, revenue, avg_rating
-            listOf(arrayOf<Any?>(serviceId, "Маникюр", 10L, 8L, 1L, 50_000L, 4.5)),
+            // ms.id, ms.name, bookings, completed, cancelled, revenue(stale), avg_rating
+            listOf(arrayOf<Any?>(serviceId, "Маникюр", 10L, 8L, 1L, 0L, 4.5)),
         )
         // service_id, SUM(material_cost_kopecks)
         val materialCostQuery = mockListQuery(listOf(arrayOf<Any?>(serviceId, 20_000L)))
         whenever(em.createNativeQuery(any<String>())).thenReturn(rowsQuery, materialCostQuery)
+        // Realized income per service replaces the stale payments-only `revenue` column.
+        whenever(incomeQueries.incomeByService(eq(masterId), any(), any()))
+            .thenReturn(mapOf(serviceId to 50_000L))
 
         val result = queries.getServiceBreakdown(masterId, period)
 
         val item = result.services.single()
+        assertEquals(50_000L, item.revenueKopecks)
         assertEquals(20_000L, item.materialCostKopecks)
-        assertEquals(30_000L, item.marginKopecks) // revenue 50000 − COGS 20000
+        assertEquals(30_000L, item.marginKopecks) // income 50000 − COGS 20000
     }
 }

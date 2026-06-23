@@ -92,6 +92,9 @@ class InventoryService(
             line.inventoryItemId to (item to line.quantityMilliunits)
         }
         materialRepository.deleteAllByServiceId(serviceId)
+        // Flush the DELETE before the re-inserts — without this, Hibernate orders INSERTs by entity type
+        // and can run them before the bulk DELETE, violating uq_service_materials_service_item.
+        materialRepository.flush()
         byItem.values.forEach { (item, qty) ->
             materialRepository.save(ServiceMaterial(service = service, inventoryItem = item, quantityMilliunits = qty))
         }
@@ -109,7 +112,9 @@ class InventoryService(
         itemRepository.findByIdAndMasterId(id, masterId) ?: throw onMissing()
 
     private fun ownedService(serviceId: UUID, masterId: UUID): MasterService =
-        masterServiceRepository.findById(serviceId).orElse(null)?.takeIf { it.master.id == masterId } ?: throw notFound()
+        // Ownership-scoped query — avoids a LAZY `service.master` proxy traversal that can throw outside
+        // the session and costs an extra round-trip.
+        masterServiceRepository.findByIdAndMasterId(serviceId, masterId) ?: throw notFound()
 
     private fun notFound() = NotFoundException("Материал не найден")
 }

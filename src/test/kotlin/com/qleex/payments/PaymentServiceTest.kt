@@ -47,6 +47,8 @@ class PaymentServiceTest {
 
     @Mock lateinit var paymentRepository: PaymentRepository
 
+    @Mock lateinit var incomeQueries: com.qleex.bookings.MasterIncomeQueries
+
     @Mock lateinit var refundRepository: com.qleex.payments.repository.RefundRepository
 
     @Mock lateinit var providerPort: PaymentProviderPort
@@ -181,6 +183,7 @@ class PaymentServiceTest {
         )
         paymentQueryService = PaymentQueryService(
             paymentRepository = paymentRepository,
+            incomeQueries = incomeQueries,
         )
     }
 
@@ -568,6 +571,9 @@ class PaymentServiceTest {
         val to = Instant.parse("2025-06-02T00:00:00Z")
         whenever(paymentRepository.findDepositsByMasterAndPeriod(eq(masterId), eq(from), eq(to), any()))
             .thenReturn(listOf(p1, p2))
+        // total + count come from realized income (offline-safe blend); fee/payout from captured deposits.
+        whenever(incomeQueries.incomeKopecks(eq(masterId), eq(from), eq(to))).thenReturn(120000L)
+        whenever(incomeQueries.completedCount(eq(masterId), eq(from), eq(to))).thenReturn(2L)
 
         val result = paymentQueryService.getEarnings(masterId, from, to)
 
@@ -612,6 +618,8 @@ class PaymentServiceTest {
         // so TIP payments won't appear in results
         whenever(paymentRepository.findDepositsByMasterAndPeriod(eq(masterId), eq(from), eq(to), any()))
             .thenReturn(listOf(deposit))
+        whenever(incomeQueries.incomeKopecks(eq(masterId), eq(from), eq(to))).thenReturn(50000L)
+        whenever(incomeQueries.completedCount(eq(masterId), eq(from), eq(to))).thenReturn(1L)
 
         val result = paymentQueryService.getEarnings(masterId, from, to)
 
@@ -644,6 +652,8 @@ class PaymentServiceTest {
         val to = Instant.parse("2025-06-30T00:00:00Z")
         whenever(paymentRepository.findDepositsByMasterAndPeriod(eq(masterId), eq(from), eq(to), any()))
             .thenReturn(payments)
+        whenever(incomeQueries.incomeKopecks(eq(masterId), eq(from), eq(to))).thenReturn(900000L)
+        whenever(incomeQueries.completedCount(eq(masterId), eq(from), eq(to))).thenReturn(3L)
 
         val result = paymentQueryService.getEarnings(masterId, from, to)
 
@@ -658,14 +668,9 @@ class PaymentServiceTest {
         val from = Instant.parse("2025-06-01T00:00:00Z") // June 1 start
         val to = Instant.parse("2025-06-04T00:00:00Z")   // June 4 exclusive
 
-        // Only June 2 has data
-        val projection = object : com.qleex.payments.repository.DailyRevenueProjection {
-            override fun getDay() = java.sql.Date.valueOf(java.time.LocalDate.of(2025, 6, 2))
-            override fun getTotalRubles() = 5000L
-            override fun getPaidBookingsCount() = 3
-        }
-        whenever(paymentRepository.findDailyRevenue(masterId, from, to, "UTC"))
-            .thenReturn(listOf(projection))
+        // Only June 2 has data — realized income 5000 ₽ (500000 kopecks), 3 completed bookings.
+        whenever(incomeQueries.incomeByDay(masterId, from, to, "UTC"))
+            .thenReturn(listOf(com.qleex.bookings.DayIncome(java.time.LocalDate.of(2025, 6, 2), 500000L, 3)))
 
         val result = paymentQueryService.getDailyRevenue(masterId, from, to, "UTC")
 
@@ -689,14 +694,9 @@ class PaymentServiceTest {
         val from = fromDate.atStartOfDay(zone).toInstant()
         val to = toDate.atStartOfDay(zone).toInstant()
 
-        // Projection for June 2 in Moscow time
-        val projection = object : com.qleex.payments.repository.DailyRevenueProjection {
-            override fun getDay() = java.sql.Date.valueOf(java.time.LocalDate.of(2025, 6, 2))
-            override fun getTotalRubles() = 1000L
-            override fun getPaidBookingsCount() = 1
-        }
-        whenever(paymentRepository.findDailyRevenue(masterId, from, to, tz))
-            .thenReturn(listOf(projection))
+        // June 2 in Moscow time — realized income 1000 ₽ (100000 kopecks), 1 completed booking.
+        whenever(incomeQueries.incomeByDay(masterId, from, to, tz))
+            .thenReturn(listOf(com.qleex.bookings.DayIncome(java.time.LocalDate.of(2025, 6, 2), 100000L, 1)))
 
         val result = paymentQueryService.getDailyRevenue(masterId, from, to, tz)
 
@@ -782,11 +782,14 @@ class PaymentServiceTest {
         val to = Instant.parse("2025-06-30T00:00:00Z")
         whenever(paymentRepository.findDepositsByMasterAndPeriod(eq(masterId), eq(from), eq(to), any()))
             .thenReturn(payments)
+        // total now comes from the realized-income query (Long); a big sum must not overflow Int.
+        val expected = payments.sumOf { it.amountKopecks.toLong() }
+        whenever(incomeQueries.incomeKopecks(eq(masterId), eq(from), eq(to))).thenReturn(expected)
+        whenever(incomeQueries.completedCount(eq(masterId), eq(from), eq(to))).thenReturn(200L)
 
         val result = paymentQueryService.getEarnings(masterId, from, to)
 
         // Verify result is Long and correct (would overflow if Int)
-        val expected = payments.sumOf { it.amountKopecks.toLong() }
         assertEquals(expected, result.totalKopecks)
         assertTrue(result.totalKopecks > Int.MAX_VALUE)
     }

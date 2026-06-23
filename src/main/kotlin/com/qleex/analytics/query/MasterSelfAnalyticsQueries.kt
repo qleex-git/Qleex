@@ -23,7 +23,7 @@ import java.util.UUID
 class MasterSelfAnalyticsQueries(
     em: EntityManager,
     private val outcomeAggregator: BookingOutcomeAggregator,
-    private val moneyAggregation: MoneyAggregation,
+    private val incomeQueries: com.qleex.bookings.MasterIncomeQueries,
 ) : AnalyticsQuerySupport(em) {
 
     @Transactional(readOnly = true)
@@ -37,11 +37,13 @@ class MasterSelfAnalyticsQueries(
             masterIdFilter = masterId,
         )
 
-        // Revenue
-        val gmv = moneyAggregation.gmvKopecksForMaster(masterId, period)
-        val prevGmv = moneyAggregation.gmvKopecksForMaster(
-            masterId, AnalyticsPeriod(period.comparisonFrom, period.from.minusDays(1)),
-        )
+        // Revenue — REALIZED INCOME (offline-safe, per-booking blend), NOT payments-only GMV.
+        // Fixes the ₽0 dashboard when app.payments.enabled is off: a completed booking is counted
+        // from its captured payment if one exists, else from its price snapshot net of discount.
+        // This also feeds margin (marginKopecks = gmv − COGS), so margin becomes income − расходники.
+        val prevPeriod = AnalyticsPeriod(period.comparisonFrom, period.from.minusDays(1))
+        val gmv = incomeQueries.incomeKopecks(masterId, period.fromInstant, period.toInstant)
+        val prevGmv = incomeQueries.incomeKopecks(masterId, prevPeriod.fromInstant, prevPeriod.toInstant)
 
         // #11 — material cost (COGS) consumed over the period (by consumed_at). 0 when inventory is
         // off (no consumption rows); margin = gmv − COGS is derived in the DTO.
@@ -91,14 +93,10 @@ class MasterSelfAnalyticsQueries(
         ).map { (it[0] as java.time.LocalDate) to (it[1] as Number).toLong() }
         val bookingTimeline = zeroFilledTimeline(bookingTimelineRaw, period).map { TimelinePoint(it.first, it.second) }
 
-        // Revenue timeline (by captured_at)
-        val revenueTimelineRaw = em.nativeQueryRows(
-            """SELECT DATE(p.captured_at), COALESCE(SUM(p.captured_amount_kopecks), 0)
-               FROM payments p JOIN bookings b ON p.booking_id = b.id
-               WHERE b.master_id = ?1 AND p.captured_at >= ?2 AND p.captured_at < ?3 AND p.status = 'CAPTURED'
-               GROUP BY DATE(p.captured_at)""".trimIndent(),
-            masterId, period.fromInstant, period.toInstant,
-        ).map { (it[0] as java.time.LocalDate) to (it[1] as Number).toLong() }
+        // Revenue timeline — realized income by completed_at (UTC day, aligns with bookingTimeline),
+        // offline-safe per-booking blend (same definition as gmv above).
+        val revenueTimelineRaw = incomeQueries.incomeByDay(masterId, period.fromInstant, period.toInstant)
+            .map { it.date to it.incomeKopecks }
         val revenueTimeline = zeroFilledTimeline(revenueTimelineRaw, period).map { TimelinePoint(it.first, it.second) }
 
         return MasterDashboardDto(
@@ -139,7 +137,7 @@ class MasterSelfAnalyticsQueries(
                  AVG(r.rating) AS avg_rating
                FROM master_services ms
                LEFT JOIN bookings b ON b.service_id = ms.id AND b.starts_at >= ?2 AND b.starts_at < ?3
-               LEFT JOIN payments p ON p.booking_id = b.id AND p.status = 'CAPTURED'
+               LEFT JOIN payments p ON p.booking_id = b.id AND p.status = 'CAPTURED' AND p.role = 'DEPOSIT'
                LEFT JOIN reviews r ON r.booking_id = b.id
                WHERE ms.master_id = ?1
                GROUP BY ms.id, ms.name
@@ -158,6 +156,11 @@ class MasterSelfAnalyticsQueries(
             masterId, period.fromInstant, period.toInstant,
         ).associate { (it[0] as UUID) to (it[1] as Number).toLong() }
 
+        // Per-service REALIZED INCOME (offline-safe per-booking blend, by completed_at) — replaces the
+        // payments-only `revenue` column above so per-service revenue is non-zero without payments and
+        // margin (income − COGS) is correct. The SQL ORDER BY revenue is now stale → re-sort in Kotlin.
+        val incomeByService = incomeQueries.incomeByService(masterId, period.fromInstant, period.toInstant)
+
         val services = rows.map { row ->
             val serviceId = row[0] as UUID
             val bookings = (row[2] as Number).toLong()
@@ -169,12 +172,12 @@ class MasterSelfAnalyticsQueries(
                 bookings = bookings,
                 completed = completed,
                 cancelled = cancelled,
-                revenueKopecks = (row[5] as Number).toLong(),
+                revenueKopecks = incomeByService[serviceId] ?: 0L,
                 materialCostKopecks = materialCostByService[serviceId] ?: 0L, // marginKopecks derived in DTO
                 avgRating = (row[6] as? Number)?.toDouble(),
                 completionRate = safePercent(completed, completed + cancelled, minSample = 5),
             )
-        }
+        }.sortedWith(compareByDescending<ServiceBreakdownItem> { it.revenueKopecks }.thenBy { it.serviceId })
 
         return MasterServiceBreakdownDto(meta = meta, services = services)
     }
