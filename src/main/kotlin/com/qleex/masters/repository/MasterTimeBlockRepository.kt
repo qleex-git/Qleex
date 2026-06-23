@@ -1,6 +1,7 @@
 package com.qleex.masters.repository
 
 import com.qleex.masters.entity.MasterTimeBlock
+import com.qleex.masters.enums.TimeBlockSource
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
@@ -34,4 +35,11 @@ interface MasterTimeBlockRepository : JpaRepository<MasterTimeBlock, UUID> {
         @Param("startsAt") startsAt: Instant,
         @Param("endsAt") endsAt: Instant,
     ): Boolean
+
+    // T2.2 — idempotent CalDAV pull: look up the existing synced block for an external event UID.
+    fun findByMasterIdAndExternalUid(masterId: UUID, externalUid: String): MasterTimeBlock?
+
+    // T2.2 — all of a master's externally-synced blocks (reconcile: delete the ones no longer present
+    // upstream). Only EXTERNAL_SYNC rows — the pull must NEVER touch a MANUAL block.
+    fun findAllByMasterIdAndSource(masterId: UUID, source: TimeBlockSource): List<MasterTimeBlock>
 }
