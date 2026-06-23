@@ -7,6 +7,7 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.users.entity.User
 import com.qleex.waitlist.dto.AddToWaitlistDto
+import com.qleex.waitlist.dto.MasterWaitlistEntryDto
 import com.qleex.waitlist.dto.WaitlistEntryDto
 import com.qleex.waitlist.entity.WaitlistEntry
 import com.qleex.waitlist.enums.WaitlistEntryStatus
@@ -133,6 +134,19 @@ class WaitlistService(
         val userId = requireNotNull(user.id) { "authenticated user lacks id" }
         return repository.findAllByClientIdAndStatusInOrderByDesiredDateAsc(userId, activeStatuses)
             .map { WaitlistEntryDto.from(it) }
+    }
+
+    /**
+     * T2.1 — the master's own queue for one day (ACTIVE + OFFERED, FIFO position). The caller
+     * ([MasterWaitlistController]) has already resolved + authorised the master's own profile, so this
+     * takes the profile id directly (no new MasterProfile dependency here). Read-only; the fetch-join
+     * keeps client/service eager so the mapping can't trip a LazyInitializationException.
+     */
+    @Transactional(readOnly = true)
+    fun getMasterQueueForDate(masterProfileId: UUID, date: LocalDate): List<MasterWaitlistEntryDto> {
+        val activeStatuses = listOf(WaitlistEntryStatus.ACTIVE, WaitlistEntryStatus.OFFERED)
+        return repository.findMasterQueueForDate(masterProfileId, date, activeStatuses)
+            .mapIndexed { index, entry -> MasterWaitlistEntryDto.from(entry, index + 1) }
     }
 
     @Transactional

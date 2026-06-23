@@ -47,6 +47,21 @@ interface WaitlistEntryRepository : JpaRepository<WaitlistEntry, UUID> {
         masterId: UUID, desiredDate: LocalDate, status: WaitlistEntryStatus,
     ): List<WaitlistEntry>
 
+    /**
+     * T2.1 — the master-facing queue view for one day (ACTIVE + OFFERED, FIFO by createdAt = the
+     * position the client sees). Fetch-joins client + service so the master DTO can read their names
+     * after the session closes without N+1 / LazyInitializationException (bounded by the
+     * max-entries-per-master-service-date cap, but the fetch-join keeps it one query regardless).
+     */
+    @Query(
+        "SELECT e FROM WaitlistEntry e JOIN FETCH e.client JOIN FETCH e.service " +
+            "WHERE e.master.id = :masterId AND e.desiredDate = :desiredDate AND e.status IN :statuses " +
+            "ORDER BY e.createdAt ASC",
+    )
+    fun findMasterQueueForDate(
+        masterId: UUID, desiredDate: LocalDate, statuses: Collection<WaitlistEntryStatus>,
+    ): List<WaitlistEntry>
+
     fun existsByMasterIdAndDesiredDateAndStatus(
         masterId: UUID, desiredDate: LocalDate, status: WaitlistEntryStatus,
     ): Boolean

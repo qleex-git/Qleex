@@ -237,6 +237,38 @@ class WaitlistServiceTest {
     }
 
     @Test
+    fun `getMasterQueueForDate maps FIFO positions, client names and offer status`() {
+        val profile = testMasterProfile()
+        val svc = testMasterService()
+        val date = LocalDate.of(2026, 3, 25)
+
+        val clientA = testUser(id = UUID.fromString("00000000-0000-0000-0000-0000000000a1"), role = Role.CLIENT, name = "Анна")
+        val clientB = testUser(id = UUID.fromString("00000000-0000-0000-0000-0000000000b2"), role = Role.CLIENT, name = "Борис")
+
+        val entryA = WaitlistEntry(client = clientA, master = profile, service = svc, desiredDate = date, expiresAt = Instant.now())
+        setId(entryA, UUID.randomUUID())
+        val entryB = WaitlistEntry(client = clientB, master = profile, service = svc, desiredDate = date, expiresAt = Instant.now())
+        entryB.status = WaitlistEntryStatus.OFFERED
+        entryB.offerExpiresAt = Instant.parse("2026-03-22T11:00:00Z")
+        setId(entryB, UUID.randomUUID())
+
+        // Repo returns FIFO (createdAt ASC); the service just stamps 1-based positions over that order.
+        whenever(repository.findMasterQueueForDate(eq(masterId), eq(date), any())).thenReturn(listOf(entryA, entryB))
+
+        val result = service.getMasterQueueForDate(masterId, date)
+
+        assertEquals(2, result.size)
+        assertEquals(1, result[0].position)
+        assertEquals("Анна", result[0].clientName)
+        assertEquals(WaitlistEntryStatus.ACTIVE, result[0].status)
+        assertEquals("Маникюр", result[0].serviceName)
+        assertEquals(2, result[1].position)
+        assertEquals("Борис", result[1].clientName)
+        assertEquals(WaitlistEntryStatus.OFFERED, result[1].status)
+        assertNotNull(result[1].offerExpiresAt)
+    }
+
+    @Test
     fun `markBookedIfMatching records fill_latency for an offer-driven conversion`() {
         val profile = testMasterProfile()
         val svc = testMasterService()

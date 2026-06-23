@@ -57,6 +57,46 @@ data class WaitlistEntryDto(
     }
 }
 
+/**
+ * T2.1 — the master-facing view of ONE queue entry (who is waiting on me, for what, when). Distinct
+ * from [WaitlistEntryDto] (client-facing, carries master display name): here the master sees the
+ * CLIENT's name/avatar + the FIFO [position]. The client opted into this master's queue, so showing
+ * their name is within the relationship (no extra consent needed); phone/email are NOT exposed.
+ */
+data class MasterWaitlistEntryDto(
+    val id: UUID,
+    val position: Int,
+    val clientId: UUID,
+    val clientName: String?,
+    val clientAvatarUrl: String?,
+    val serviceId: UUID,
+    val serviceName: String,
+    val desiredDate: LocalDate,
+    val desiredTimeFrom: LocalTime?,
+    val desiredTimeTo: LocalTime?,
+    val status: WaitlistEntryStatus,
+    val offerExpiresAt: Instant?,
+    val createdAt: Instant,
+) {
+    companion object {
+        fun from(entry: WaitlistEntry, position: Int) = MasterWaitlistEntryDto(
+            id = entry.id!!,
+            position = position,
+            clientId = entry.client.id!!,
+            clientName = entry.client.name,
+            clientAvatarUrl = entry.client.avatarUrl,
+            serviceId = entry.service.id!!,
+            serviceName = entry.service.name,
+            desiredDate = entry.desiredDate,
+            desiredTimeFrom = entry.desiredTimeFrom,
+            desiredTimeTo = entry.desiredTimeTo,
+            status = entry.status,
+            offerExpiresAt = entry.offerExpiresAt,
+            createdAt = entry.createdAt,
+        )
+    }
+}
+
 data class WaitlistNotificationData(
     val entryId: UUID,
     val clientId: UUID,
