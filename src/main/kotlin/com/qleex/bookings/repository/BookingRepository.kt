@@ -253,6 +253,11 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
         @Param("end") end: Instant,
     ): Long
 
+    // Demand heatmap (#10): the start instants of this master's non-cancelled bookings since :since.
+    // Day-of-week × hour is bucketed in Kotlin in the master's timezone (avoids native AT TIME ZONE).
+    @Query("SELECT b.startsAt FROM Booking b WHERE b.master.id = :masterId AND b.status <> 'CANCELLED' AND b.startsAt >= :since")
+    fun findStartsAtByMasterSince(@Param("masterId") masterId: UUID, @Param("since") since: Instant): List<Instant>
+
     // --- Master growth signals (Продвижение hub) ---
 
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.source = :source")
