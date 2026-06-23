@@ -48,6 +48,9 @@ class ReviewService(
     private val storageService: StorageService,
     private val objectMapper: tools.jackson.databind.ObjectMapper,
     private val clock: Clock,
+    // Trailing default keeps existing positional test construction working (OFF = legacy auto-publish);
+    // Spring injects the real flag bean. Pre-publish review moderation (#3).
+    private val reviewModeration: ReviewModerationFeatureFlag = ReviewModerationFeatureFlag(ReviewModerationProperties()),
 ) {
 
     companion object {
@@ -92,6 +95,13 @@ class ReviewService(
                     master = booking.master,
                     rating = dto.rating,
                     text = dto.text,
+                    // Pre-publish moderation (#3): PENDING_REVIEW when the flag is ON, else APPROVED
+                    // (legacy auto-publish). Public listing + rating cache hard-require APPROVED.
+                    moderationStatus = if (reviewModeration.isEnabled) {
+                        ReviewModerationStatus.PENDING_REVIEW
+                    } else {
+                        ReviewModerationStatus.APPROVED
+                    },
                 )
             )
         } catch (e: org.springframework.dao.DataIntegrityViolationException) {
@@ -118,9 +128,10 @@ class ReviewService(
             emptyList()
         }
 
-        // B-BE-H2: refresh the denormalized rating cache on master_profiles.
-        // New review starts as PENDING — avg won't change until moderation,
-        // but review_count includes pending so we must bump it now.
+        // B-BE-H2: refresh the denormalized rating cache on master_profiles. avg_rating AND
+        // review_count are computed APPROVED-only (refreshRatingCache WHERE moderation_status='APPROVED'),
+        // so an auto-published (APPROVED) review moves them now; a PENDING one (pre-moderation flag ON)
+        // leaves them untouched until an admin approves it and the cache is refreshed again.
         refreshMasterRatingCache(booking.master)
 
         outboxService.publish(DomainEvent.ReviewCreated(booking.id!!, booking.toNotificationData()))

@@ -179,6 +179,36 @@ class ReviewServiceTest {
     }
 
     @Test
+    fun `createReview auto-publishes (APPROVED) when pre-moderation is off (default)`() {
+        val booking = testBooking(BookingStatus.COMPLETED, testMasterProfile())
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        whenever(reviewRepository.save(any<Review>())).thenAnswer { (it.arguments[0] as Review).also { r -> setId(r, reviewId) } }
+
+        reviewService.createReview(clientUser, bookingId, CreateReviewDto(rating = 5))
+
+        verify(reviewRepository).save(argThat<Review> { moderationStatus == ReviewModerationStatus.APPROVED })
+    }
+
+    @Test
+    fun `createReview starts PENDING_REVIEW when pre-moderation is on`() {
+        val moderated = ReviewService(
+            reviewRepository, reviewPhotoRepository, bookingRepository,
+            masterProfileRepository, outboxService, auditService,
+            storageService, tools.jackson.databind.json.JsonMapper.builder().build(), fixedClock,
+            ReviewModerationFeatureFlag(ReviewModerationProperties(enabled = true)),
+        )
+        val booking = testBooking(BookingStatus.COMPLETED, testMasterProfile())
+        whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
+        whenever(reviewRepository.existsByBookingId(bookingId)).thenReturn(false)
+        whenever(reviewRepository.save(any<Review>())).thenAnswer { (it.arguments[0] as Review).also { r -> setId(r, reviewId) } }
+
+        moderated.createReview(clientUser, bookingId, CreateReviewDto(rating = 5))
+
+        verify(reviewRepository).save(argThat<Review> { moderationStatus == ReviewModerationStatus.PENDING_REVIEW })
+    }
+
+    @Test
     fun `createReview throws when booking not found`() {
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.empty())
 
