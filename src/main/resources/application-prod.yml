@@ -97,6 +97,20 @@ app:
       enabled: true          # безбронный чат «Написать»
     realtime:
       enabled: true          # WebSocket realtime (nginx /ws proxy configured ✓)
+  # ── SMS fully OFF — email-only auth for now (2026-06-24) ─────────────────────
+  # No SMS is sent from ANY path. Pinned in the prod profile so it wins over any
+  # PHONE_AUTH_ENABLED / SMSC_RU_ENABLED / PHONE_MANAGEMENT_ENABLED env var (those
+  # only feed the BASE application.yml placeholder; a profile literal overrides it).
+  # Remaining auth: email-OTP + magic-link. Telegram Mini App auth is NOT SMS → unaffected.
+  auth:
+    phone:
+      enabled: false         # phone-OTP login OFF → /auth/phone/* return 404, hidden in UI, SmsSenderStartupValidator disabled
+    senders:
+      smsc-ru:
+        enabled: false        # SMS transport OFF → nothing delivered via SMS even if a path tried
+  phone:
+    management:
+      enabled: false          # no add/change-phone SMS either
   consent:
     # Audit-2026-05-09 finding B1 (BLOCKER, GDPR/152-ФЗ): default false в
     # application.yml пишет analytics events для пользователей с consent=OFF
