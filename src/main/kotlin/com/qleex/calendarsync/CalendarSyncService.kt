@@ -47,7 +47,15 @@ class CalendarSyncService(
                 throw BusinessRuleException("Для CalDAV-календаря нужен адрес коллекции (caldav_url)")
             }
             // SSRF guard: reject internal/loopback/metadata targets before we ever fetch the URL.
-            com.qleex.calendarsync.caldav.CalDavUrlGuard.validate(dto.caldavUrl)
+            // Returns the IDN-normalised host so we can pin the PII-locality decision to it below.
+            val host = com.qleex.calendarsync.caldav.CalDavUrlGuard.validate(dto.caldavUrl)
+            // 152-ФЗ: YANDEX_360 is the ONLY provider treated as RU_RESIDENT (→ may carry client PII on
+            // push). Without this a master could pick provider=YANDEX_360 but point caldavUrl at a foreign
+            // host and leak client name/phone abroad under an RU_RESIDENT locality. Pin it to a real
+            // Yandex host; foreign providers stay FOREIGN regardless of host (no PII pushed).
+            if (dto.provider == CalendarProvider.YANDEX_360 && !CalendarPiiPolicy.isYandexCalDavHost(host)) {
+                throw BusinessRuleException("Для Яндекс 360 адрес CalDAV должен быть на caldav.yandex.ru")
+            }
         }
         if (dto.provider == CalendarProvider.GOOGLE) {
             throw BusinessRuleException("Google-календарь пока не поддерживается (нужен OAuth) — используйте Яндекс 360 или Apple")

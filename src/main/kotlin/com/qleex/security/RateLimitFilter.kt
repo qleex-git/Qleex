@@ -351,6 +351,11 @@ class RateLimitFilter(
         // cap than the 100/min default blunts it as a DoS vector. The plain
         // /public/masters list stays in "default".
         path == "/api/v1/public/masters/availability" -> "masters_availability"
+        // Public testimonial showcase (/reviews marketing page). Anonymous + runs several aggregate
+        // queries + a photo batch load per call → tighter than the 100/min default to blunt DoS
+        // amplification. Fail-OPEN (NOT security-critical): a Redis blip must not take down the public
+        // marketing page.
+        path == "/api/v1/public/reviews/showcase" && method == "GET" -> "public_reviews_showcase"
         else -> "default"
     }
 
@@ -452,6 +457,7 @@ class RateLimitFilter(
         // SECURITY_CRITICAL — failing open during a Redis blip on a
         // loss-tolerant analytics pipe is acceptable.
         "analytics" -> CategoryLimit(20, Duration.ofMinutes(1))
+        "public_reviews_showcase" -> CategoryLimit(20, Duration.ofMinutes(1))
         else -> CategoryLimit(100, Duration.ofMinutes(1))
     }
 }

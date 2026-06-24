@@ -12,5 +12,9 @@ const val MAX_PERIOD_DAYS: Long = 366
  */
 fun requireValidPeriod(from: Instant, to: Instant) {
     require(to.isAfter(from)) { "to must be after from" }
-    require(Duration.between(from, to).toDays() <= MAX_PERIOD_DAYS) { "Period may not exceed $MAX_PERIOD_DAYS days" }
+    // Compare in seconds, not toDays(): toDays() floors, so a 366d-23h span would slip past a
+    // `toDays() <= 366` check and load an extra calendar day beyond the documented maximum.
+    require(Duration.between(from, to).toSeconds() <= MAX_PERIOD_DAYS * 86_400L) {
+        "Period may not exceed $MAX_PERIOD_DAYS days"
+    }
 }

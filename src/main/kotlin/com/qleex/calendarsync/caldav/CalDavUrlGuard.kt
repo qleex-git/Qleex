@@ -1,6 +1,7 @@
 package com.qleex.calendarsync.caldav
 
 import com.qleex.common.exception.BusinessRuleException
+import java.net.IDN
 import java.net.InetAddress
 import java.net.URI
 
@@ -10,15 +11,21 @@ import java.net.URI
  * loopback. This enforces: absolute https, no credentials in the URL, and — crucially — the host must
  * NOT resolve to a private / loopback / link-local / reserved address.
  *
- * Defence-in-depth: validated at connect-time (reject a bad URL before storing) AND the client disables
- * redirect-following (a trusted host can't 302 to an internal target). A residual DNS-rebinding window
- * remains (host resolves public at connect, private at fetch) — fully closing it needs IP pinning in the
- * HTTP layer; documented as a known limitation.
+ * Defence-in-depth: validated at connect-time AND re-validated immediately before every fetch (see
+ * [com.qleex.calendarsync.caldav.CalDavCalendarSyncPort]) so a host can't resolve public at connect then
+ * be repointed to a private/metadata IP before a later scheduled sync; the client also disables
+ * redirect-following (a trusted host can't 302 to an internal target). A sub-request TOCTOU remains (the
+ * HTTP client re-resolves between this check and the socket connect) — fully closing that needs IP
+ * pinning in the HTTP layer.
  */
 object CalDavUrlGuard {
 
-    /** Throws [BusinessRuleException] if the URL is unsafe to fetch. */
-    fun validate(rawUrl: String?) {
+    /**
+     * Validates the URL is safe to fetch and returns its IDN-normalised, lower-cased host. Throws
+     * [BusinessRuleException] if the URL is unsafe. The returned host lets the caller pin a provider's
+     * PII-locality decision to the actual host (see [com.qleex.calendarsync.CalendarPiiPolicy]).
+     */
+    fun validate(rawUrl: String?): String {
         val url = rawUrl?.trim().orEmpty()
         if (url.isEmpty()) throw BusinessRuleException("Адрес CalDAV не указан")
 
@@ -33,14 +40,28 @@ object CalDavUrlGuard {
         val host = uri.host?.lowercase()?.trimEnd('.')
             ?: throw BusinessRuleException("Некорректный хост в адресе CalDAV")
 
+        // IDN/punycode-normalise a Unicode host to its ASCII form BEFORE resolving, so a Unicode-lookalike
+        // host can't read as one string while resolving to a private IP. Pure-ASCII hosts (normal domains,
+        // IPv4/IPv6 literals) are left untouched — IDN.toASCII would choke on IPv6 brackets.
+        val normalizedHost = if (host.any { it.code > 0x7f }) {
+            try {
+                IDN.toASCII(host)
+            } catch (_: IllegalArgumentException) {
+                throw BusinessRuleException("Некорректный хост в адресе CalDAV")
+            }
+        } else {
+            host
+        }
+
         val addresses = try {
-            InetAddress.getAllByName(host)
+            InetAddress.getAllByName(normalizedHost)
         } catch (_: Exception) {
             throw BusinessRuleException("Не удалось разрешить адрес CalDAV-сервера")
         }
         if (addresses.isEmpty() || addresses.any { isReserved(it) }) {
             throw BusinessRuleException("Адрес CalDAV указывает на внутренний или закрытый хост")
         }
+        return normalizedHost
     }
 
     /** True if the address is in a range that must never be fetched from a user-supplied URL. */

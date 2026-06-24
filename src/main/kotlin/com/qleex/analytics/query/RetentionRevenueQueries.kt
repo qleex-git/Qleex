@@ -19,8 +19,16 @@ import java.util.UUID
 class RetentionRevenueQueries(em: EntityManager) : AnalyticsQuerySupport(em) {
 
     fun recoveredKopecksForMaster(masterId: UUID, period: AnalyticsPeriod): Long = queryLong(
-        """SELECT COALESCE(SUM(b.service_price_snapshot_kopecks), 0)
-           FROM retention_reminders rr JOIN bookings b ON b.id = rr.converted_booking_id
+        // Same realized-income blend as MasterIncomeQueries.INCOME: a captured DEPOSIT payment if one
+        // exists, else gross snapshot net of discount. `payments` is UNIQUE(booking_id, role), so the
+        // LEFT JOIN on a captured DEPOSIT row can't fan out. Identical to the old raw-snapshot sum while
+        // payments/discounts are off; stays correct once either ships (was the one income query that
+        // hadn't adopted the blend).
+        """SELECT COALESCE(SUM(COALESCE(p.captured_amount_kopecks,
+                                        b.service_price_snapshot_kopecks - b.discount_amount_kopecks)), 0)
+           FROM retention_reminders rr
+           JOIN bookings b ON b.id = rr.converted_booking_id
+           LEFT JOIN payments p ON p.booking_id = b.id AND p.status = 'CAPTURED' AND p.role = 'DEPOSIT'
            WHERE rr.master_id = ?1 AND b.status = 'COMPLETED'
              AND b.completed_at >= ?2 AND b.completed_at < ?3""".trimIndent(),
         masterId, period.fromInstant, period.toInstant,

@@ -338,6 +338,37 @@ class RateLimitFilterTest {
         assertEquals(429, res2.status, "2nd csv export should be rate-limited (1/hr)")
     }
 
+    @Test
+    fun `public reviews showcase resolves to its own category, not the default bucket`() {
+        assertEquals("public_reviews_showcase", filter.resolveCategory("/api/v1/public/reviews/showcase", "GET"))
+    }
+
+    @Test
+    fun `public reviews showcase returns 429 after 20 requests`() {
+        repeat(20) {
+            val req = MockHttpServletRequest("GET", "/api/v1/public/reviews/showcase")
+            req.remoteAddr = "10.0.0.61"
+            val res = MockHttpServletResponse()
+            filter.doFilter(req, res, MockFilterChain())
+            assertEquals(200, res.status, "Showcase request ${it + 1} should succeed")
+        }
+        val req = MockHttpServletRequest("GET", "/api/v1/public/reviews/showcase")
+        req.remoteAddr = "10.0.0.61"
+        val res = MockHttpServletResponse()
+        filter.doFilter(req, res, MockFilterChain())
+        assertEquals(429, res.status, "21st showcase request should be rate-limited (20/min)")
+    }
+
+    @Test
+    fun `public reviews showcase fails open when Redis is down (public read, not security-critical)`() {
+        whenever(valueOps.increment(any<String>())).thenThrow(RuntimeException("Redis down"))
+        val req = MockHttpServletRequest("GET", "/api/v1/public/reviews/showcase")
+        req.remoteAddr = "10.0.0.62"
+        val res = MockHttpServletResponse()
+        filter.doFilter(req, res, MockFilterChain())
+        assertEquals(200, res.status, "Showcase must fail-OPEN — a Redis blip must not kill the public marketing page")
+    }
+
     // --- Redis failure → fail-closed for security-critical, fail-open for non-critical ---
 
     @Test

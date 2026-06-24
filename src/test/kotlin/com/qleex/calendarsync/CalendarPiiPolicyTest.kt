@@ -30,6 +30,21 @@ class CalendarPiiPolicyTest {
     }
 
     @Test
+    fun `isYandexCalDavHost accepts only Yandex hosts (152-ФЗ PII pin against provider spoofing)`() {
+        // Real Yandex CalDAV hosts → trusted (Yandex controls *.yandex.ru DNS).
+        assertTrue(CalendarPiiPolicy.isYandexCalDavHost("caldav.yandex.ru"))
+        assertTrue(CalendarPiiPolicy.isYandexCalDavHost("CalDAV.Yandex.RU"))
+        assertTrue(CalendarPiiPolicy.isYandexCalDavHost("caldav.yandex.ru."))
+        assertTrue(CalendarPiiPolicy.isYandexCalDavHost("sub.yandex.ru"))
+        // Spoof vectors — these are exactly the PII-leak attempts the gate must reject.
+        assertFalse(CalendarPiiPolicy.isYandexCalDavHost("caldav.icloud.com"))
+        assertFalse(CalendarPiiPolicy.isYandexCalDavHost("attacker.com"))
+        assertFalse(CalendarPiiPolicy.isYandexCalDavHost("caldav.yandex.ru.attacker.com"))
+        assertFalse(CalendarPiiPolicy.isYandexCalDavHost("evil-yandex.ru"))
+        assertFalse(CalendarPiiPolicy.isYandexCalDavHost("yandex.ru.evil.com"))
+    }
+
+    @Test
     fun `every provider resolves to a locality (exhaustive — a new provider must declare residency)`() {
         for (provider in CalendarProvider.entries) {
             // localityFor is exhaustive (no else) → this just guards that the mapping never NPEs and

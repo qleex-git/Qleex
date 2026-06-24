@@ -59,4 +59,17 @@ class VCardClientParserTest {
         assertThrows<BusinessRuleException> { parser.parse(ByteArray(0)) }
         assertThrows<BusinessRuleException> { parser.parse("это не vCard".toByteArray()) }
     }
+
+    @Test
+    fun `caps parsed vCards at MAX_ROWS (heap guard) and flags truncation, kept blocks parse intact`() {
+        // More than MAX_ROWS tiny records: the pre-parse cap must keep clean block boundaries so the
+        // kept cards still parse, cap rows at MAX_ROWS, and flag truncation.
+        val n = CsvClientParser.MAX_ROWS + 5
+        val sb = StringBuilder(n * 48)
+        repeat(n) { i -> sb.append("BEGIN:VCARD\nVERSION:3.0\nFN:Client$i\nTEL:+7900000").append(String.format("%04d", i % 10000)).append("\nEND:VCARD\n") }
+        val res = parser.parse(sb.toString().toByteArray())
+        assertEquals(CsvClientParser.MAX_ROWS, res.rows.size)
+        assertTrue(res.truncated, "a file with more than MAX_ROWS contacts must be flagged truncated")
+        assertEquals("Client0", res.rows[0].name, "the first kept block must parse intact after truncation")
+    }
 }

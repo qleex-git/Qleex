@@ -51,4 +51,12 @@ class CalendarSyncEncryptionServiceTest {
         svc.validateConfig() // must not throw
         assertTrue(svc.isConfigured)
     }
+
+    @Test
+    fun `encrypt and decrypt fail closed when enabled but no key (defence-in-depth)`() {
+        // Even if the @PostConstruct gate were bypassed, an enabled service must never touch plaintext.
+        val svc = CalendarSyncEncryptionService("", syncEnabled = true)
+        assertThrows<IllegalStateException> { svc.encrypt("secret") }
+        assertThrows<IllegalStateException> { svc.decrypt("secret") }
+    }
 }

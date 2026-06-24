@@ -25,7 +25,11 @@ class VCardClientParser {
             throw BusinessRuleException("Файл слишком большой (макс ${CsvClientParser.MAX_FILE_BYTES / 1024 / 1024} МБ)")
         }
 
-        val text = String(stripBom(bytes), StandardCharsets.UTF_8)
+        // Bound heap BEFORE parsing: Ezvcard.parse(...).all() eagerly materialises EVERY vCard in the
+        // input into objects. A file of maximally-small records (BEGIN:VCARD\r\nEND:VCARD ≈ 26 bytes)
+        // within the 5 MB size cap is still ~200k objects. Keep only the first MAX_ROWS+1 blocks so the
+        // parser never builds more (the +1 lets the row loop below still detect/flag truncation).
+        val text = capVCardBlocks(String(stripBom(bytes), StandardCharsets.UTF_8), CsvClientParser.MAX_ROWS + 1)
         val cards = try {
             Ezvcard.parse(text).all()
         } catch (_: Exception) {
@@ -86,6 +90,26 @@ class VCardClientParser {
             rows = rows, totalRows = nonBlank, truncated = truncated, mappedColumns = setOf("VCARD"),
             format = com.qleex.clientnotes.importing.enums.ImportSource.VCARD,
         )
+    }
+
+    /**
+     * Truncate the raw vCard text to at most [maxBlocks] `BEGIN:VCARD` blocks, cutting before the block
+     * that would exceed the cap (a clean block boundary, so the kept blocks parse intact). Prevents
+     * ez-vcard from eagerly building unbounded objects from a tiny-record flood. Returns the input
+     * unchanged when it has [maxBlocks] or fewer blocks.
+     */
+    private fun capVCardBlocks(text: String, maxBlocks: Int): String {
+        val marker = "BEGIN:VCARD"
+        var idx = 0
+        var seen = 0
+        while (seen < maxBlocks) {
+            val next = text.indexOf(marker, idx, ignoreCase = true)
+            if (next < 0) return text // fewer than maxBlocks blocks — keep everything
+            idx = next + marker.length
+            seen++
+        }
+        val cut = text.indexOf(marker, idx, ignoreCase = true)
+        return if (cut < 0) text else text.substring(0, cut)
     }
 
     private fun stripBom(bytes: ByteArray): ByteArray =

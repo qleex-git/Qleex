@@ -21,4 +21,19 @@ class BookingConstraintHelperTest {
         val ex = DataIntegrityViolationException("could not execute statement", rootCause)
         assertFalse(BookingConstraintHelper.isOverlapViolation(ex))
     }
+
+    @Test
+    fun `isStubPhoneRaceViolation — true for the V66 stub unique index, and the two detectors don't cross over`() {
+        val stubViolation = DataIntegrityViolationException(
+            "could not execute statement",
+            RuntimeException("ERROR: duplicate key value violates unique constraint \"uq_users_stub_phone_per_master\""),
+        )
+        val overlapViolation = DataIntegrityViolationException(
+            "could not execute statement",
+            RuntimeException("conflicting key value violates exclusion constraint \"no_master_double_booking\""),
+        )
+        assertTrue(BookingConstraintHelper.isStubPhoneRaceViolation(stubViolation))
+        assertFalse(BookingConstraintHelper.isStubPhoneRaceViolation(overlapViolation))
+        assertFalse(BookingConstraintHelper.isOverlapViolation(stubViolation))
+    }
 }

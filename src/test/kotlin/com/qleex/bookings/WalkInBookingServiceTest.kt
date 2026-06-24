@@ -25,6 +25,7 @@ import com.qleex.users.enums.Role
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -213,6 +214,35 @@ class WalkInBookingServiceTest {
         verify(registrationService, never()).findOrCreateUser(any(), any(), any())
         verify(bookingRepository).saveAndFlush(argThat<Booking> { source == BookingSource.WALK_IN && client.id == clientId })
         assertEquals(1.0, meterRegistry.counter("clients.stub_created", "kind", "phone").count())
+    }
+
+    @Test
+    fun `walk-in by phone with stub-claim ON surfaces a retryable 409 (not 500) when a concurrent stub create wins the race`() {
+        service = buildService(claimProps = StubClaimProperties(enabled = true))
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(eq(AuthProvider.PHONE), eq("+79991234567"), any()))
+            .thenReturn(null)
+        whenever(userRepository.findFirstByCreatedByMasterIdAndStubPhoneE164AndContactKindAndMergedIntoUserIdIsNull(masterId, "+79991234567", ContactKind.STUB))
+            .thenReturn(null)
+        whenever(userRepository.countByCreatedByMasterIdAndContactKindAndMergedIntoUserIdIsNull(masterId, ContactKind.STUB))
+            .thenReturn(0L)
+        whenever(userRepository.save(any<User>())).thenAnswer {
+            val u = it.arguments[0] as User
+            TestIdHelper.setId(u, clientId)
+            u
+        }
+        // The deferred stub INSERT flushes during the booking saveAndFlush; the V66 partial unique index
+        // rejects the loser of a concurrent same-(master, phone) stub create.
+        whenever(bookingRepository.saveAndFlush(any<Booking>())).thenThrow(
+            DataIntegrityViolationException(
+                "could not execute statement",
+                RuntimeException("ERROR: duplicate key value violates unique constraint \"uq_users_stub_phone_per_master\""),
+            ),
+        )
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            service.createWalkIn(masterUser, dto(clientPhone = "89991234567", clientName = "Аня"))
+        }
+        assertTrue(ex.message!!.contains("повторите"), "must surface a retryable conflict, not an opaque 500")
     }
 
     @Test

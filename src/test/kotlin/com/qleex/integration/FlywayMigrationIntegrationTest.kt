@@ -365,6 +365,74 @@ class FlywayMigrationIntegrationTest {
         assertTrue(idx.contains("idx_waitlist_entries_client_id"), "waitlist_entries(client_id) index missing")
     }
 
+    // ── V66 review follow-ups (2026-06-24) ───────────────────────────────
+
+    @Test
+    fun `V66 inbox_notifications type CHECK allows LOW_STOCK (inventory alert no longer rolls back)`() {
+        val def = constraintDef("inbox_notifications_type_check")
+        assertTrue(def != null, "inbox_notifications_type_check constraint missing")
+        assertTrue(
+            def!!.contains("LOW_STOCK"),
+            "LOW_STOCK must be permitted in inbox_notifications.type CHECK; got: $def",
+        )
+    }
+
+    @Test
+    fun `V66 inserting a LOW_STOCK inbox row succeeds`() {
+        // Direct proof of the critical fix: the value LowStockNotifier writes must satisfy the type CHECK.
+        // user_id has a FK to users(id), so seed a throwaway user; the whole probe is rolled back so it
+        // leaves no residue on the shared container.
+        connection.autoCommit = false
+        try {
+            connection.createStatement().use { stmt ->
+                stmt.execute(
+                    "INSERT INTO users (id, role) VALUES ('0badf00d-0000-4000-8000-00000000beef', 'CLIENT')",
+                )
+                val inserted = stmt.executeUpdate(
+                    """
+                    INSERT INTO inbox_notifications (user_id, type, title, body)
+                    VALUES ('0badf00d-0000-4000-8000-00000000beef', 'LOW_STOCK', 'IT_LOW_STOCK', 'x')
+                    """.trimIndent(),
+                )
+                assertTrue(inserted == 1, "LOW_STOCK inbox insert should succeed after V66; got $inserted")
+            }
+        } finally {
+            connection.rollback()
+            connection.autoCommit = true
+        }
+    }
+
+    @Test
+    fun `V66 adds retail_sales client FK, stub-per-master unique, material_consumptions partial unique`() {
+        val fks = querySet(
+            "SELECT conname FROM pg_constraint WHERE contype = 'f' AND conname = 'retail_sales_client_fk'",
+            "conname",
+        )
+        assertTrue(fks.contains("retail_sales_client_fk"), "retail_sales_client_fk FK missing")
+
+        val idx = querySet(
+            "SELECT indexname FROM pg_indexes WHERE schemaname = 'public'",
+            "indexname",
+        )
+        assertTrue(idx.contains("idx_retail_sales_client"), "idx_retail_sales_client missing")
+        assertTrue(idx.contains("uq_users_stub_phone_per_master"), "uq_users_stub_phone_per_master missing")
+        assertTrue(
+            idx.contains("uq_material_consumptions_booking_service"),
+            "uq_material_consumptions_booking_service (partial unique) missing",
+        )
+    }
+
+    private fun constraintDef(name: String): String? {
+        connection.prepareStatement(
+            "SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = ?",
+        ).use { stmt ->
+            stmt.setString(1, name)
+            stmt.executeQuery().use { rs ->
+                return if (rs.next()) rs.getString("def") else null
+            }
+        }
+    }
+
     private fun querySet(sql: String, column: String): Set<String> {
         val result = mutableSetOf<String>()
         connection.prepareStatement(sql).use { stmt ->

@@ -20,15 +20,25 @@ class StubCreationRateLimiter(
 ) {
     companion object {
         const val WINDOW_SECONDS = 60L
+        private const val SWEEP_EVERY = 1000L
     }
 
     private data class Bucket(val windowStart: Instant, val count: Int)
 
     private val buckets = ConcurrentHashMap<UUID, Bucket>()
 
+    // One entry per master that has created a name-only stub (overwritten per call → bounded by master
+    // count, not request count). A cheap periodic sweep (every SWEEP_EVERY calls) drops stale windows so
+    // the footprint tracks ACTIVE masters. ConcurrentHashMap.values().removeIf is concurrency-safe.
+    // (ClientLookupRateLimiter shares this in-memory pattern and could adopt the same sweep.)
+    private val callCount = java.util.concurrent.atomic.AtomicLong(0)
+
     /** True if allowed (and records it); false when the master is over maxNameOnlyStubsPerMinute. */
     fun tryAcquire(masterId: UUID): Boolean {
         val now = Instant.now(clock)
+        if (callCount.incrementAndGet() % SWEEP_EVERY == 0L) {
+            buckets.values.removeIf { now.epochSecond - it.windowStart.epochSecond >= WINDOW_SECONDS }
+        }
         var allowed = false
         // The remapping function runs atomically under the per-key bin lock, so the captured
         // `allowed` flag is set without a race.

@@ -7,6 +7,7 @@ import com.qleex.calendarsync.OutboundCalendarEvent
 import com.qleex.calendarsync.PushResult
 import com.qleex.calendarsync.entity.CalendarSyncAccount
 import com.qleex.calendarsync.enums.CalendarProvider
+import com.qleex.common.exception.BusinessRuleException
 import org.springframework.stereotype.Component
 import java.time.Instant
 import java.time.ZoneId
@@ -48,9 +49,18 @@ class CalDavCalendarSyncPort(
 
     private fun secret(account: CalendarSyncAccount): String = encryption.decrypt(account.secretEncrypted)
 
-    private fun requireUrl(account: CalendarSyncAccount): String =
-        account.caldavUrl?.takeIf { it.isNotBlank() }
+    private fun requireUrl(account: CalendarSyncAccount): String {
+        val url = account.caldavUrl?.takeIf { it.isNotBlank() }
             ?: throw CalDavException("CalDAV account ${account.id} has no collection URL")
+        // Re-validate immediately before each fetch — closes the long DNS-rebinding window (host resolved
+        // public at connect-time, then repointed to a private/metadata IP before a later scheduled sync).
+        try {
+            CalDavUrlGuard.validate(url)
+        } catch (e: BusinessRuleException) {
+            throw CalDavException("CalDAV URL re-validation failed: ${e.message}", e)
+        }
+        return url
+    }
 
     companion object {
         private val CALDAV_PROVIDERS = setOf(

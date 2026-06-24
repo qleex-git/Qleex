@@ -32,4 +32,13 @@ class PeriodGuardTest {
             requireValidPeriod(from, from.plus(MAX_PERIOD_DAYS + 1, ChronoUnit.DAYS))
         }
     }
+
+    @Test
+    fun `rejects a span exceeding the max by less than a day (toDays truncation guard)`() {
+        // 366 days + 1 hour: the old toDays()-based check floored to 366 and wrongly accepted this,
+        // loading an extra calendar day beyond the documented maximum. The seconds-based check rejects it.
+        assertThrows(IllegalArgumentException::class.java) {
+            requireValidPeriod(from, from.plus(MAX_PERIOD_DAYS, ChronoUnit.DAYS).plus(1, ChronoUnit.HOURS))
+        }
+    }
 }

@@ -141,6 +141,12 @@ class WalkInBookingService(
             if (BookingConstraintHelper.isOverlapViolation(ex)) {
                 throw BusinessRuleException("Это время уже занято. Попробуйте другой слот")
             }
+            // V66 race: a concurrent walk-in just created the same master+phone stub (the deferred stub
+            // INSERT flushes here). The unique index prevented a split client history; surface a
+            // retryable 409 — the retry finds the now-committed stub and reuses it.
+            if (BookingConstraintHelper.isStubPhoneRaceViolation(ex)) {
+                throw BusinessRuleException("Клиент с этим телефоном только что добавлен — повторите")
+            }
             throw ex
         }
 

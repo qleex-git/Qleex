@@ -59,7 +59,7 @@ class CalendarSyncEncryptionService(
     }
 
     fun encrypt(plaintext: String): String {
-        val key = secretKey ?: return plaintext // passthrough when no key configured (dev/disabled)
+        val key = secretKey ?: return passthroughOrThrow(plaintext)
         val iv = ByteArray(GCM_IV_LENGTH).also { secureRandom.nextBytes(it) }
         val cipher = Cipher.getInstance(ALGORITHM)
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_LENGTH, iv))
@@ -68,13 +68,28 @@ class CalendarSyncEncryptionService(
     }
 
     fun decrypt(ciphertext: String): String {
-        val key = secretKey ?: return ciphertext // passthrough when no key configured (dev/disabled)
+        val key = secretKey ?: return passthroughOrThrow(ciphertext)
         val combined = Base64.getDecoder().decode(ciphertext)
+        require(combined.size > GCM_IV_LENGTH) { "CalDAV credential ciphertext is too short to be valid" }
         val iv = combined.copyOfRange(0, GCM_IV_LENGTH)
         val encrypted = combined.copyOfRange(GCM_IV_LENGTH, combined.size)
         val cipher = Cipher.getInstance(ALGORITHM)
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_LENGTH, iv))
         return String(cipher.doFinal(encrypted), Charsets.UTF_8)
+    }
+
+    /**
+     * No key configured: passthrough is acceptable ONLY when the feature is disabled (dev / off). If the
+     * feature is enabled we must NEVER read or write a credential in plaintext — fail closed. The
+     * @PostConstruct gate already prevents an enabled-without-key startup; this keeps the invariant
+     * locally enforced even if that gate is ever bypassed.
+     */
+    private fun passthroughOrThrow(value: String): String {
+        check(!syncEnabled) {
+            "calendar-sync is enabled but no encryption-key is configured — refusing to handle a " +
+                "credential in plaintext"
+        }
+        return value
     }
 
     val isConfigured: Boolean get() = secretKey != null

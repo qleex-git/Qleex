@@ -2,6 +2,7 @@ package com.qleex.calendarsync.caldav
 
 import com.qleex.common.exception.BusinessRuleException
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
@@ -47,5 +48,11 @@ class CalDavUrlGuardTest {
     fun `allows a public https host`() {
         // 8.8.8.8 is a public literal → no DNS lookup, not reserved → accepted.
         assertDoesNotThrow { CalDavUrlGuard.validate("https://8.8.8.8/calendars/events/") }
+    }
+
+    @Test
+    fun `returns the normalised host of a valid URL (used to pin PII locality)`() {
+        // Public IP literal → no DNS lookup; validate returns the host the connect path pins on.
+        assertEquals("8.8.8.8", CalDavUrlGuard.validate("https://8.8.8.8/calendars/events/"))
     }
 }

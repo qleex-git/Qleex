@@ -36,6 +36,19 @@ object CalendarPiiPolicy {
     /** Convenience: resolve straight from a provider. */
     fun allowsClientPii(provider: CalendarProvider): Boolean = allowsClientPii(localityFor(provider))
 
+    /**
+     * True if [host] is a Yandex-operated CalDAV host. Only Yandex controls `*.yandex.ru` DNS, so an
+     * attacker cannot present such a host — this is what lets [CalendarProvider.YANDEX_360]'s RU_RESIDENT
+     * locality (and thus client-PII push) be trusted. The connect path rejects a spoofed
+     * `provider=YANDEX_360` paired with a foreign `caldavUrl`. [host] must already be lower-cased/ASCII
+     * (CalDavUrlGuard normalises it). The leading dot in the suffix blocks `evil-yandex.ru` /
+     * `yandex.ru.attacker.com` style lookalikes.
+     */
+    fun isYandexCalDavHost(host: String): Boolean {
+        val h = host.lowercase().trimEnd('.')
+        return h == "caldav.yandex.ru" || h.endsWith(".yandex.ru")
+    }
+
     /** The opaque summary used for any event pushed to a non-RU calendar (no PII). */
     const val OPAQUE_BUSY_SUMMARY: String = "Занято"
 }

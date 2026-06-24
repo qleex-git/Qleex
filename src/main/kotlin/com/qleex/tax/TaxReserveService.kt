@@ -36,7 +36,8 @@ class TaxReserveService(
         const val DEDUCTION_TOTAL_KOPECKS = 1_000_000L // 10 000 ₽ налоговый вычет
         const val ANNUAL_CEILING_KOPECKS = 240_000_000L // 2 400 000 ₽ НПД-лимит
         const val RATE_PERCENT = 4L // 4% с доходов от физлиц
-        const val DISCOUNTED_RATE_PERCENT = 3 // 3% пока действует вычет
+        // NB: the 3% «discounted» rate is NOT a separate knob — it is DERIVED as 4% minus up to 1% covered
+        // by the remaining 10 000 ₽ deduction (see computeReserve). A standalone constant was misleading.
         const val PAYMENT_DAY = 28 // НПД уплачивается до 28-го числа следующего месяца
         private val DEFAULT_ZONE = ZoneId.of("Europe/Moscow")
     }
