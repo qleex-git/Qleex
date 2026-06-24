@@ -9,6 +9,9 @@ plugins {
     kotlin("jvm") version "2.1.10"
     kotlin("plugin.spring") version "2.1.10"
     kotlin("plugin.jpa") version "2.1.10"
+    // Coverage — `./gradlew koverXmlReport` / `koverHtmlReport`. No CI gate yet (the full suite
+    // must be JVM-split first, see docs/TEST_AUDIT.md), but gives an objective local number.
+    id("org.jetbrains.kotlinx.kover") version "0.9.1"
 }
 
 group = "com.qleex"
