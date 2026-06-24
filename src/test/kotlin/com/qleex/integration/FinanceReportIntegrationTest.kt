@@ -95,12 +95,18 @@ class FinanceReportIntegrationTest : AbstractIntegrationTest() {
                 bookingNumber = bookingRepository.nextBookingNumber(),
             ).apply { completedAt = now },
         )
+        // COGS + expense in the current month — exercises cogsByMonth + expensesByMonthAndCategory
+        // (the native month-grouped queries) with real rows so their row casts are verified on PG.
+        materialConsumptionRepository.save(
+            MaterialConsumption(bookingId = null, masterId = setup.masterId, serviceId = null, materialCostKopecks = 5_000, consumedAt = now),
+        )
+        expenseService.createExpense(setup.masterUser, UpsertExpenseDto(ExpenseCategory.RENT, 30_000, now))
 
         val series = financeReportService.monthlyNet(setup.masterUser, 3)
 
         assertEquals(3, series.size) // dense, zero-filled
         val current = series.first { it.month == YearMonth.now(ZoneOffset.UTC).toString() }
         assertEquals(150_000, current.incomeKopecks)
-        assertEquals(150_000, current.netProfitKopecks)
+        assertEquals(115_000, current.netProfitKopecks) // 150000 − 5000 COGS − 30000 expense
     }
 }

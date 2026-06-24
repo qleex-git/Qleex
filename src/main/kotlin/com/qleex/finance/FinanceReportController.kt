@@ -4,10 +4,13 @@ import com.qleex.common.response.ApiResponse
 import com.qleex.finance.dto.MonthlyPnlPointDto
 import com.qleex.finance.dto.ProfitLossDto
 import com.qleex.users.entity.User
+import jakarta.validation.constraints.Max
+import jakarta.validation.constraints.Min
 import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.validation.annotation.Validated
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -15,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController
 import java.time.Instant
 
 /** #11 финмодуль — P&L report. Gated by app.finance.expenses.enabled (404 when off). */
+@Validated
 @RestController
 @RequestMapping("/api/v1/app/masters/me/finance")
 @PreAuthorize("hasRole('MASTER')")
@@ -34,7 +38,7 @@ class FinanceReportController(
     @GetMapping("/pnl/monthly")
     fun monthly(
         @AuthenticationPrincipal user: User,
-        @RequestParam(defaultValue = "12") months: Int,
+        @RequestParam(defaultValue = "12") @Min(1) @Max(24) months: Int,
     ): ResponseEntity<ApiResponse<List<MonthlyPnlPointDto>>> =
         ResponseEntity.ok(ApiResponse.success(financeReportService.monthlyNet(user, months)))
 }
