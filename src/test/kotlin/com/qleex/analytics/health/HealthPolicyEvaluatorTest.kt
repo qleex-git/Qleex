@@ -19,13 +19,14 @@ class HealthPolicyEvaluatorTest {
     private fun zeroFacts(
         burstActors: Long = 0,
         auditChainTampered: Long = 0,
+        outboxOldestMinutes: Double? = null,
     ): HealthFactCollector.HealthFacts =
         HealthFactCollector.HealthFacts(
             stuckCreatingPayments = 0,
             stuckPendingPayments = 0,
             stuckAuthorizedPayments = 0,
             outboxBacklog = 0,
-            outboxOldestMinutes = null,
+            outboxOldestMinutes = outboxOldestMinutes,
             unconfirmedStaleBookings = 0,
             failedDeliveries24h = 0,
             pendingPayouts = 0,
@@ -92,5 +93,32 @@ class HealthPolicyEvaluatorTest {
         // Confirms the breach indicator participates in overall rollup.
         val result = evaluator.evaluate(zeroFacts(auditChainTampered = 1))
         assertEquals(AlertSeverity.CRITICAL, result.status)
+    }
+
+    // Regression — a stale outbox used to flip overall status to CRITICAL WITHOUT a matching indicator
+    // (it was the only severity source kept out of `indicators`), so the admin dashboard rendered
+    // "Критические проблемы" with no detail. It is now a first-class indicator.
+
+    @Test
+    fun `stale outbox surfaces an outbox_oldest_minutes CRITICAL indicator AND drives overall CRITICAL`() {
+        val result = evaluator.evaluate(zeroFacts(outboxOldestMinutes = 7.0)) // default crit threshold = 5.0
+        val ind = result.indicators.single { it.name == "outbox_oldest_minutes" }
+        assertEquals(AlertSeverity.CRITICAL, ind.severity)
+        assertEquals(AlertSeverity.CRITICAL, result.status)
+    }
+
+    @Test
+    fun `an overall CRITICAL status always has a non-healthy indicator to explain it`() {
+        // The actual bug: a critical status must never be 'unexplained' on the dashboard.
+        val result = evaluator.evaluate(zeroFacts(outboxOldestMinutes = 9.0))
+        assertEquals(AlertSeverity.CRITICAL, result.status)
+        assertEquals(true, result.indicators.any { it.severity != AlertSeverity.HEALTHY })
+    }
+
+    @Test
+    fun `a fresh outbox keeps the outbox_oldest_minutes indicator HEALTHY`() {
+        val ind = evaluator.evaluate(zeroFacts(outboxOldestMinutes = 1.0))
+            .indicators.single { it.name == "outbox_oldest_minutes" }
+        assertEquals(AlertSeverity.HEALTHY, ind.severity)
     }
 }

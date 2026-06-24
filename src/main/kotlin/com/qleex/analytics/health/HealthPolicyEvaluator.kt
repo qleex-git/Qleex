@@ -31,17 +31,19 @@ class HealthPolicyEvaluator(private val props: HealthPolicyProperties) {
             // Phase A4 — audit hash-chain breach (AuditHashVerifier hits).
             // warn==crit==1 means any breach is immediately CRITICAL.
             indicator("audit_chain_tampered_7d", facts.auditChainTamperedRecent, props.auditChainTamperedWarning, props.auditChainTamperedCritical),
+            // Outbox oldest-age: critical-only (no warning band → warn==crit threshold). Surfaced as a
+            // first-class indicator so a CRITICAL status is always EXPLAINED on the dashboard. Previously
+            // this was the ONLY severity source kept OUT of `indicators`, so a stale outbox flipped the
+            // overall status to critical while the UI's indicator list stayed empty → the admin dashboard
+            // showed "Критические проблемы" with no detail. `null` age → 0 (healthy).
+            outboxAgeIndicator(facts.outboxOldestMinutes, props.outboxAgeMinutesCritical),
         )
 
-        // Outbox age is a special case: only critical (no warning level)
-        val outboxAgeSeverity = if (facts.outboxOldestMinutes != null &&
-            facts.outboxOldestMinutes >= props.outboxAgeMinutesCritical) CRITICAL else HEALTHY
-
-        val allSeverities = indicators.map { it.severity } + outboxAgeSeverity
-
+        // Overall status derives PURELY from the indicators above → it can never be critical/warning
+        // without a matching indicator the dashboard can render.
         val overallStatus = when {
-            allSeverities.any { it == CRITICAL } -> CRITICAL
-            allSeverities.any { it == WARNING } -> WARNING
+            indicators.any { it.severity == CRITICAL } -> CRITICAL
+            indicators.any { it.severity == WARNING } -> WARNING
             else -> HEALTHY
         }
 
@@ -64,6 +66,21 @@ class HealthPolicyEvaluator(private val props: HealthPolicyProperties) {
             value = value,
             threshold = warnThreshold.toLong(),
             severity = severity,
+        )
+    }
+
+    /**
+     * Outbox oldest-age is Double minutes (the Long [indicator] helper can't take it) → a CRITICAL-only
+     * indicator (no warning band). Severity uses the exact Double `>=` comparison; value/threshold are
+     * truncated to whole minutes for display. `null` (empty outbox) → 0 → healthy.
+     */
+    private fun outboxAgeIndicator(oldestMinutes: Double?, critMinutes: Double): HealthIndicator {
+        val age = oldestMinutes ?: 0.0
+        return HealthIndicator(
+            name = "outbox_oldest_minutes",
+            value = age.toLong(),
+            threshold = critMinutes.toLong(),
+            severity = if (age >= critMinutes) CRITICAL else HEALTHY,
         )
     }
 }
