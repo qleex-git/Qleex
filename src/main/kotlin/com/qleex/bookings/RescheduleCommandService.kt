@@ -59,6 +59,9 @@ class RescheduleCommandService(
     // Trailing-default (Spring injects the @Component; positional test constructions ending at
     // clock stay valid). feature #13 — anti-burnout daily-cap reject on the client reschedule path.
     private val bookingDailyCapGuard: BookingDailyCapGuard? = null,
+    // feature #1 «Депозит по риску» — re-evaluate risk on reschedule (replaces the flat-percent TODO).
+    // Trailing-default; null = app.deposit.risk.enabled off → flat percent (unchanged behaviour).
+    private val depositRiskService: com.qleex.deposit.DepositRiskService? = null,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -79,10 +82,15 @@ class RescheduleCommandService(
         // reschedule nets zero; only a reschedule INTO a different already-full day is rejected.
         bookingDailyCapGuard?.assertWithinDailyCap(master, dto.startsAt, excludeBookingId = booking.id)
 
+        // feature #1 — re-evaluate deposit risk for the NEW slot BEFORE cancelling the original, so this
+        // reschedule's own cancellation can't feed back into the client's reputation counts. No-op (null)
+        // when the flag is off → the successor keeps the flat percent.
+        val depositRisk = depositRiskService?.evaluate(requireNotNull(user.id), requireNotNull(master.id), dto.startsAt)
+
         val isLate = cancelOriginalForReschedule(booking, master, now)
 
         val newBooking = createReplacementBooking(
-            user, booking, master, service, dto, dto.startsAt.plusSeconds(totalDurationSeconds), totalPriceKopecks, oldServiceItems,
+            user, booking, master, service, dto, dto.startsAt.plusSeconds(totalDurationSeconds), totalPriceKopecks, oldServiceItems, depositRisk,
         )
 
         val depositResult = initiateFunding(newBooking)
@@ -199,6 +207,7 @@ class RescheduleCommandService(
         endsAt: Instant,
         totalPriceKopecks: Long,
         oldServiceItems: List<BookingServiceItem>,
+        depositRisk: com.qleex.deposit.DepositRiskDecision?,
     ): Booking {
         val autoConfirm = service.autoConfirm
         val newBooking = try {
@@ -213,11 +222,13 @@ class RescheduleCommandService(
                     source = com.qleex.bookings.enums.BookingSource.REBOOK,
                     paymentMode = oldBooking.paymentMode,
                     servicePriceSnapshotKopecks = totalPriceKopecks,
-                    // TODO(deposit-risk #1): when app.deposit.risk.enabled is flipped ON before a prod
-                    // launch, re-evaluate DepositRiskService here (or copy the old booking's risk_level/
-                    // recommended_deposit_percent) — a rescheduled HIGH-risk booking currently loses the
-                    // signal + reverts to the flat deposit %. Harmless while the flag is OFF.
-                    depositPercentSnapshot = paymentFlowProperties.depositPercent,
+                    // feature #1 — carry the re-evaluated risk onto the successor (was a flat-percent
+                    // TODO). depositRisk is null when the flag is off → flat percent, behaviour unchanged.
+                    // The charge itself stays gated by app.payments.enabled.
+                    depositPercentSnapshot = depositRisk?.recommendedDepositPercent ?: paymentFlowProperties.depositPercent,
+                    riskLevel = depositRisk?.riskLevel,
+                    depositRequired = depositRisk?.depositRequired,
+                    recommendedDepositPercent = depositRisk?.recommendedDepositPercent,
                     rescheduleCount = oldBooking.rescheduleCount + 1,
                     bookingNumber = bookingRepository.nextBookingNumber(),
                 )
