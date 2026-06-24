@@ -75,12 +75,16 @@ class HealthPolicyEvaluator(private val props: HealthPolicyProperties) {
      * truncated to whole minutes for display. `null` (empty outbox) → 0 → healthy.
      */
     private fun outboxAgeIndicator(oldestMinutes: Double?, critMinutes: Double): HealthIndicator {
-        val age = oldestMinutes ?: 0.0
+        // Compare on whole-minute Longs so the dashboard's displayed value/threshold can NEVER look
+        // inconsistent with the computed severity (a fractional threshold is floored to whole minutes).
+        // For the default 5.0 this is identical to the original Double `>=` at integer minutes.
+        val ageMin = (oldestMinutes ?: 0.0).toLong()
+        val critMin = critMinutes.toLong()
         return HealthIndicator(
             name = "outbox_oldest_minutes",
-            value = age.toLong(),
-            threshold = critMinutes.toLong(),
-            severity = if (age >= critMinutes) CRITICAL else HEALTHY,
+            value = ageMin,
+            threshold = critMin,
+            severity = if (ageMin >= critMin) CRITICAL else HEALTHY,
         )
     }
 }

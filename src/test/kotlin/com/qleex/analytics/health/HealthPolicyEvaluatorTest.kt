@@ -121,4 +121,11 @@ class HealthPolicyEvaluatorTest {
             .indicators.single { it.name == "outbox_oldest_minutes" }
         assertEquals(AlertSeverity.HEALTHY, ind.severity)
     }
+
+    @Test
+    fun `a null (empty) outbox age keeps the outbox_oldest_minutes indicator HEALTHY`() {
+        val ind = evaluator.evaluate(zeroFacts(outboxOldestMinutes = null))
+            .indicators.single { it.name == "outbox_oldest_minutes" }
+        assertEquals(AlertSeverity.HEALTHY, ind.severity)
+    }
 }
