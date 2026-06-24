@@ -1,6 +1,6 @@
 # Qleex Backend
 
-**Current version: `1.5.0`** ([CHANGELOG](CHANGELOG.md))
+**Current version: `1.6.0`** ([CHANGELOG](CHANGELOG.md))
 
 [![Backend CI](https://github.com/qleex-git/Qleex/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/qleex-git/Qleex/actions/workflows/backend-ci.yml)
 [![release-please](https://github.com/qleex-git/Qleex/actions/workflows/release-please.yml/badge.svg)](https://github.com/qleex-git/Qleex/actions/workflows/release-please.yml)

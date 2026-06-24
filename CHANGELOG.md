@@ -13,6 +13,50 @@ _No unreleased changes._
 
 ---
 
+## [1.6.0] - 2026-06-25
+
+Consolidated June release (release-please CI was down since May — this is a manual cut).
+Highlights below; full detail in the git log `v1.5.0..v1.6.0`. Migrations V48 → V67.
+
+### Features
+
+- **Master finance module** — P&L report (income + retail − COGS − expenses), operations
+  journal («касса»), salon payroll (per-staff statements), MoM deltas, individual-master
+  occupancy KPI, monthly net-profit trend.
+- **Inventory / stock ledger** — per-service BOM → auto-COGS → true margin, weighted-average
+  receive, suppliers + purchase history, low-stock inbox alerts.
+- **Off-platform calendar (free CRM)** — phone-stub clients, CSV/vCard/xlsx import + undo,
+  master-side recurring & multi-day bookings, waitlist queue + manual offer, CalDAV
+  calendar-sync (152-ФЗ PII policy), registration-time stub claim («Вы [имя]?»).
+- **Moderation** — `unblock` a BLOCKED master profile (BLOCKED → APPROVED); pre-publish review
+  moderation flag; public platform-wide testimonial showcase endpoint.
+- Tax piggy-bank calculator; AI-content studio (template provider behind an LLM seam); manual
+  cash abonement issue; deposit-by-risk engine (charge gated by the payments flag);
+  FULLY_BOOKED day-state + per-master daily booking cap; recurring weekly breaks.
+- **Versioned credential encryption** — rotatable keys for calendar-sync + payouts.
+
+### Bug Fixes
+
+- **Sessions** — dedupe «Активные сессии» to one row per device (was growing on every login).
+- **Reminders** — isolate per-booking failures in the 24h batch (one failure no longer starves
+  the rest of the batch).
+- **Outbox handlers** — take entity ids from the payload, not the outbox-event UUID (fixed
+  inventory deduction + inbox deep-links being prod no-ops).
+- **Finance** — kill MATERIALS-vs-COGS double-count; clamp P&L period to ≤366d; payroll
+  dup-statement / salary-cap / upsert-race fixes.
+- Deposit risk re-evaluated on reschedule; `VersionedSecretCipher.decrypt` throws on malformed
+  input; admin outbox-age surfaced as a first-class health indicator.
+
+### Performance
+
+- Partial index for the налог-копилка revenue SUM.
+
+### Changed
+
+- SMS disabled entirely — email-only auth for now.
+
+---
+
 ## [1.5.0] - 2026-05-05
 
 Pre-launch infrastructure hardening + audit closure + payments-flag centralization.
