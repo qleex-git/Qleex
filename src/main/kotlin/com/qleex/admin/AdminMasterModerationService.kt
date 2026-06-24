@@ -208,10 +208,11 @@ class AdminMasterModerationService(
     }
 
     /**
-     * Any non-BLOCKED → BLOCKED (permanent). Cancels the master's future
-     * non-terminal bookings via the standard admin-cancel path (clients get the
-     * normal cancellation notification), then notifies the master. 409 if already
-     * BLOCKED.
+     * Any non-BLOCKED → BLOCKED. Cancels the master's future non-terminal
+     * bookings via the standard admin-cancel path (clients get the normal
+     * cancellation notification), then notifies the master. 409 if already
+     * BLOCKED. Reversible via [unblock] (BLOCKED → APPROVED) — the cancelled
+     * bookings are NOT restored on unblock.
      */
     @Transactional
     @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug", "any-master-slots"], allEntries = true)
@@ -270,6 +271,42 @@ class AdminMasterModerationService(
         notifyBestEffort {
             notificationService.notifyMasterProfileBlocked(master.user.telegramMasterChatId, note)
         }
+        return AdminMasterModerationDto.from(master)
+    }
+
+    /**
+     * BLOCKED → APPROVED — reverses a block, restoring the master to the public
+     * catalogue and clearing the moderation reason. Row-locked; 409 if the
+     * profile is not currently BLOCKED. Previously-cancelled bookings are NOT
+     * restored (clients were already notified) — the master rebuilds their own
+     * schedule. The reason is recorded in the audit chain and the master is
+     * notified that their profile is live again.
+     */
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug", "any-master-slots"], allEntries = true)
+    fun unblock(masterId: UUID, reason: String, actor: User, request: HttpServletRequest): AdminMasterModerationDto {
+        val note = reason.trim()
+        if (note.length < 5) throw BusinessRuleException("Причина должна быть не менее 5 символов")
+        val master = masterRepository.findByIdForUpdate(masterId)
+            .orElseThrow { NotFoundException("Master profile not found") }
+        if (master.moderationStatus != MasterModerationStatus.BLOCKED) {
+            throw BusinessRuleException("Профиль не заблокирован (текущий статус: ${master.moderationStatus.name})")
+        }
+        val old = master.moderationStatus.name
+        master.moderationStatus = MasterModerationStatus.APPROVED
+        master.moderationReasonCategory = null
+        master.moderationReasonNote = null
+        master.moderatedAt = clock.instant()
+        master.moderatedBy = actor.id
+        master.updatedAt = clock.instant()
+        masterRepository.save(master)
+
+        adminAuditService.logDangerousAction(
+            action = "UNBLOCK_MASTER_PROFILE", actor = actor, request = request,
+            entityType = "MASTER_PROFILE", entityId = masterId.toString(),
+            reason = note, oldValue = old, newValue = master.moderationStatus.name,
+        )
+        notifyBestEffort { notificationService.notifyMasterProfileUnblocked(master.user.telegramMasterChatId) }
         return AdminMasterModerationDto.from(master)
     }
 

@@ -14,7 +14,8 @@ package com.qleex.masters.enums
  *   PENDING  approve    -> APPROVED   (public)
  *   PENDING  reject     -> REJECTED   (category + note shown to master)
  *   REJECTED edit+save  -> PENDING    (auto-resubmit)
- *   any      block      -> BLOCKED    (permanent; cancels future bookings)
+ *   any      block      -> BLOCKED    (cancels future bookings; reversible via unblock)
+ *   BLOCKED  unblock     -> APPROVED   (cancelled bookings are NOT restored)
  */
 enum class MasterModerationStatus {
     PENDING,

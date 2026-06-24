@@ -558,6 +558,16 @@ class AdminController(
     ): ResponseEntity<ApiResponse<com.qleex.admin.dto.AdminMasterModerationDto>> =
         ResponseEntity.ok(ApiResponse.success(adminMasterModerationService.block(masterId, dto, actor, request)))
 
+    @PostMapping("/masters/{masterId}/unblock")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_MASTERS')")
+    fun unblockMaster(
+        @PathVariable masterId: UUID,
+        @Valid @RequestBody dto: AdminActionDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<com.qleex.admin.dto.AdminMasterModerationDto>> =
+        ResponseEntity.ok(ApiResponse.success(adminMasterModerationService.unblock(masterId, dto.reason, actor, request)))
+
     // --- Service Categories ---
 
     @GetMapping("/services/uncategorized")

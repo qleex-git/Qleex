@@ -258,6 +258,47 @@ class AdminMasterModerationServiceTest {
         verify(masterRepository, never()).save(any())
     }
 
+    // ── unblock ──────────────────────────────────────────────────────────────
+
+    @Test
+    fun `unblock transitions BLOCKED to APPROVED clearing reason and notifying`() {
+        val m = master(MasterModerationStatus.BLOCKED).apply {
+            moderationReasonCategory = ModerationRejectionCategory.SUSPECTED_FRAUD
+            moderationReasonNote = "was blocked"
+        }
+        whenever(masterRepository.findByIdForUpdate(masterId)).thenReturn(Optional.of(m))
+        whenever(masterRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        val dto = service.unblock(masterId, "appeal approved", actor, request)
+
+        assertEquals(MasterModerationStatus.APPROVED, m.moderationStatus)
+        assertNull(m.moderationReasonCategory)
+        assertNull(m.moderationReasonNote)
+        assertEquals(actor.id, m.moderatedBy)
+        assertEquals("APPROVED", dto.moderationStatus)
+        verify(notificationService).notifyMasterProfileUnblocked(12345L)
+        verify(adminAuditService).logDangerousAction(
+            action = eq("UNBLOCK_MASTER_PROFILE"), actor = any(), request = any(),
+            entityType = eq("MASTER_PROFILE"), entityId = eq(masterId.toString()),
+            reason = any(), oldValue = eq("BLOCKED"), newValue = eq("APPROVED"),
+        )
+    }
+
+    @Test
+    fun `unblock on a non-BLOCKED profile is a 409 illegal transition`() {
+        val m = master(MasterModerationStatus.APPROVED)
+        whenever(masterRepository.findByIdForUpdate(masterId)).thenReturn(Optional.of(m))
+
+        assertThrows(BusinessRuleException::class.java) { service.unblock(masterId, "restore please", actor, request) }
+        verify(masterRepository, never()).save(any())
+    }
+
+    @Test
+    fun `unblock with a too-short reason is rejected before loading the profile`() {
+        assertThrows(BusinessRuleException::class.java) { service.unblock(masterId, "no", actor, request) }
+        verify(masterRepository, never()).findByIdForUpdate(any())
+    }
+
     @Test
     fun `a notification failure does not abort the moderation transition`() {
         val m = master(MasterModerationStatus.PENDING)

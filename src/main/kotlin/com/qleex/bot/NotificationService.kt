@@ -576,6 +576,18 @@ class NotificationService(
         log.debug("Notified master (chatId={}) about profile block", masterChatId)
     }
 
+    fun notifyMasterProfileUnblocked(masterChatId: Long?) {
+        val text = """
+            ✅ <b>Профиль разблокирован</b>
+
+            Профиль снова виден клиентам — можно принимать записи. Ранее отменённые записи не восстановлены, при необходимости создайте их заново.
+
+            ${cta("Открыть профиль", deepLinkBuilder.masterProfileHome())}
+        """.trimIndent()
+        sendToMaster(masterChatId, text)
+        log.debug("Notified master (chatId={}) about profile unblock", masterChatId)
+    }
+
     /** Account frozen (status → SUSPENDED): profile hidden, no new bookings, reversible. */
     fun notifyMasterProfileSuspended(masterChatId: Long?, reason: String) {
         val text = """
