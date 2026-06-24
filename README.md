@@ -8,7 +8,7 @@
 Kotlin + Spring Boot 4 backend для платформы мгновенной записи к бьюти-мастерам.
 API-first: один backend обслуживает Telegram Mini App, Web, Android, iOS, Admin и Support.
 
-**Количественно (2026-05):** 894 Kotlin-файлов · 36 пакетов · 303 тест-класса · 47 Flyway-миграций · 358 RBAC-защищённых endpoint-ов · 33 scheduler-а под единым executor-ом.
+**Количественно (2026-06):** 1331 Kotlin-файл · 43 пакета · 537 тест-классов · 66 Flyway-миграций (latest `V67`) · 350+ RBAC-защищённых endpoint-ов · 33 scheduler-а под единым executor-ом.
 
 > **Offline Settlement Mode**: payments rail OFF by default (`app.payments.enabled=false`).
 > Бронирования создаются без депозита, оплата — наличными между клиентом и мастером.
@@ -19,6 +19,7 @@ API-first: один backend обслуживает Telegram Mini App, Web, Andro
 
 ## Содержание
 
+- [Что нового (June 2026)](#что-нового-june-2026)
 - [Что нового (May 2026)](#что-нового-may-2026)
 - [Стек](#стек)
 - [Быстрый старт](#быстрый-старт)
@@ -32,6 +33,29 @@ API-first: один backend обслуживает Telegram Mini App, Web, Andro
 - [Тесты](#тесты)
 - [Операции](#операции)
 - [Лицензия](#лицензия)
+
+---
+
+## Что нового (June 2026)
+
+Консолидированный июньский релиз [`1.6.0`](CHANGELOG.md) (release-please CI лежал с мая — это ручной cut).
+Миграции V48 → V67. Все новые продуктовые фичи — за feature-флагами и **default-OFF** (dark-launch).
+
+| Дата | Что | Где |
+|---|---|---|
+| 2026-06 | **Master finance module** — P&L (income + retail − COGS − expenses), журнал-касса, salon-payroll (per-staff statements), MoM-дельты, individual occupancy KPI, monthly net-profit trend. V62/V63/V64 | `com.qleex.finance/`, `V62__expense_entries`, `V63__payroll`, `V64__payroll_hardening` |
+| 2026-06 | **Inventory / stock ledger** — per-service BOM → авто-COGS → истинная маржа, weighted-average приёмка, поставщики + история закупа, low-stock inbox-alerts, retail-продажи. V45/V47/V51/V53/V56/V57/V59/V60 | `com.qleex.inventory/`, `V45__inventory_items_and_bom` … `V60__retail_sales` |
+| 2026-06 | **Off-platform calendar (бесплатный CRM)** — phone-stub клиенты, CSV/vCard/xlsx импорт + undo, мастер-recurring & multi-day записи, waitlist-очередь + manual offer, CalDAV calendar-sync (152-ФЗ PII-policy), registration-time stub-claim «Вы [имя]?». V43/V46/V48/V54/V58 | `com.qleex.clientnotes/`, `com.qleex.waitlist/`, `com.qleex.calendarsync/`, `V43__off_platform_client_model`, `V54__calendar_sync` |
+| 2026-06 | **Moderation unblock** — `unblock` BLOCKED-профиля мастера (BLOCKED → APPROVED) + DRAFT-state с пересчётом completeness; pre-publish review-moderation flag; публичный platform-wide testimonial showcase. V67 | `masters/`, `reviews/`, `V67__master_moderation_draft` |
+| 2026-06 | **Deposit «по риску»** — детерминированный risk-движок (no-show/late-cancel/new-to-master → HIGH/MEDIUM/LOW + deposit%), reliability-сигнал на CRM-карточке; charge gated `app.payments.enabled`. V49/V50 | `com.qleex.deposit/`, `V49__master_max_bookings_per_day`, `V50__booking_deposit_risk` |
+| 2026-06 | **Налоговая копилка** — отображаемый НПД-резерв (калькулятор, без custody денег); partial index для revenue SUM. V55/V61 | `com.qleex.tax/`, `V55__tax_profiles`, `V61__bookings_master_completed_starts_idx` |
+| 2026-06 | **AI-контент-студия** — caption-генератор за provider-портом (LLM-сейм, template-провайдер по умолчанию) | `com.qleex.content/` |
+| 2026-06 | **FULLY_BOOKED day-state + анти-выгорание** — per-master дневной лимит записей (`effectiveDailyBookingCap`) + recurring weekly breaks (lazy slot-subtraction). V49/V65 | `bookings/`, `V49__master_max_bookings_per_day`, `V65__master_recurring_breaks` |
+| 2026-06 | **Versioned credential encryption** — ротируемые ключи (calendar-sync + payouts), dual-format GCM-tag-disambiguated decrypt | `security/VersionedSecretCipher.kt` |
+| 2026-06 | **Bug fixes** — session-dedup «Активные сессии» (по device); изоляция per-booking сбоев в 24h reminder-батче; outbox-handler берёт entity-id из payload, не из outbox-event UUID (фикс no-op inventory deduction + inbox deep-links); MATERIALS-vs-COGS double-count в P&L; admin outbox-age как health-indicator | `sessions`, `notifications/`, `common/outbox/`, `finance/`, `admin/` |
+| 2026-06 | **SMS отключён полностью** — email-only auth (phone-OTP `404`, SMSC off) | `application-prod.yml` |
+
+См. полный список в [CHANGELOG.md](CHANGELOG.md) (`[1.6.0]`).
 
 ---
 
@@ -57,7 +81,7 @@ API-first: один backend обслуживает Telegram Mini App, Web, Andro
 | Компонент | Версия |
 |---|---|
 | Kotlin | 2.1.10, JVM target 23 (JDK 25 supported) |
-| Spring Boot | 4.0.3 |
+| Spring Boot | 4.0.6 |
 | Spring Framework | 7.0.5 |
 | Gradle | 9.3.1 |
 | PostgreSQL | 18 (PostGIS 3.6, порт 5433 в Docker) |
@@ -102,14 +126,14 @@ PostgreSQL на `localhost:5433`, Redis на `localhost:6379`.
 ```
 
 Приложение стартует на `http://localhost:8080`.
-Flyway автоматически применяет миграции V1–V12 при старте.
+Flyway автоматически применяет миграции V1–V67 при старте.
 
 ### 4. Сборка и тесты
 
 ```bash
 ./gradlew build              # сборка + тесты
 ./gradlew build -x test      # без тестов
-./gradlew test               # unit тесты (264+ тест-классов, ~7 мин)
+./gradlew test               # unit тесты (537 тест-классов, ~7 мин)
 ./gradlew integrationTest    # integration тесты (Testcontainers + Docker)
 ./gradlew ktlintCheck        # lint (import ordering, no wildcards)
 ./gradlew ktlintFormat       # auto-fix lint
@@ -313,7 +337,7 @@ GET    /api/v1/support/tickets                     # Тикеты поддерж
 ## Структура пакетов
 
 ```
-com/qleex/                              894 Kotlin-файлов, 36 пакетов
+com/qleex/                              1331 Kotlin-файл, 43 пакета
 ├── admin/           — ADMIN эндпоинты, салоны, toggle featured, fee promotion
 ├── analytics/       — Трекинг событий, агрегация, аналитика, alerting
 ├── audit/           — Append-only лог действий
@@ -326,10 +350,11 @@ com/qleex/                              894 Kotlin-файлов, 36 пакето
 │   └── telegram/    — Telegram Deep-Link auth
 ├── bookings/        — Бронирования, статусы, слоты, reschedule, recurring
 ├── bot/             — Telegram Bot: dual polling, уведомления, напоминания, leader election
+├── calendarsync/    — CalDAV two-way calendar sync (Yandex360/Apple/generic) + 152-ФЗ PII-policy (flag-OFF)
 ├── chaos/           — Chaos drill — fault injection harness для production resilience tests
 ├── chat/            — Per-booking чат (threads, cursor-based) + team chat (salon)
 ├── cities/          — CityRegistry + SypexGeo IP → city lookup (I51 dark-launch)
-├── clientnotes/     — CRM: заметки, теги, алерты клиентов
+├── clientnotes/     — CRM: заметки, теги, алерты клиентов, импорт базы, stub-клиенты
 ├── common/
 │   ├── config/      — CacheConfig (Redis), FlywayConfig, AsyncConfig (bounded auditExecutor + verificationExecutor)
 │   ├── exception/   — GlobalExceptionHandler, NotFoundException, BusinessRuleException
@@ -339,8 +364,12 @@ com/qleex/                              894 Kotlin-файлов, 36 пакето
 │   └── response/    — ApiResponse<T>, ErrorCode
 ├── config/          — OpenApiConfig, WebMvcConfig
 ├── consent/         — GDPR consent management (processing control + analytics enforcement)
+├── content/         — AI-контент-студия: caption-генератор за provider-портом (LLM-сейм, flag-OFF)
+├── demand/          — Demand heatmap — плотность записей по day×hour (Tier 2 #10, flag-OFF)
+├── deposit/         — Депозит «по риску» — детерминированный risk-движок (V50, charge gated by payments flag)
 ├── favorites/       — Избранные мастера (CRUD, weighted search)
 ├── featureflags/    — Feature flag abstraction (см. ADR 0010)
+├── finance/         — Финмодуль мастера: P&L, журнал-касса, salon-payroll, MoM-дельты, occupancy KPI (V62/V63/V64, flag-OFF)
 ├── fns/             — ФНС НПД partner integration (V41+V42)
 │   ├── InnVerificationPort.kt + Result   — Sealed Result (Verified/StatusMismatch/Permanent/Transient)
 │   ├── FnsNpdStatusAdapter.kt            — Phase A: public statusnpd.nalog.ru (2 req/min, бесплатно)
@@ -351,6 +380,7 @@ com/qleex/                              894 Kotlin-файлов, 36 пакето
 ├── giftcards/       — Подарочные сертификаты
 ├── intake/          — Анкеты перед записью
 ├── internal/        — Internal endpoints (deploy automation, health probes)
+├── inventory/       — Складской учёт: BOM → авто-COGS → маржа, stock-ledger, поставщики, retail (V45/V47/V51/V53/V56–V60, flag-OFF)
 ├── legal/           — Legal documents (V39+V40) — 152-ФЗ Guardrail 1/2/3
 │   ├── LegalDocumentService.kt           — recordAcceptance + withdrawAcceptance + requiresReacceptance
 │   ├── LegalGateService.kt               — Gate первичной регистрации (152-ФЗ ст.9)
@@ -375,8 +405,10 @@ com/qleex/                              894 Kotlin-файлов, 36 пакето
 ├── seo/             — Vanity URLs, slug validation
 ├── storage/         — S3-совместимое хранилище (MinIO / Yandex Object Storage)
 ├── support/         — SUPPORT эндпоинты, тикеты, SLA
+├── tax/             — Налоговая копилка: отображаемый НПД-резерв (калькулятор, без custody) (V55, flag-OFF)
+├── trust/           — Trust & safety: user restrictions, abuse reports, reviewer-trust
 ├── users/           — User, UserAuthIdentity, RefreshToken (account deletion 152-ФЗ + gender/birthDate V39)
-└── waitlist/        — Листы ожидания (slot matching, offer lifecycle)
+└── waitlist/        — Листы ожидания (slot matching, offer lifecycle + manual offer)
 ```
 
 > **Премиум master tier удалён 2026-04-27** (`166365e` + V24 drops `subscriptions` table).
@@ -386,11 +418,12 @@ com/qleex/                              894 Kotlin-файлов, 36 пакето
 
 ## Миграции БД
 
-Текущий счётчик: **V1 → V47**. Файлы в `src/main/resources/db/migration/`.
+Текущий счётчик: **V1 → V67**. Файлы в `src/main/resources/db/migration/`.
+**Номер V52 пропущен намеренно** — раняя V52 этой миграции была потеряна при конкурентной worktree-git-операции, перевыпущена как V54 (см. комментарий в `V54__calendar_sync.sql`).
 
 | Группа | Миграции | Содержимое |
 |---|---|---|
-| **V1 init** | `V1__init.sql` | Squashed initial schema: users, auth, bookings, masters, reviews, payments, salons, analytics, notifications, chat, CRM, consent, geo, promo, retention, waitlist (82 файла → один) |
+| **V1 baseline** | `V1__baseline.sql` | Squashed + hardened schema baseline (pg_dump свежей PG18 + PostGIS 3.6 после всех бывших V1–V82): 92 таблицы, 273 индекса, 4 `EXCLUDE USING gist`, audit hash-chain, enum-as-TEXT CHECK, 56 seed-строк (82 файла → один) |
 | **Core** | V2–V12 | avatar_url, staff password, OTP email, profile type, salon-master scheduling, client formulas, live flow, lifecycle, team chat, salon service catalog |
 | **Payments / 54-ФЗ** | V13–V18 | T-Bank fiscal receipts, refunds, autopay device trust, payout settings, hold expiry, webhook events |
 | **Money widening** | V19–V21 | Int → BIGINT для всех money columns (Int.MAX_VALUE = ~21 475 RUB — overflow risk fixed) |
@@ -404,6 +437,14 @@ com/qleex/                              894 Kotlin-файлов, 36 пакето
 | **Audit indexes (May 2026)** | V43–V44 | missing-indexes audit followups (high-traffic queries) |
 | **Email suppression** | V45 | `email_suppressions` table — bounce/complaint dedup, RFC 3834/2046 compliance |
 | **Salon FK + rebook keyset** | V46–V47 | V46 `salon_master_services.master_service_id` FK (заменяет name-based fuzzy match под transactional load), V47 partial index `(client_id, master_id, starts_at DESC) WHERE status='COMPLETED'` для `findRebookCandidatesKeyset` scheduler |
+| **Off-platform CRM** | V43 · V46 · V48 | V43 off-platform client model (`contact_kind` + stub-provenance), V46 client-import (`imported_visit` + `import_batch` + `client_visit_unified`), V48 import COMMIT-path |
+| **Inventory / склад** | V45 · V47 · V51 · V53 · V56–V57 · V59–V60 | V45 materials + per-service BOM, V47 material_consumptions (COGS ledger), V51 analytics covering/partial indexes, V53 append-only stock-movement ledger + receiving + adjustment, V56 suppliers/поставщики + RECEIPT linkage, V57 supplier length CHECKs, V59 reorder-point + expiry, V60 retail product sales + SALE movement |
+| **Анти-выгорание + deposit** | V49–V50 | V49 per-master `max_bookings_per_day` (дневной лимит → FULLY_BOOKED day-state), V50 per-booking deposit DECISION (deterministic risk engine — charge gated payments flag) |
+| **Calendar-sync (CalDAV)** | V54 · V58 | V54 CalDAV foundation — externally-synced time-blocks + encrypted per-master connection + 152-ФЗ PII-locality flag, V58 pull/scheduler indexes (V52→V54, см. gap-note выше) |
+| **Tax / налоговая копилка** | V55 · V61 | V55 per-master НПД-профиль (отображаемый резерв), V61 partial index `bookings(salon_master_id, completed) WHERE COMPLETED` для revenue SUM (DB review HIGH) |
+| **Finance module** | V62–V64 | V62 master expense entries (аренда/расходники/реклама/налог/…), V63 salon-staff payroll (per-staff, payment-independent), V64 payroll hardening (dup-statement unique-index, salary-cap, upsert-race) |
+| **Scheduling + moderation** | V65 · V67 | V65 per-master recurring weekly breaks (lazy slot-subtraction), V67 master-profile moderation DRAFT state |
+| **Review followups** | V44 · V66 | V44 missing-index audit followups (2026-06-22), V66 code-review followups (2026-06-24): inventory inbox CHECK fix (CRITICAL) + FK/constraint hardening |
 
 Все enum-ы хранятся как `TEXT` с `CHECK`-ограничениями. Двойная запись предотвращается на уровне БД:
 `EXCLUDE USING GIST (master_id WITH =, tstzrange(starts_at, ends_at, '[)') WITH &&) WHERE status != 'CANCELLED'`.
@@ -498,13 +539,13 @@ com/qleex/                              894 Kotlin-файлов, 36 пакето
 
 ## Тесты
 
-- **303 тест-класса** (JUnit 5 + Mockito + MockMvc), полный suite ~7 мин
+- **537 тест-классов** (JUnit 5 + Mockito + MockMvc), полный suite ~7 мин
 - **Integration тесты** — Testcontainers: PostgreSQL 18 + Redis 7
 - **ArchUnit** — package-by-feature boundary enforcement
 - **Notable test matrices:**
   - `AuthControllerLegalGateTest` — 31 cases (6 endpoints × 5 missing-condition scenarios + bonus coercion test)
   - `LegalGateServiceTest` — 15 cases (Guardrail 1 negative-path matrix)
-  - `FlywayMigrationIntegrationTest` — все 45 миграций применяются чисто на pristine Postgres 18
+  - `FlywayMigrationIntegrationTest` — все 66 миграций применяются чисто на pristine Postgres 18
 - **CI**: GitHub Actions — Backend CI / release-please / Deploy / Terraform Plan/Apply
   - JDK 23, PostgreSQL 18 (postgis/postgis:18-3.6), Redis 7
 - **Supply chain (W4)**: Gitleaks + Trivy CVE (HIGH/CRITICAL gate) + Cosign keyless verify (owner-pinned regex) + SBOM (CycloneDX) + Dependabot
@@ -526,7 +567,7 @@ Production runbooks и playbooks для on-call в [`docs/runbooks/`](docs/runbo
 - **Secrets rotation**: [`docs/secrets-rotation.md`](docs/secrets-rotation.md) — JWT dual-key window, OTP_PEPPER, T-Bank credentials, S3 keys, VAPID
 - **Status page**: [`docs/status-page.md`](docs/status-page.md) — Upptime + UptimeRobot setup (deploy/upptime/ templates)
 - **Disaster recovery**: RTO 1h / RPO 5min — см. `docs/runbooks/disaster-recovery.md`
-- **ADRs** (10 records) — [`docs/adr/README.md`](docs/adr/README.md): Spring 4 / Postgres 18 / JWT-refresh / Yandex / dual bots / payments flag / Long money / audit chain / scheduler executor / flag abstraction
+- **ADRs** (13 records) — [`docs/adr/README.md`](docs/adr/README.md): Spring 4 / Postgres 18 / JWT-refresh / Yandex / dual bots / payments flag / Long money / audit chain / scheduler executor / flag abstraction / marketing-consent gate / react-email migration (0012) / refresh reuse-leeway (0013)
 
 ---
 
