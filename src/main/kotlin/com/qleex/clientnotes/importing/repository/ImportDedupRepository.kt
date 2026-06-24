@@ -59,4 +59,25 @@ interface ImportDedupRepository : Repository<User, UUID> {
         @Param("masterId") masterId: UUID,
         @Param("lowerNames") lowerNames: Collection<String>,
     ): List<String>
+
+    /**
+     * Global account dedup: of the given phones, return those already belonging to ANY non-tombstoned
+     * Qleex user via a PHONE identity — regardless of master. The import COMMIT will NOT adopt such a user
+     * to this master (privacy: it never auto-links a master to an account they've never served), so the
+     * PREVIEW classifies these as SKIP rather than CREATE, keeping the preview counts honest vs the
+     * committed outcome. Differs from [findExistingClientPhones], which is scoped to THIS master's own
+     * clients (→ LINK_EXISTING).
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            SELECT DISTINCT uai.provider_user_id
+            FROM user_auth_identities uai
+            JOIN users u ON u.id = uai.user_id
+            WHERE uai.provider = 'PHONE'
+              AND uai.provider_user_id IN (:phones)
+              AND u.merged_into_user_id IS NULL
+        """,
+    )
+    fun findRegisteredPhones(@Param("phones") phones: Collection<String>): List<String>
 }

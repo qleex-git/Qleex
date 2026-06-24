@@ -78,21 +78,36 @@ class ClientImportService(
         // CREATE row (never auto-link on a name). One query.
         val nameLowers = parsed.rows.mapNotNull { it.name?.lowercase()?.takeIf { n -> n.isNotBlank() } }.toSet()
         val existingNames = if (nameLowers.isEmpty()) emptySet() else importDedupRepository.findExistingClientNames(masterId, nameLowers).toHashSet()
+        // Global account dedup: phones already belonging to SOME Qleex user (any master) via a PHONE
+        // identity. Commit won't adopt these to this master (privacy), so a CREATE-looking row whose phone
+        // is registered-elsewhere is SKIP — keeps the preview counts honest vs the committed outcome.
+        val registeredElsewherePhones =
+            if (phones.isEmpty()) emptySet() else importDedupRepository.findRegisteredPhones(phones).toHashSet()
 
         val seenInFile = HashSet<String>()
         val rows = parsed.rows.map { r ->
-            val existingId = r.phoneE164?.let { existing[it] }
+            val phone = r.phoneE164
+            val existingId = phone?.let { existing[it] }
             // Record the phone FIRST (for every phone-bearing row), so a phone repeated within the
             // file is flagged DUPLICATE_IN_FILE on its 2nd+ occurrence EVEN WHEN the 1st was LINK_EXISTING.
-            val repeatedInFile = r.phoneE164 != null && !seenInFile.add(r.phoneE164)
+            val repeatedInFile = phone != null && !seenInFile.add(phone)
+            // Registered to some account that is NOT this master's client → commit skips it, so do we
+            // (mirrors commit's `findOrCreateUser → !isNew → skippedExisting`). Checked after the
+            // master-scoped LINK_EXISTING so a client the master already serves still links.
+            val registeredElsewhere = existingId == null && phone != null && registeredElsewherePhones.contains(phone)
             val action = when {
                 !r.usable -> ImportRowAction.SKIP
                 repeatedInFile -> ImportRowAction.DUPLICATE_IN_FILE
                 existingId != null -> ImportRowAction.LINK_EXISTING
+                registeredElsewhere -> ImportRowAction.SKIP // existing Qleex account, not this master's client
                 else -> ImportRowAction.CREATE // a new phone, or a name-only row (nothing to dedup)
             }
             val nameClash = action == ImportRowAction.CREATE && r.name != null && existingNames.contains(r.name.lowercase())
-            val issues = if (nameClash) r.issues + "Возможный дубль: клиент с таким именем уже есть — проверьте перед импортом" else r.issues
+            val issues = when {
+                registeredElsewhere -> r.issues + "Уже зарегистрирован в Qleex — будет пропущен (дубль не создаётся)"
+                nameClash -> r.issues + "Возможный дубль: клиент с таким именем уже есть — проверьте перед импортом"
+                else -> r.issues
+            }
             ImportPreviewRowDto(
                 rowNumber = r.rowNumber, name = r.name, phone = r.phoneRaw, email = r.email,
                 action = action,

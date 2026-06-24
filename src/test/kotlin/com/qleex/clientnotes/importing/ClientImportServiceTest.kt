@@ -154,6 +154,24 @@ class ClientImportServiceTest {
         assertTrue(row.issues.any { it.contains("дубль") })
     }
 
+    @Test
+    fun `preview marks a phone registered to a non-client account as SKIP not CREATE (matches commit)`() {
+        whenever(importDedupRepository.findExistingClientPhones(eq(masterId), any())).thenReturn(emptyList())
+        // +79005550000 belongs to some Qleex user, but is NOT this master's client → commit would skip it
+        // (findOrCreateUser → !isNew → skippedExistingAccount), so the preview must SKIP it, not CREATE it.
+        whenever(importDedupRepository.findRegisteredPhones(any())).thenReturn(listOf("+79005550000"))
+
+        val preview = service().preview(masterUser, "name,phone\nНовый,+79001110000\nЧужой,+79005550000".toByteArray())
+
+        assertEquals(1, preview.toCreate) // Новый — genuinely new phone
+        assertEquals(0, preview.toLink)
+        assertEquals(1, preview.toSkip) // Чужой — registered to another account
+        val chuzhoy = preview.rows.first { it.name == "Чужой" }
+        assertEquals(ImportRowAction.SKIP, chuzhoy.action)
+        assertTrue(chuzhoy.issues.any { it.contains("Уже зарегистрирован") })
+        assertEquals(ImportRowAction.CREATE, preview.rows.first { it.name == "Новый" }.action)
+    }
+
     // ───────────────────────── commit ─────────────────────────
 
     private fun stubRedisAcquire(acquired: Boolean) {
