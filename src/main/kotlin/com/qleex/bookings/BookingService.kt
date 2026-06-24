@@ -142,6 +142,15 @@ class BookingService(
         if (master.user.status != com.qleex.users.enums.UserStatus.ACTIVE) {
             throw BusinessRuleException("Мастер недоступен для записи")
         }
+        // A BLOCKED (banned) or REJECTED (profile failed review) master must NOT receive new bookings,
+        // even by direct id — a link bookmarked while they were live could still reach here. NotFound,
+        // to match their catalog invisibility. DRAFT / PENDING are legitimate masters mid-setup / review
+        // (their id isn't leaked by any public surface) and stay bookable by direct link.
+        if (master.moderationStatus == com.qleex.masters.enums.MasterModerationStatus.BLOCKED ||
+            master.moderationStatus == com.qleex.masters.enums.MasterModerationStatus.REJECTED
+        ) {
+            throw NotFoundException("Мастер не найден")
+        }
         // Tax-visibility gate (ЗоЗПП ст.10): when enforcement is on, a master who
         // hasn't declared their tax form is hidden from the catalog/detail/slots —
         // mirror that here so they can't be booked directly by id either (the

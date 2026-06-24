@@ -412,15 +412,17 @@ class MasterProfileService(
      * honest: a master is at 90% exactly when they're go-live-ready, and the final 10% nudges the
      * profile-quality work (bio / avatar / portfolio) the catalog rewards.
      *
-     *   Required (90): name 10 + city 10 + address 20 + services 25 + schedule 25
+     *   Required (90): name 10 + city 10 + location 20 + services 25 + schedule 25
      *   Optional (10): bio 4 + avatar 3 + portfolio 3
+     *
+     * "location" is a fixed address OR a service radius (at-home / выезд masters have no street address).
      */
     fun calculateCompleteness(profile: MasterProfile): Int {
         var score = 0
         // Required — foundation + bookable.
         if (profile.displayName.isNotBlank()) score += 10
         if (profile.city.isNotBlank()) score += 10
-        if (!profile.address.isNullOrBlank()) score += 20
+        if (hasLocation(profile)) score += 20
         if (masterServiceRepository.existsByMasterIdAndIsActiveTrue(profile.id!!)) score += 25
         if (masterScheduleRepository.existsByMasterId(profile.id!!)) score += 25
         // Optional — strengthen.
@@ -436,9 +438,13 @@ class MasterProfileService(
         masterProfileRepository.save(profile)
     }
 
+    /** A fixed street address OR a service radius (at-home / выезд masters) satisfies the location need. */
+    private fun hasLocation(profile: MasterProfile): Boolean =
+        !profile.address.isNullOrBlank() || (profile.serviceRadiusKm ?: 0) > 0
+
     /**
      * Auto-submit a DRAFT profile to the moderation queue once it's go-live-ready (active services +
-     * schedule + address). This is what makes "we review your profile only after it's filled" true: a
+     * schedule + location). This is what makes "we review your profile only after it's filled" true: a
      * freshly-created profile sits in DRAFT (off the queue, not public) until the required set is
      * complete, then enters PENDING so an admin reviews a substantive profile — never an empty one.
      * No-op unless moderation is enabled and the profile is still a DRAFT.
@@ -447,7 +453,7 @@ class MasterProfileService(
         if (!moderationFlag.isEnabled) return
         if (profile.moderationStatus != com.qleex.masters.enums.MasterModerationStatus.DRAFT) return
         val id = profile.id ?: return
-        val ready = !profile.address.isNullOrBlank() &&
+        val ready = hasLocation(profile) &&
             masterServiceRepository.existsByMasterIdAndIsActiveTrue(id) &&
             masterScheduleRepository.existsByMasterId(id)
         if (ready) {

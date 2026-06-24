@@ -298,6 +298,22 @@ class BookingServiceTest {
     }
 
     @Test
+    fun `createBooking rejects a BLOCKED or REJECTED master as not found`() {
+        for (status in listOf(
+            com.qleex.masters.enums.MasterModerationStatus.BLOCKED,
+            com.qleex.masters.enums.MasterModerationStatus.REJECTED,
+        )) {
+            val master = testMasterProfile().apply { moderationStatus = status }
+            val dto = CreateBookingDto(masterId = masterId, serviceId = serviceId, startsAt = Instant.parse("2025-06-02T10:00:00Z"))
+            whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+
+            assertThrows(NotFoundException::class.java) {
+                bookingService.createBooking(clientUser, dto)
+            }
+        }
+    }
+
+    @Test
     fun `createBooking records channel source (explicit, gift-card-derived, default)`() {
         val master = testMasterProfile()
         testMasterService(master)

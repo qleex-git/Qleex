@@ -1384,6 +1384,39 @@ class MasterProfileServiceTest {
     }
 
     @Test
+    fun `calculateCompleteness counts a service radius as the location requirement`() {
+        // выезд master: no street address, but a service radius → location satisfied → 90% (go-live).
+        val profile = MasterProfile(
+            user = testUser(id = userId, role = Role.MASTER),
+            displayName = "Test", city = "Москва", serviceRadiusKm = 5,
+        )
+        TestIdHelper.setId(profile, masterId)
+        whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(true)
+        whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(true)
+        whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
+
+        assertEquals(90, service.calculateCompleteness(profile))
+    }
+
+    @Test
+    fun `a DRAFT mobile master (service radius, no address) auto-submits to PENDING`() {
+        val svc = serviceWithModerationOn()
+        val profile = MasterProfile(
+            user = testUser(id = userId, role = Role.MASTER),
+            displayName = "Test", city = "Москва", serviceRadiusKm = 7, // no address, выезд
+            moderationStatus = com.qleex.masters.enums.MasterModerationStatus.DRAFT,
+        )
+        TestIdHelper.setId(profile, masterId)
+        whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(true)
+        whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(true)
+        whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
+
+        svc.updateCompletenessFor(profile)
+
+        assertEquals(com.qleex.masters.enums.MasterModerationStatus.PENDING, profile.moderationStatus)
+    }
+
+    @Test
     fun `updateProfile recalculates completeness`() {
         val user = testUser(id = userId, role = Role.MASTER)
         val profile = testMasterProfile(user)
