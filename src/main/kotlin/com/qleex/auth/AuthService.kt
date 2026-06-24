@@ -122,6 +122,11 @@ class AuthService(
     // positional-test-fixture contract; production wiring is via Spring DI.
     private val magicLinkService: com.qleex.auth.magiclink.MagicLinkService? = null,
     private val magicLinkEmailService: com.qleex.notifications.transport.MagicLinkEmailService? = null,
+    // T2.4 — registration-time stub claim ("Вы [имя]?"). Nullable-defaulted per the same contract;
+    // when either is null (or the flag is off) the preview is simply omitted and behaviour is
+    // identical to pre-feature. Production wiring is via Spring DI.
+    private val stubClaimService: com.qleex.clientnotes.StubClaimService? = null,
+    private val stubClaimProperties: com.qleex.clientnotes.StubClaimProperties? = null,
 ) {
     private val log = org.slf4j.LoggerFactory.getLogger(AuthService::class.java)
     companion object {
@@ -389,7 +394,19 @@ class AuthService(
                         ),
                     ),
                 )
-                AuthVerifyResponseDto.pending(outcome.rawToken, outcome.expiresInSeconds)
+                // T2.4 — if this verified phone matches a master-created off-platform record, surface a
+                // privacy-minimised preview so the frontend can show the "Вы [имя]?" plate. PHONE only
+                // (the join key is the E.164); the user proved possession of this number via the OTP
+                // just consumed above, so it describes their own footprint. Flag-gated, fail-open: a
+                // preview hiccup must never block the signup the user is mid-flow on.
+                val claimableStub = if (provider == AuthProvider.PHONE && stubClaimProperties?.enabled == true) {
+                    runCatching { stubClaimService?.findClaimablePreview(identifier) }
+                        .onFailure { log.warn("claimable-stub preview failed (non-fatal): {}", it.message) }
+                        .getOrNull()
+                } else {
+                    null
+                }
+                AuthVerifyResponseDto.pending(outcome.rawToken, outcome.expiresInSeconds, claimableStub)
             }
         }
     }

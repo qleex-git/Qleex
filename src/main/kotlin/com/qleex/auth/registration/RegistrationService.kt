@@ -65,6 +65,10 @@ class RegistrationService(
     // defaulted-null contract: completePendingRegistrationCore throws if absent
     // and findOrCreateUserOrPending falls back to the legacy strict path.
     private val registrationPendingTokenService: RegistrationPendingTokenService? = null,
+    // T2.4 — registration-time stub claim ("Вы [имя]?"). Nullable-defaulted per the same contract;
+    // when either is null (or the flag/answer is off) no claim runs and behaviour is pre-feature.
+    private val stubClaimService: com.qleex.clientnotes.StubClaimService? = null,
+    private val stubClaimProperties: com.qleex.clientnotes.StubClaimProperties? = null,
 ) {
     private val log = org.slf4j.LoggerFactory.getLogger(RegistrationService::class.java)
 
@@ -449,6 +453,22 @@ class RegistrationService(
                 ip = ip,
                 ua = ua,
             )
+        }
+
+        // (3.5) T2.4 — claim ("Да, это я"): fold every off-platform record a master logged for this
+        //       just-verified number into the fresh account, so those bookings surface immediately.
+        //       Runs in THIS transaction (REQUIRED) — mandatory, because the repoint sets bookings.
+        //       client_id = the survivor whose row is still uncommitted here, so a separate tx couldn't
+        //       see it (FK would fail). Consequently a claim failure rolls the whole signup back
+        //       atomically rather than committing a half-merge: the consumed pending token reverts with
+        //       it (consume() is REQUIRED), so the user simply retries — never a partially-claimed
+        //       account. The merge core is exhaustively schema-verified, so this path is near-unreachable.
+        if (dto.claimStub && stubClaimProperties?.enabled == true && validated.provider == AuthProvider.PHONE) {
+            // requireNotNull (not `?.`): the user clicked «Да, это я», so a silently-dropped claim
+            // (service unwired while the flag is on) would be a confirmed-but-unexecuted action with no
+            // error — surface it as a wiring failure instead. In production Spring DI wires both together.
+            requireNotNull(stubClaimService) { "stub-claim flag is on but StubClaimService is not wired" }
+                .claimByPhone(user, validated.providerUserId)
         }
 
         // (4) Audit + metric.

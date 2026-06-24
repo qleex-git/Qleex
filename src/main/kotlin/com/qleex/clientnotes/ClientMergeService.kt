@@ -87,6 +87,34 @@ class ClientMergeService(
             survivor.createdByMasterId == masterId
         if (!survivorIsClient) throw NotFoundException("Целевой клиент не найден")
 
+        val repointed = repointAndTombstone(stub, survivor)
+
+        auditService.log(
+            "CLIENT_MERGED", masterUser.id, "USER", stubId.toString(),
+            objectMapper.writeValueAsString(
+                mapOf("survivorId" to survivorId.toString(), "masterId" to masterId.toString(), "rowsRepointed" to repointed.toString()),
+            ),
+        )
+        return survivor
+    }
+
+    /**
+     * The destructive core of a merge, shared by the master-initiated [merge] and the client-initiated
+     * registration claim ([StubClaimService.claimByPhone]): resolve the UNIQUE collisions (survivor wins),
+     * repoint every `client_id` row stub→survivor across [CLIENT_ID_TABLES], then tombstone the stub.
+     * Returns the number of rows repointed (audit metadata).
+     *
+     * ⚠️ Authorization-free and audit-free by design — the CALLER MUST have (1) verified it is allowed to
+     * fold [stub] into [survivor], (2) pessimistically locked [stub] (so concurrent merges/claims of the
+     * same stub serialise on the already-merged guard), and (3) be inside an active transaction (the
+     * native UPDATE/DELETEs would otherwise auto-commit individually). Re-merging an already-tombstoned
+     * stub is the caller's responsibility to skip; this method does not re-check `mergedIntoUserId`.
+     */
+    fun repointAndTombstone(stub: User, survivor: User): Int {
+        val stubId = requireNotNull(stub.id) { "stub not persisted" }
+        val survivorId = requireNotNull(survivor.id) { "survivor not persisted" }
+        if (stubId == survivorId) return 0
+
         // ── Resolve UNIQUE collisions before repointing (the stub's duplicate loses) ──
         exec(
             "DELETE FROM client_tag_assignments WHERE client_id = :stub " +
@@ -138,14 +166,7 @@ class ClientMergeService(
 
         stub.mergedIntoUserId = survivorId
         userRepository.save(stub)
-
-        auditService.log(
-            "CLIENT_MERGED", masterUser.id, "USER", stubId.toString(),
-            objectMapper.writeValueAsString(
-                mapOf("survivorId" to survivorId.toString(), "masterId" to masterId.toString(), "rowsRepointed" to repointed.toString()),
-            ),
-        )
-        return survivor
+        return repointed
     }
 
     private fun exec(sql: String, stub: UUID, survivor: UUID) {

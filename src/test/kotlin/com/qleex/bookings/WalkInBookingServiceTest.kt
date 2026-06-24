@@ -7,6 +7,7 @@ import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingSource
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.clientnotes.StubClaimProperties
 import com.qleex.clientnotes.StubContactProperties
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.fixtures.MasterTestFixtures
@@ -84,11 +85,14 @@ class WalkInBookingServiceTest {
     private lateinit var enrichment: BookingReadEnrichmentService
     private lateinit var service: WalkInBookingService
 
-    /** Build the service with given stub-contact config; default = flag OFF (current behaviour). */
-    private fun buildService(stubProps: StubContactProperties = StubContactProperties()) =
+    /** Build the service with given stub-contact + stub-claim config; default = both flags OFF (current behaviour). */
+    private fun buildService(
+        stubProps: StubContactProperties = StubContactProperties(),
+        claimProps: StubClaimProperties = StubClaimProperties(),
+    ) =
         WalkInBookingService(
             bookingRepository, masterProfileRepository, salonMasterRepository, serviceBundleResolver, slotAvailabilityService,
-            enrichment, registrationService, userRepository, stubProps,
+            enrichment, registrationService, userRepository, userAuthIdentityRepository, stubProps, claimProps,
             // Real factory from the same mocks → behavior-preserving: the name-only-stub path still
             // goes through userRepository.countBy/save + meterRegistry exactly as before the extraction.
             com.qleex.clientnotes.StubClientFactory(
@@ -177,6 +181,75 @@ class WalkInBookingServiceTest {
         assertEquals("Настоящее Имя", existing.name)
         verify(userRepository, never()).save(any<User>())
         assertEquals(1.0, meterRegistry.counter("bookings.walkin_created", "stub", "false").count())
+    }
+
+    // ── T2.4 stub-claim flag ON: walk-in by phone for an UNREGISTERED number creates a phone-STUB ──
+
+    @Test
+    fun `walk-in by phone with stub-claim ON creates a phone STUB (no auth identity) and records the E164`() {
+        service = buildService(claimProps = StubClaimProperties(enabled = true))
+        // number is not a registered user, and this master has no prior stub for it
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(eq(AuthProvider.PHONE), eq("+79991234567"), any()))
+            .thenReturn(null)
+        whenever(userRepository.findFirstByCreatedByMasterIdAndStubPhoneE164AndContactKindAndMergedIntoUserIdIsNull(masterId, "+79991234567", ContactKind.STUB))
+            .thenReturn(null)
+        whenever(userRepository.countByCreatedByMasterIdAndContactKindAndMergedIntoUserIdIsNull(masterId, ContactKind.STUB))
+            .thenReturn(0L)
+        whenever(userRepository.save(any<User>())).thenAnswer {
+            val u = it.arguments[0] as User
+            TestIdHelper.setId(u, clientId)
+            u
+        }
+
+        service.createWalkIn(masterUser, dto(clientPhone = "89991234567", clientName = "Аня"))
+
+        verify(userRepository).save(
+            argThat<User> {
+                contactKind == ContactKind.STUB && createdByMasterId == masterId &&
+                    stubPhoneE164 == "+79991234567" && name == "Аня"
+            },
+        )
+        // legacy auto-promote path must NOT run when the claim flag is on
+        verify(registrationService, never()).findOrCreateUser(any(), any(), any())
+        verify(bookingRepository).saveAndFlush(argThat<Booking> { source == BookingSource.WALK_IN && client.id == clientId })
+        assertEquals(1.0, meterRegistry.counter("clients.stub_created", "kind", "phone").count())
+    }
+
+    @Test
+    fun `walk-in by phone with stub-claim ON attaches to an already-registered user (no stub created)`() {
+        service = buildService(claimProps = StubClaimProperties(enabled = true))
+        val registered = testUser(id = clientId, role = Role.CLIENT).apply { name = "Настоящее Имя" }
+        val identity = com.qleex.users.entity.UserAuthIdentity(
+            user = registered, provider = AuthProvider.PHONE, providerUserId = "+79991234567",
+            verified = true, accountContext = com.qleex.auth.AccountContext.CLIENT,
+        )
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(eq(AuthProvider.PHONE), eq("+79991234567"), any()))
+            .thenReturn(identity)
+
+        service.createWalkIn(masterUser, dto(clientPhone = "+79991234567", clientName = "Опечатка"))
+
+        // attach to the real user; never create a stub, never overwrite their name
+        verify(userRepository, never()).save(any<User>())
+        verify(registrationService, never()).findOrCreateUser(any(), any(), any())
+        assertEquals("Настоящее Имя", registered.name)
+        verify(bookingRepository).saveAndFlush(argThat<Booking> { client.id == clientId && source == BookingSource.WALK_IN })
+    }
+
+    @Test
+    fun `walk-in by phone with stub-claim ON reuses this master's existing phone-stub (no duplicate)`() {
+        service = buildService(claimProps = StubClaimProperties(enabled = true))
+        val existingStub = testUser(id = clientId, role = Role.CLIENT).apply {
+            contactKind = ContactKind.STUB; createdByMasterId = masterId; stubPhoneE164 = "+79991234567"; name = "Аня"
+        }
+        whenever(userAuthIdentityRepository.findByProviderAndProviderUserIdAndAccountContext(eq(AuthProvider.PHONE), eq("+79991234567"), any()))
+            .thenReturn(null)
+        whenever(userRepository.findFirstByCreatedByMasterIdAndStubPhoneE164AndContactKindAndMergedIntoUserIdIsNull(masterId, "+79991234567", ContactKind.STUB))
+            .thenReturn(existingStub)
+
+        service.createWalkIn(masterUser, dto(clientPhone = "+79991234567", clientName = "Аня"))
+
+        verify(userRepository, never()).save(any<User>())
+        verify(bookingRepository).saveAndFlush(argThat<Booking> { client.id == clientId && source == BookingSource.WALK_IN })
     }
 
     @Test

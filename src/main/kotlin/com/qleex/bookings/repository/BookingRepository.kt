@@ -205,6 +205,10 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
 
     fun countByStatus(status: BookingStatus): Long
 
+    // T2.4 — claimable-stub preview: non-cancelled bookings across a set of stub clients (a registering
+    // phone can match several stubs). Guard with a non-empty id set (an empty IN () is invalid SQL).
+    fun countByClientIdInAndStatusNot(clientIds: Collection<UUID>, status: BookingStatus): Long
+
     fun existsByClientIdAndStatusIn(clientId: UUID, statuses: Collection<BookingStatus>): Boolean
     fun existsByMasterIdAndStatusIn(masterId: UUID, statuses: Collection<BookingStatus>): Boolean
 

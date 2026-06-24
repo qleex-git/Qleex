@@ -25,4 +25,12 @@ data class RegistrationCompleteDto(
 
     /** Optional opt-in for marketing emails. Default false (38-ФЗ default-no). */
     val marketingOptIn: Boolean = false,
+
+    /**
+     * T2.4 — the user's answer to the "Вы [имя]?" plate. True ("Да, это я") → on completion every
+     * off-platform record a master logged for this verified number is merged into the new account, so
+     * those bookings surface immediately. False/absent ("Нет" or no match) → nothing transfers, the
+     * master keeps their record untouched. Honoured only when `app.clients.stub-claim.enabled`.
+     */
+    val claimStub: Boolean = false,
 )

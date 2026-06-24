@@ -11,6 +11,7 @@ import com.qleex.bookings.entity.BookingServiceItem
 import com.qleex.bookings.enums.BookingSource
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.clientnotes.StubClaimProperties
 import com.qleex.clientnotes.StubClientFactory
 import com.qleex.clientnotes.StubContactProperties
 import com.qleex.common.TextNormalizer
@@ -21,6 +22,7 @@ import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
+import com.qleex.users.repository.UserAuthIdentityRepository
 import com.qleex.users.repository.UserRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
@@ -56,7 +58,9 @@ class WalkInBookingService(
     private val bookingReadEnrichmentService: BookingReadEnrichmentService,
     private val registrationService: RegistrationService,
     private val userRepository: UserRepository,
+    private val userAuthIdentityRepository: UserAuthIdentityRepository,
     private val stubContactProperties: StubContactProperties,
+    private val stubClaimProperties: StubClaimProperties,
     private val stubClientFactory: StubClientFactory,
     private val auditService: AuditService,
     private val meterRegistry: MeterRegistry,
@@ -200,10 +204,36 @@ class WalkInBookingService(
         val normalizedName = TextNormalizer.normalizeOrNull(dto.clientName, 120)
         val rawPhone = dto.clientPhone?.takeIf { it.isNotBlank() }
 
-        // Phone path → promotable: find-or-create a PHONE identity (REGISTERED). A later real
-        // phone-OTP login matches the same identity and reuses the user, inheriting this booking.
+        // Phone path. Two shapes depending on the T2.4 stub-claim flag:
         if (rawPhone != null) {
             val normalized = PhoneNormalizer.normalize(rawPhone) // throws OTP_INVALID_IDENTIFIER on a bad number
+
+            if (stubClaimProperties.enabled) {
+                // T2.4 — claim-on-confirm model. Don't pre-create an auto-login account; instead:
+                //  1) if this number is ALREADY a registered Qleex user, attach the booking to them
+                //     directly (it surfaces for them with no banner — they're already on the platform);
+                //  2) else if this master already has a live phone-stub for the number, reuse it (a
+                //     second walk-in for the same unregistered client must not split their CRM history);
+                //  3) else create a fresh phone-bearing STUB (no auth identity). When the real owner
+                //     later registers with this number they're a genuinely new user who gets the
+                //     "Вы [имя]?" plate and, on confirm, claims these bookings (StubClaimService).
+                val registered = userAuthIdentityRepository
+                    .findByProviderAndProviderUserIdAndAccountContext(AuthProvider.PHONE, normalized, AccountContext.CLIENT)
+                    ?.user
+                if (registered != null) return registered to false
+
+                val existingStub = userRepository
+                    .findFirstByCreatedByMasterIdAndStubPhoneE164AndContactKindAndMergedIntoUserIdIsNull(
+                        masterId, normalized, com.qleex.users.enums.ContactKind.STUB,
+                    )
+                if (existingStub != null) return existingStub to false
+
+                return stubClientFactory.createPhoneStub(masterId, normalizedName, normalized) to true
+            }
+
+            // Legacy (flag OFF) — promotable PHONE identity (REGISTERED). A later real phone-OTP login
+            // matches the same identity and reuses the user, inheriting this booking (transparent, no
+            // banner). Unchanged pre-T2.4 behaviour.
             val (user, isNew) = registrationService.findOrCreateUser(AuthProvider.PHONE, normalized, AccountContext.CLIENT)
             // Name only a brand-new stub (never overwrite a real registered user's name with a
             // master-typed label — that would be a cross-account write on a mistyped number).

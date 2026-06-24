@@ -59,4 +59,37 @@ class StubClientFactory(
         meterRegistry.counter("clients.stub_created", "kind", "name_only").increment()
         return stub
     }
+
+    /**
+     * T2.4 — create a phone-bearing STUB for a master walk-in (the off-platform client gave a phone but
+     * is not yet a registered Qleex user). Records [phoneE164] in `stub_phone_e164` (no auth identity →
+     * still can't sign in) so the real owner can later claim it on signup via [StubClaimService].
+     *
+     * The per-master active-stub cap still applies (anti-abuse, shared with the name-only path), but the
+     * name-only *burst* limiter does NOT — a phone is a legitimate booking signal, not the unbounded-row
+     * vector the burst limiter guards. [name] is optional (phone-only walk-in). Caller normalises the
+     * phone (RU E.164) and is responsible for the "already a registered user / already my stub" checks.
+     */
+    fun createPhoneStub(masterId: UUID, name: String?, phoneE164: String): User {
+        val active = userRepository
+            .countByCreatedByMasterIdAndContactKindAndMergedIntoUserIdIsNull(masterId, ContactKind.STUB)
+        if (active >= stubContactProperties.maxActiveStubsPerMaster) {
+            throw BusinessRuleException(
+                "Достигнут лимит клиентов-черновиков (${stubContactProperties.maxActiveStubsPerMaster}). " +
+                    "Объедините дубли или удалите неактуальных.",
+            )
+        }
+        val stub = userRepository.save(
+            User(
+                role = Role.CLIENT,
+                accountContext = AccountContext.CLIENT,
+                name = name,
+                contactKind = ContactKind.STUB,
+                createdByMasterId = masterId,
+                stubPhoneE164 = phoneE164,
+            ),
+        )
+        meterRegistry.counter("clients.stub_created", "kind", "phone").increment()
+        return stub
+    }
 }

@@ -55,6 +55,12 @@ data class AuthVerifyResponseDto(
     val pendingRegistration: PendingRegistrationDto? = null,
     /** "consent" | "name" | "home" — server-driven next-step hint. */
     val next: String? = null,
+    /**
+     * T2.4 — present only on a `registration_pending` response whose phone matches a master-created
+     * off-platform record. Drives the "Вы [имя]?" plate; absent (NON_NULL) otherwise. The frontend
+     * shows the claim step before consent and echoes the user's Yes/No as `claimStub` to /complete.
+     */
+    val claimableStub: ClaimableStubDto? = null,
 ) {
     companion object {
         const val RESULT_AUTHENTICATED = "authenticated"
@@ -73,10 +79,15 @@ data class AuthVerifyResponseDto(
             next = next,
         )
 
-        fun pending(pendingToken: String, expiresInSeconds: Long): AuthVerifyResponseDto = AuthVerifyResponseDto(
+        fun pending(
+            pendingToken: String,
+            expiresInSeconds: Long,
+            claimableStub: ClaimableStubDto? = null,
+        ): AuthVerifyResponseDto = AuthVerifyResponseDto(
             result = RESULT_REGISTRATION_PENDING,
             pendingRegistration = PendingRegistrationDto(pendingToken, expiresInSeconds),
             next = NEXT_CONSENT,
+            claimableStub = claimableStub,
         )
     }
 }

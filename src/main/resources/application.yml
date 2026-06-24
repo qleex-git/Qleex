@@ -715,6 +715,16 @@ app:
     pull-window-days: 60
     encryption-key: ${CALENDAR_SYNC_ENCRYPTION_KEY:}
 
+  # T2.4 — registration-time stub claim ("Вы [имя]?"). OFF by default. When enabled, a master walk-in
+  # by phone for an UNREGISTERED number creates a phone-bearing STUB (not a silent auto-login account);
+  # the real owner later claims those bookings on signup via the "Вы [имя]?" plate. MUST be flipped
+  # together with the frontend NEXT_PUBLIC_STUB_CLAIM_ENABLED — a phone-stub whose owner's UI can't
+  # claim it would never surface to that user. (app.clients.stub-contacts / .import keep their code
+  # defaults — only the stub-claim sub-key is configured here.)
+  clients:
+    stub-claim:
+      enabled: ${STUB_CLAIM_ENABLED:false}
+
   # Yandex CDN cache invalidation. Off by default — enable in prod
   # once a CDN resource fronts the media bucket. When off,
   # NoopCdnPurgeClient is wired and callers are no-ops; stale-cache

@@ -69,6 +69,25 @@ interface UserRepository : JpaRepository<User, UUID> {
     // the «Клиент …1234» last-4 fallback. Only returns rows that actually carry a stub phone.
     fun findByIdInAndStubPhoneE164IsNotNull(ids: Collection<UUID>): List<User>
 
+    // T2.4 — claimable stubs for a registering phone: every live (un-merged) STUB that recorded this
+    // E.164 across ALL masters (two masters can each have booked the same unregistered number). Rides
+    // the partial index idx_users_stub_phone_e164. Drives the "Вы [имя]?" preview + the claim merge.
+    fun findByStubPhoneE164AndContactKindAndMergedIntoUserIdIsNull(
+        stubPhoneE164: String,
+        contactKind: ContactKind,
+    ): List<User>
+
+    // T2.4 — walk-in stub reuse: this master's own live phone-STUB for a number, so a second walk-in
+    // for the same unregistered client reuses the CRM row instead of creating a duplicate contact
+    // (mirrors how the legacy find-or-create PHONE-identity path reused the same user). The explicit
+    // contactKind = STUB filter keeps it from ever returning a REGISTERED row that happens to carry a
+    // recorded stub_phone_e164.
+    fun findFirstByCreatedByMasterIdAndStubPhoneE164AndContactKindAndMergedIntoUserIdIsNull(
+        createdByMasterId: UUID,
+        stubPhoneE164: String,
+        contactKind: ContactKind,
+    ): User?
+
     /**
      * Admin "needs attention" filter. Matches the per-row `needsAttention` flag in
      * AdminUserDto exactly: a master awaiting moderation, a master address needing
