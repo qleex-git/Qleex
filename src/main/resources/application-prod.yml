@@ -57,6 +57,46 @@ sentry:
   traces-sample-rate: ${SENTRY_TRACES_SAMPLE_RATE:0.1}
 
 app:
+  # ── 2026-06-24 prod feature enablement ───────────────────────────────────────
+  # New product features turned ON in prod (were dark behind these flags). Money rails
+  # (payments/payouts) + SMS stay OFF via their own flags. Each feature has a matching
+  # NEXT_PUBLIC_* FE build-arg — rebuild the FE image to surface the UI.
+  inventory:
+    enabled: true            # склад/инвентарь → COGS + истинная маржа
+  finance:
+    expenses:
+      enabled: true          # расходы / P&L / касса-журнал
+    payroll:
+      enabled: true          # расчёт ЗП салона (учёт; выплаты — за app.payments, OFF)
+  tax:
+    enabled: true            # налоговая копилка (показ НПД-резерва; денег не держит)
+  content:
+    enabled: true            # AI-контент-студия (генератор подписей)
+  demand:
+    enabled: true            # тепловая карта спроса
+  deposit:
+    risk:
+      enabled: true          # сигнал надёжности клиента (списание — за app.payments, OFF)
+  clients:
+    stub-contacts:
+      enabled: true          # офлайн-клиенты «по имени/телефону»
+    stub-claim:
+      enabled: true          # «Вы [имя]?» — claim офлайн-броней при регистрации
+    import:
+      enabled: true          # импорт базы (CSV / vCard / xlsx)
+  packages:
+    manual-issue:
+      enabled: true          # выдать абонемент за нал
+  scheduling:
+    recurring-breaks:
+      enabled: true          # еженедельные перерывы в расписании
+  calendarsync:
+    enabled: true            # ⚠ REQUIRES app.calendarsync.encryption-key in Lockbox/.env.prod or the app WILL NOT BOOT
+  chat:
+    pair-chat:
+      enabled: true          # безбронный чат «Написать»
+    realtime:
+      enabled: true          # WebSocket realtime (nginx /ws proxy configured ✓)
   consent:
     # Audit-2026-05-09 finding B1 (BLOCKER, GDPR/152-ФЗ): default false в
     # application.yml пишет analytics events для пользователей с consent=OFF
@@ -104,6 +144,10 @@ app:
     # ADR 0012 — react-email is the sole engine (Phase-4 MJML retire + Phase-4b engine-flag
     # retire landed 2026-06). No engine flag remains; nothing to pin here.
     campaigns:
+      # Enabled 2026-06-24 — bulk-campaign endpoints + scheduling (§11.5). Sends go through the live
+      # Postbox provider; recipient cohorts stay gated by consent + suppression. allowed-image-hosts
+      # below remains fail-closed to qleex.com subdomains.
+      enabled: true
       allowed-image-hosts: ${EMAIL_CAMPAIGNS_ALLOWED_IMG_HOSTS:qleex.com,cdn.qleex.com}
     # ADR 0012 §Phase 6.3 — synthetic-template probe prod defaults. Operators
     # flip `enabled=true` AFTER (a) Lockbox has EMAIL_SYNTHETIC_RECIPIENT set
