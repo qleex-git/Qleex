@@ -99,4 +99,21 @@ class VersionedSecretCipherTest {
         assertThrows(IllegalArgumentException::class.java) { VersionedSecretCipher.fromConfig(keyV1, 0, emptyMap()) }
         assertThrows(IllegalArgumentException::class.java) { VersionedSecretCipher.fromConfig(keyV1, 256, emptyMap()) }
     }
+
+    @Test
+    fun `decrypt fails as GeneralSecurityException (not AIOOBE_IAE) on empty, non-Base64, or too-short input`() {
+        val c = cipher()
+        assertThrows(GeneralSecurityException::class.java) { c.decrypt("") }
+        assertThrows(GeneralSecurityException::class.java) { c.decrypt("!!! not base64 !!!") }
+        assertThrows(GeneralSecurityException::class.java) { c.decrypt(Base64.getEncoder().encodeToString(byteArrayOf(1))) }
+        assertThrows(GeneralSecurityException::class.java) { c.decrypt(Base64.getEncoder().encodeToString(ByteArray(20))) }
+    }
+
+    @Test
+    fun `round-trips with a high key version (signed-byte boundary, version 200)`() {
+        val c = cipher(primary = keyV1, version = 200)
+        val enc = c.encrypt("hi")
+        assertEquals(200, Base64.getDecoder().decode(enc)[0].toInt() and 0xff, "version byte 200 must round-trip")
+        assertEquals("hi", c.decrypt(enc))
+    }
 }

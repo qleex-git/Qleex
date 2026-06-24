@@ -47,7 +47,16 @@ class VersionedSecretCipher private constructor(
 
     fun decrypt(stored: String): String {
         if (keysByVersion.isEmpty()) return stored // passthrough
-        val raw = Base64.getDecoder().decode(stored)
+        val raw = try {
+            Base64.getDecoder().decode(stored)
+        } catch (e: IllegalArgumentException) {
+            throw GeneralSecurityException("malformed (non-Base64) ciphertext", e)
+        }
+        // Smallest valid blob is [iv:12][tag:16] (legacy, empty plaintext). Guard BEFORE indexing raw[0]
+        // so empty / garbage / truncated input fails as a GeneralSecurityException, never AIOOBE.
+        if (raw.size < GCM_IV_LENGTH + GCM_TAG_BYTES) {
+            throw GeneralSecurityException("ciphertext too short to be valid")
+        }
         // Versioned attempt: byte[0] is a known key version AND there's room for [v][iv][≥tag].
         val version = raw[0].toInt() and 0xff
         val versionedKey = keysByVersion[version]
@@ -64,7 +73,10 @@ class VersionedSecretCipher private constructor(
     }
 
     private fun decryptWith(key: SecretKeySpec, raw: ByteArray, offset: Int): String {
-        require(raw.size >= offset + GCM_IV_LENGTH + GCM_TAG_BYTES) { "ciphertext too short to be valid" }
+        // Consistent exception type (the `decrypt` top-guard already ensures this holds; defensive).
+        if (raw.size < offset + GCM_IV_LENGTH + GCM_TAG_BYTES) {
+            throw GeneralSecurityException("ciphertext too short to be valid")
+        }
         val iv = raw.copyOfRange(offset, offset + GCM_IV_LENGTH)
         val ct = raw.copyOfRange(offset + GCM_IV_LENGTH, raw.size)
         return String(cipher(Cipher.DECRYPT_MODE, key, iv).doFinal(ct), Charsets.UTF_8)
