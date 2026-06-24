@@ -142,11 +142,12 @@ class MasterProfileService(
         val resolved = resolveCity(dto)
         val slug = slugService.generateSlug(dto.displayName)
         val effectiveProfileType = dto.profileType ?: com.qleex.masters.enums.MasterProfileType.INDIVIDUAL
-        // V23 — moderation gate. Flag ON → enter the PENDING queue (hidden until an
-        // admin approves). Flag OFF → legacy auto-publish as APPROVED.
+        // Moderation gate. Flag ON → start as DRAFT (off the queue, not public); the profile
+        // auto-submits to PENDING once it's go-live-ready (active services + schedule + address), so an
+        // admin reviews a substantive profile, never an empty one. Flag OFF → legacy auto-publish.
         val now = Instant.now(clock)
         val initialModerationStatus = if (moderationFlag.isEnabled) {
-            com.qleex.masters.enums.MasterModerationStatus.PENDING
+            com.qleex.masters.enums.MasterModerationStatus.DRAFT
         } else {
             com.qleex.masters.enums.MasterModerationStatus.APPROVED
         }
@@ -245,8 +246,12 @@ class MasterProfileService(
                 profile.moderationReasonCategory = null
                 profile.moderationReasonNote = null
             }
+            com.qleex.masters.enums.MasterModerationStatus.DRAFT,
             com.qleex.masters.enums.MasterModerationStatus.APPROVED,
-            com.qleex.masters.enums.MasterModerationStatus.PENDING -> { /* unchanged */ }
+            com.qleex.masters.enums.MasterModerationStatus.PENDING -> {
+                // DRAFT auto-submits to PENDING via updateCompleteness once required fields are present;
+                // APPROVED/PENDING edits stay live / in-queue. No state flip needed here.
+            }
         }
 
         syncAccountName(user, dto.displayName)
@@ -401,21 +406,54 @@ class MasterProfileService(
 
     // ── Completeness scoring ──────────────────────────────────────────────────
 
+    /**
+     * Strength %, weighted so the REQUIRED set (what a master must have to take bookings and be worth
+     * reviewing) is ~90% and the OPTIONAL "strengthen" set is the last 10%. This makes the progress bar
+     * honest: a master is at 90% exactly when they're go-live-ready, and the final 10% nudges the
+     * profile-quality work (bio / avatar / portfolio) the catalog rewards.
+     *
+     *   Required (90): name 10 + city 10 + address 20 + services 25 + schedule 25
+     *   Optional (10): bio 4 + avatar 3 + portfolio 3
+     */
     fun calculateCompleteness(profile: MasterProfile): Int {
         var score = 0
+        // Required — foundation + bookable.
         if (profile.displayName.isNotBlank()) score += 10
-        if (!profile.bio.isNullOrBlank()) score += 15
-        if (!profile.avatarUrl.isNullOrBlank()) score += 15
         if (profile.city.isNotBlank()) score += 10
-        if (masterServiceRepository.existsByMasterIdAndIsActiveTrue(profile.id!!)) score += 20
-        if (masterScheduleRepository.existsByMasterId(profile.id!!)) score += 15
-        if (masterPortfolioPhotoRepository.existsByMasterId(profile.id!!)) score += 15
+        if (!profile.address.isNullOrBlank()) score += 20
+        if (masterServiceRepository.existsByMasterIdAndIsActiveTrue(profile.id!!)) score += 25
+        if (masterScheduleRepository.existsByMasterId(profile.id!!)) score += 25
+        // Optional — strengthen.
+        if (!profile.bio.isNullOrBlank()) score += 4
+        if (!profile.avatarUrl.isNullOrBlank()) score += 3
+        if (masterPortfolioPhotoRepository.existsByMasterId(profile.id!!)) score += 3
         return score
     }
 
     private fun updateCompleteness(profile: MasterProfile) {
         profile.profileCompletenessPercent = calculateCompleteness(profile)
+        maybeSubmitForReview(profile)
         masterProfileRepository.save(profile)
+    }
+
+    /**
+     * Auto-submit a DRAFT profile to the moderation queue once it's go-live-ready (active services +
+     * schedule + address). This is what makes "we review your profile only after it's filled" true: a
+     * freshly-created profile sits in DRAFT (off the queue, not public) until the required set is
+     * complete, then enters PENDING so an admin reviews a substantive profile — never an empty one.
+     * No-op unless moderation is enabled and the profile is still a DRAFT.
+     */
+    private fun maybeSubmitForReview(profile: MasterProfile) {
+        if (!moderationFlag.isEnabled) return
+        if (profile.moderationStatus != com.qleex.masters.enums.MasterModerationStatus.DRAFT) return
+        val id = profile.id ?: return
+        val ready = !profile.address.isNullOrBlank() &&
+            masterServiceRepository.existsByMasterIdAndIsActiveTrue(id) &&
+            masterScheduleRepository.existsByMasterId(id)
+        if (ready) {
+            profile.moderationStatus = com.qleex.masters.enums.MasterModerationStatus.PENDING
+            profile.submittedAt = Instant.now(clock)
+        }
     }
 
     /** Entry point for sibling services (MasterScheduleCommandService, MasterServiceCrudService, MasterPortfolioService). */

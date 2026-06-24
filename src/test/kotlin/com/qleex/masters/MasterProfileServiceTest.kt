@@ -1271,6 +1271,7 @@ class MasterProfileServiceTest {
             bio = "Bio text",
             avatarUrl = "https://example.com/avatar.jpg",
             city = "Москва",
+            address = "ул. Тестовая, д. 1",
         )
         TestIdHelper.setId(profile, masterId)
         whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(true)
@@ -1280,6 +1281,24 @@ class MasterProfileServiceTest {
         val result = service.calculateCompleteness(profile)
 
         assertEquals(100, result)
+    }
+
+    @Test
+    fun `calculateCompleteness is 90 when go-live-ready (required done, no optional)`() {
+        // name+city+address+services+schedule = the REQUIRED set → exactly 90%; the last 10% is
+        // bio/avatar/portfolio. This is the intended "you're bookable" milestone.
+        val profile = MasterProfile(
+            user = testUser(id = userId, role = Role.MASTER),
+            displayName = "Test",
+            city = "Москва",
+            address = "ул. Тестовая, д. 1",
+        )
+        TestIdHelper.setId(profile, masterId)
+        whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(true)
+        whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(true)
+        whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
+
+        assertEquals(90, service.calculateCompleteness(profile))
     }
 
     @Test
@@ -1295,10 +1314,73 @@ class MasterProfileServiceTest {
         whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
         whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
 
-        // displayName(10) + bio(15) + city(10) + services(20) = 55
+        // displayName(10) + city(10) + services(25) + bio(4) = 49 (no address, no schedule, no avatar/portfolio)
         val result = service.calculateCompleteness(profile)
 
-        assertEquals(55, result)
+        assertEquals(49, result)
+    }
+
+    // --- moderation DRAFT gate: auto-submit when go-live-ready (createProfile→DRAFT covered below) ---
+
+    @Test
+    fun `a DRAFT profile auto-submits to PENDING once go-live-ready`() {
+        val svc = serviceWithModerationOn()
+        val profile = MasterProfile(
+            user = testUser(id = userId, role = Role.MASTER),
+            displayName = "Test", city = "Москва", address = "ул. Тестовая, д. 1",
+            moderationStatus = com.qleex.masters.enums.MasterModerationStatus.DRAFT,
+        )
+        TestIdHelper.setId(profile, masterId)
+        whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(true)
+        whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(true)
+        whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
+
+        svc.updateCompletenessFor(profile)
+
+        assertEquals(com.qleex.masters.enums.MasterModerationStatus.PENDING, profile.moderationStatus)
+        assertNotNull(profile.submittedAt)
+    }
+
+    @Test
+    fun `a DRAFT profile stays DRAFT until the required set is complete`() {
+        val svc = serviceWithModerationOn()
+        val profile = MasterProfile(
+            user = testUser(id = userId, role = Role.MASTER),
+            displayName = "Test", city = "Москва", // no address
+            moderationStatus = com.qleex.masters.enums.MasterModerationStatus.DRAFT,
+        )
+        TestIdHelper.setId(profile, masterId)
+        whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(true)
+        whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
+        whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
+
+        svc.updateCompletenessFor(profile)
+
+        assertEquals(com.qleex.masters.enums.MasterModerationStatus.DRAFT, profile.moderationStatus)
+        assertNull(profile.submittedAt)
+    }
+
+    @Test
+    fun `updateCompletenessFor never reverts a PENDING or APPROVED profile to DRAFT`() {
+        val svc = serviceWithModerationOn()
+        // Even with nothing filled in, an already-submitted/approved profile must not go backwards.
+        whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(false)
+        whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
+        whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
+
+        for (status in listOf(
+            com.qleex.masters.enums.MasterModerationStatus.PENDING,
+            com.qleex.masters.enums.MasterModerationStatus.APPROVED,
+        )) {
+            val profile = MasterProfile(
+                user = testUser(id = userId, role = Role.MASTER),
+                displayName = "Test", city = "Москва",
+                moderationStatus = status,
+            )
+            TestIdHelper.setId(profile, masterId)
+            svc.updateCompletenessFor(profile)
+            assertEquals(status, profile.moderationStatus)
+        }
     }
 
     @Test
@@ -2182,16 +2264,17 @@ class MasterProfileServiceTest {
     )
 
     @Test
-    fun `createProfile enters PENDING when moderation is enabled`() {
+    fun `createProfile starts as DRAFT when moderation is enabled (off the queue, not yet submitted)`() {
         mockCreateRepos()
         val user = testUser(id = userId, role = Role.MASTER, accountContext = AccountContext.MASTER)
         val dto = UpsertMasterProfileDto(displayName = "New Master", city = "Москва")
 
         serviceWithModerationOn().createProfile(user, dto)
 
+        // No services/schedule on create → DRAFT, submittedAt still null (auto-submits later when ready).
         verify(masterProfileRepository, atLeastOnce()).save(
             org.mockito.kotlin.argThat<MasterProfile> {
-                moderationStatus == com.qleex.masters.enums.MasterModerationStatus.PENDING && submittedAt != null
+                moderationStatus == com.qleex.masters.enums.MasterModerationStatus.DRAFT && submittedAt == null
             },
         )
     }
