@@ -118,6 +118,8 @@ info:
     # feature #1 «Депозит по риску» — the reliability signal/decision (gated separately from the
     # charge, which follows app.payments.enabled). Ops reads this to verify the deployed flag state.
     deposit-risk-enabled: ${app.deposit.risk.enabled:false}
+    # Tier 2 #6 «Налоговая копилка» — displayed НПД reserve (rail-independent, no custody).
+    tax-enabled: ${app.tax.enabled:false}
     # Frontend / ops reads this to verify the backend half of the phone-auth
     # two-layer flag. Default false until ИП registered + SmsSender wired. See
     # docs/runbooks/phone-auth-toggle.md.
