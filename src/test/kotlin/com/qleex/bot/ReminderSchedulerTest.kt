@@ -118,4 +118,18 @@ class ReminderSchedulerTest {
 
         verify(reminderPublisher, times(2)).publishReminder24h(any(), any(), any())
     }
+
+    @Test
+    fun `send24hReminders isolates a per-booking failure and still reminds the rest of the batch`() {
+        val b1 = testBooking()
+        val b2 = testBooking().also { setId(it, UUID.fromString("00000000-0000-0000-0000-000000000041")) }
+        whenever(bookingRepository.findNeedingReminder24h(any(), any(), any(), any())).thenReturn(listOf(b1, b2))
+        // b1 fails (DB blip / outbox publish error) — must NOT abort the loop and starve b2.
+        whenever(reminderPublisher.publishReminder24h(eq(b1), any(), any())).thenThrow(RuntimeException("blip"))
+
+        scheduler.send24hReminders()
+
+        verify(reminderPublisher).publishReminder24h(eq(b1), any(), any())
+        verify(reminderPublisher).publishReminder24h(eq(b2), any(), any())
+    }
 }

@@ -73,7 +73,16 @@ class ReminderScheduler(
                 // Through proxied bean reference — Spring AOP wraps the call in a
                 // transaction; save + outbox publish are atomic. Self-invocation
                 // (this.publishReminder24h) was the B3 bug — proxy bypassed.
-                reminderPublisher.publishReminder24h(booking, data, now)
+                //
+                // Per-item isolation: FailureMode.CONTINUE_PER_ITEM is declarative only (the executor
+                // does not enforce it), so one booking's failure (DB blip / outbox publish error) must
+                // not abort the loop and starve every later booking in the batch of its reminder.
+                // Mirrors RecurringBookingScheduler / RebookReminderScheduler.
+                try {
+                    reminderPublisher.publishReminder24h(booking, data, now)
+                } catch (e: Exception) {
+                    log.error("24h reminder failed for booking {}; skipping to next", booking.id, e)
+                }
             }
         }
     }
