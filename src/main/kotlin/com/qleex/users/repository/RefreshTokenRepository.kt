@@ -44,4 +44,18 @@ interface RefreshTokenRepository : JpaRepository<RefreshToken, UUID> {
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM RefreshToken rt WHERE rt.user.id = :userId AND rt.sessionId <> :keepSessionId")
     fun deleteByUserIdExceptSession(@Param("userId") userId: UUID, @Param("keepSessionId") keepSessionId: UUID): Int
+
+    /**
+     * Device-scoped revoke: delete every RT row for ([userId], [deviceId]) EXCEPT the current
+     * session ([keepSessionId]). The /me/sessions list shows one (deduplicated) row per device,
+     * but re-logins leave hidden sibling rows for the same device — revoking the device must
+     * remove them all, or the device reappears in the list on the next read.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM RefreshToken rt WHERE rt.user.id = :userId AND rt.deviceId = :deviceId AND rt.sessionId <> :keepSessionId")
+    fun deleteByUserIdAndDeviceIdExceptSession(
+        @Param("userId") userId: UUID,
+        @Param("deviceId") deviceId: String,
+        @Param("keepSessionId") keepSessionId: UUID,
+    ): Int
 }
