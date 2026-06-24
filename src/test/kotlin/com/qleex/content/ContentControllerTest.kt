@@ -15,7 +15,7 @@ class ContentControllerTest {
 
     private val studio: ContentStudioService = mock()
     private val user = testUser(id = UUID.randomUUID(), role = Role.MASTER)
-    private val dto = GenerateContentRequestDto(platform = ContentPlatform.VK)
+    private val dto = GenerateContentRequestDto()
     private val sample = GeneratedContentDto(
         variants = listOf(ContentVariant("Дружелюбный", "💅 ... {link}")),
         bookingPath = "/masters/x", provider = "template",

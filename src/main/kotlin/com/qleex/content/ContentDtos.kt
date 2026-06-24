@@ -3,10 +3,8 @@ package com.qleex.content
 import java.util.UUID
 
 data class GenerateContentRequestDto(
-    val platform: ContentPlatform,
-    /** Optional — when set (and owned by this master) the caption mentions the service + price. */
+    /** Optional — when set (and owned by this master) the captions mention the service + price. */
     val serviceId: UUID? = null,
-    val tone: ContentTone = ContentTone.FRIENDLY,
 )
 
 data class GeneratedContentDto(

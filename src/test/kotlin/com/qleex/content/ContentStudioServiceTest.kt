@@ -52,9 +52,9 @@ class ContentStudioServiceTest {
     fun `builds variants mentioning the own service plus the booking path and provider`() {
         whenever(masterServiceRepository.findById(serviceId)).thenReturn(Optional.of(ownService()))
 
-        val result = service.generate(masterUser, GenerateContentRequestDto(platform = ContentPlatform.VK, serviceId = serviceId))
+        val result = service.generate(masterUser, GenerateContentRequestDto(serviceId = serviceId))
 
-        assertEquals(3, result.variants.size)
+        assertEquals(ContentStyle.entries.size, result.variants.size)
         assertTrue(result.variants.any { it.text.contains("Маникюр") && it.text.contains("1500") })
         assertEquals("/m/anna-nails", result.bookingPath)
         assertEquals("template", result.provider)
@@ -70,24 +70,35 @@ class ContentStudioServiceTest {
         }
         whenever(masterServiceRepository.findById(serviceId)).thenReturn(Optional.of(foreign))
 
-        val result = service.generate(masterUser, GenerateContentRequestDto(platform = ContentPlatform.VK, serviceId = serviceId))
+        val result = service.generate(masterUser, GenerateContentRequestDto(serviceId = serviceId))
 
         assertFalse(result.variants.any { it.text.contains("Секретная услуга") }) // never leaks another master's service
         assertEquals("/m/anna-nails", result.bookingPath)
     }
 
     @Test
-    fun `no serviceId yields a generic caption`() {
-        val result = service.generate(masterUser, GenerateContentRequestDto(platform = ContentPlatform.TELEGRAM))
+    fun `a soft-deleted own service degrades to a generic post (no stale price-title leak)`() {
+        val deleted = ownService().apply { isActive = false }
+        whenever(masterServiceRepository.findById(serviceId)).thenReturn(Optional.of(deleted))
 
-        assertEquals(3, result.variants.size)
+        val result = service.generate(masterUser, GenerateContentRequestDto(serviceId = serviceId))
+
+        assertFalse(result.variants.any { it.text.contains("Маникюр") }) // removed service is not advertised
+        assertFalse(result.variants.any { it.text.contains("1500") }) // nor its stale price
+    }
+
+    @Test
+    fun `no serviceId yields a generic caption`() {
+        val result = service.generate(masterUser, GenerateContentRequestDto())
+
+        assertEquals(ContentStyle.entries.size, result.variants.size)
         result.variants.forEach { assertTrue(it.text.contains("{link}")) }
     }
 
     @Test
     fun `bookingPath is null when the master has no slug yet`() {
         master.slug = null
-        val result = service.generate(masterUser, GenerateContentRequestDto(platform = ContentPlatform.VK))
+        val result = service.generate(masterUser, GenerateContentRequestDto())
         assertNull(result.bookingPath)
     }
 }

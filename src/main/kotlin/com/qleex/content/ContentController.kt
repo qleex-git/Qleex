@@ -26,9 +26,11 @@ class ContentController(
     @PostMapping("/generate")
     fun generate(
         @AuthenticationPrincipal user: User,
-        @Valid @RequestBody dto: GenerateContentRequestDto,
+        // All fields optional → a body-less POST ("generate for my profile, no specific service") is the
+        // common case; required=false + default avoids a spurious 400 (mirrors Booking/Notification).
+        @Valid @RequestBody(required = false) dto: GenerateContentRequestDto?,
     ): ResponseEntity<ApiResponse<GeneratedContentDto>> {
         if (!properties.enabled) throw NotFoundException("Контент-студия недоступна")
-        return ResponseEntity.ok(ApiResponse.success(contentStudioService.generate(user, dto)))
+        return ResponseEntity.ok(ApiResponse.success(contentStudioService.generate(user, dto ?: GenerateContentRequestDto())))
     }
 }

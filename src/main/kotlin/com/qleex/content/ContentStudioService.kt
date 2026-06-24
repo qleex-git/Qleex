@@ -25,15 +25,14 @@ class ContentStudioService(
             ?: throw NotFoundException("Профиль мастера не найден")
         val masterId = requireNotNull(master.id)
 
-        // Only the master's OWN service. An unknown or foreign serviceId degrades to a generic post
-        // (not an error, and never leaks another master's service title/price).
+        // Only the master's OWN, still-active service. An unknown, foreign, or soft-deleted (isActive=false)
+        // serviceId degrades to a generic post — never an error, never leaks another master's service, and
+        // never advertises a service the master already removed (with its stale price).
         val service = dto.serviceId?.let { sid ->
-            masterServiceRepository.findById(sid).orElse(null)?.takeIf { it.master.id == masterId }
+            masterServiceRepository.findById(sid).orElse(null)?.takeIf { it.master.id == masterId && it.isActive }
         }
 
         val request = ContentGenerationRequest(
-            platform = dto.platform,
-            tone = dto.tone,
             masterName = master.displayName,
             city = master.city,
             serviceTitle = service?.name,

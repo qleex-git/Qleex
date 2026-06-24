@@ -14,14 +14,16 @@ interface ContentGenerationPort {
     val providerName: String
 }
 
-enum class ContentPlatform { VK, TELEGRAM, AVITO }
-
-enum class ContentTone { FRIENDLY, PROFESSIONAL, SALES }
+/**
+ * Caption styles the studio offers. Platform-agnostic by design: a master picks a vibe (warm, formal,
+ * promo, personal, terse), not a social network — the same caption pastes anywhere. The generator
+ * returns one ready-to-post variant per style as a gallery; there is no longer a platform axis.
+ */
+enum class ContentStyle { FRIENDLY, PROFESSIONAL, SALES, STORY, MINIMAL }
 
 data class ContentGenerationRequest(
-    val platform: ContentPlatform,
-    val tone: ContentTone,
     val masterName: String?,
+    /** Reserved for a future LLM provider (location-aware copy); [TemplateContentProvider] ignores it. */
     val city: String?,
     val serviceTitle: String?,
     val priceRubles: Long?,

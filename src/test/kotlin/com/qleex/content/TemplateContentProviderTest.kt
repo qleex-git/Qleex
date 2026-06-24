@@ -10,40 +10,50 @@ class TemplateContentProviderTest {
     private val provider = TemplateContentProvider()
 
     private fun req(
-        platform: ContentPlatform,
-        tone: ContentTone = ContentTone.FRIENDLY,
         service: String? = "Маникюр",
         price: Long? = 1500L,
         name: String? = "Анна",
-    ) = ContentGenerationRequest(platform, tone, name, "Москва", service, price)
+    ) = ContentGenerationRequest(name, "Москва", service, price)
 
     @Test
-    fun `returns three variants with the requested tone first`() {
-        val r = provider.generate(req(ContentPlatform.VK, tone = ContentTone.SALES))
-        assertEquals(3, r.size)
-        assertEquals("Акция", r.first().label) // SALES label, surfaced first
-        assertEquals(setOf("Дружелюбный", "Деловой", "Акция"), r.map { it.label }.toSet())
+    fun `returns one variant per style with its RU label`() {
+        val r = provider.generate(req())
+        assertEquals(ContentStyle.entries.size, r.size)
+        assertEquals(
+            setOf("Дружелюбный", "Деловой", "Акция", "Личный", "Лаконичный"),
+            r.map { it.label }.toSet(),
+        )
     }
 
     @Test
-    fun `every variant carries the link token for the frontend to fill`() {
-        for (platform in ContentPlatform.entries) {
-            provider.generate(req(platform)).forEach { assertTrue(it.text.contains("{link}"), "${platform} variant missing {link}") }
+    fun `every variant carries the link token - service and generic`() {
+        provider.generate(req()).forEach { assertTrue(it.text.contains("{link}"), "${it.label} missing {link}") }
+        provider.generate(req(service = null, price = null)).forEach { assertTrue(it.text.contains("{link}"), "${it.label} generic missing {link}") }
+    }
+
+    @Test
+    fun `every service variant embeds the service title and price`() {
+        provider.generate(req(service = "Маникюр", price = 1500L)).forEach {
+            assertTrue(it.text.contains("Маникюр"), "${it.label} missing service title")
+            assertTrue(it.text.contains("1500"), "${it.label} missing price")
         }
     }
 
     @Test
-    fun `embeds the service title and price`() {
-        val r = provider.generate(req(ContentPlatform.VK, service = "Маникюр", price = 1500L))
-        assertTrue(r.any { it.text.contains("Маникюр") && it.text.contains("1500") })
+    fun `SALES is offer-first (no master name) while the others carry it`() {
+        val r = provider.generate(req(name = "Анна"))
+        assertFalse(r.first { it.label == "Акция" }.text.contains("Анна"), "SALES must not embed the master name")
+        assertTrue(r.first { it.label == "Дружелюбный" }.text.contains("Анна"), "FRIENDLY must embed the master name")
     }
 
     @Test
-    fun `falls back to a generic caption with no price when there is no service`() {
-        val r = provider.generate(req(ContentPlatform.AVITO, service = null, price = null))
-        assertEquals(3, r.size)
+    fun `falls back to clean generic copy when there is no service (no price, no doubled subject)`() {
+        val r = provider.generate(req(service = null, price = null))
+        assertEquals(ContentStyle.entries.size, r.size)
         r.forEach { assertTrue(it.text.contains("{link}")) }
         assertFalse(r.any { it.text.contains("₽") }) // no price artifact when none supplied
+        // The old "Запись"-as-subject fallback produced awkward repetition — generic copy avoids it.
+        assertFalse(r.any { it.text.contains("Запись. Запись") || it.text.startsWith("Запись —") })
     }
 
     @Test
