@@ -6,12 +6,17 @@ import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import java.security.SecureRandom
 import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 class CalendarSyncEncryptionServiceTest {
 
-    // A valid 256-bit AES key, Base64-encoded.
+    // Valid 256-bit AES keys, Base64-encoded.
     private val key = Base64.getEncoder().encodeToString(ByteArray(32) { it.toByte() })
+    private val key2 = Base64.getEncoder().encodeToString(ByteArray(32) { (it + 9).toByte() })
 
     @Test
     fun `round-trips a credential with a key`() {
@@ -58,5 +63,30 @@ class CalendarSyncEncryptionServiceTest {
         val svc = CalendarSyncEncryptionService("", syncEnabled = true)
         assertThrows<IllegalStateException> { svc.encrypt("secret") }
         assertThrows<IllegalStateException> { svc.decrypt("secret") }
+    }
+
+    @Test
+    fun `decrypts a legacy unversioned credential (backward compatible)`() {
+        val svc = CalendarSyncEncryptionService(key, syncEnabled = true)
+        assertEquals("old-caldav-pw", svc.decrypt(legacyEncrypt(key, "old-caldav-pw")))
+    }
+
+    @Test
+    fun `after key rotation a row written by the previous key still decrypts`() {
+        val v1Row = CalendarSyncEncryptionService(key, syncEnabled = true).encrypt("pre-rotation-pw")
+        // Rotate: new current key at version 2, retain the old key (v1) for the decrypt window.
+        val rotated = CalendarSyncEncryptionService(
+            key2, encryptionKeyVersion = 2, decryptionKeysRaw = "1:$key", syncEnabled = true,
+        )
+        assertEquals("pre-rotation-pw", rotated.decrypt(v1Row), "row written by the old key must still decrypt")
+        assertEquals("post", rotated.decrypt(rotated.encrypt("post")), "new rows round-trip on the new key")
+    }
+
+    /** Produce an OLD-format `Base64([iv][ct])` ciphertext (no version byte) to prove backward-compat. */
+    private fun legacyEncrypt(keyB64: String, plaintext: String): String {
+        val k = SecretKeySpec(Base64.getDecoder().decode(keyB64), "AES")
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, k, GCMParameterSpec(128, iv)) }
+        return Base64.getEncoder().encodeToString(iv + c.doFinal(plaintext.toByteArray(Charsets.UTF_8)))
     }
 }

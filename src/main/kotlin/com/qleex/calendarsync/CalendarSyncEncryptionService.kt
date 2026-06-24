@@ -1,45 +1,37 @@
 package com.qleex.calendarsync
 
+import com.qleex.common.crypto.VersionedSecretCipher
 import jakarta.annotation.PostConstruct
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
-import java.security.SecureRandom
-import java.util.Base64
-import javax.crypto.Cipher
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 
 /**
- * T2.2 — AES-GCM at-rest encryption for external-calendar credentials (CalDAV app-passwords / OAuth
- * refresh tokens). Same construction as [com.qleex.payments.payout.PayoutEncryptionService] but with
- * its OWN key + enable-gate — a calendar credential leak has a different blast radius than a payout
- * one, so the keys are deliberately not shared.
+ * T2.2 — AES-256-GCM at-rest encryption for external-calendar credentials (CalDAV app-passwords / OAuth
+ * refresh tokens). Delegates the crypto to the shared [VersionedSecretCipher] (same construction as
+ * [com.qleex.payments.payout.PayoutEncryptionService] — but its OWN key set + enable-gate; a calendar
+ * credential leak has a different blast radius than a payout one, so the keys are deliberately separate).
  *
- * Output = Base64(iv ++ ciphertext), stored in the plain-text `secret_encrypted` column. Passthrough
- * (no-op) when no key is set — acceptable ONLY while the feature is disabled; the @PostConstruct gate
- * refuses to start a prod deploy that has calendar-sync ON but no key (no plaintext credential storage).
+ * Ciphertext carries a 1-byte key-version prefix so the credential key can be ROTATED: deploy a new
+ * `encryption-key` at a higher `encryption-key-version` and keep the old key(s) in `decryption-keys`
+ * (`"1:<old-base64>"`) for the re-encrypt window. Decrypt is dual-format (also reads pre-versioning rows).
+ *
+ * Passthrough (no-op) ONLY when no key is set — acceptable while the feature is disabled; the
+ * @PostConstruct gate refuses to start a prod deploy that has calendar-sync ON but no key, and
+ * encrypt/decrypt additionally fail closed when enabled-without-key (defence in depth).
  */
 @Service
 class CalendarSyncEncryptionService(
-    @Value("\${app.calendarsync.encryption-key:}") private val encryptionKeyBase64: String,
-    @Value("\${app.calendarsync.enabled:false}") private val syncEnabled: Boolean,
+    @Value("\${app.calendarsync.encryption-key:}") encryptionKeyBase64: String,
+    @Value("\${app.calendarsync.encryption-key-version:1}") encryptionKeyVersion: Int = 1,
+    @Value("\${app.calendarsync.decryption-keys:}") decryptionKeysRaw: String = "",
+    @Value("\${app.calendarsync.enabled:false}") private val syncEnabled: Boolean = false,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    companion object {
-        private const val ALGORITHM = "AES/GCM/NoPadding"
-        private const val GCM_IV_LENGTH = 12
-        private const val GCM_TAG_LENGTH = 128
-    }
-
-    private val secretKey: SecretKeySpec? by lazy {
-        if (encryptionKeyBase64.isBlank()) null
-        else SecretKeySpec(Base64.getDecoder().decode(encryptionKeyBase64), "AES")
-    }
-
-    // SecureRandom is thread-safe + expensive to seed → one shared instance, not one per encrypt().
-    private val secureRandom = SecureRandom()
+    private val cipher = VersionedSecretCipher.fromConfig(
+        encryptionKeyBase64, encryptionKeyVersion, VersionedSecretCipher.parseKeyMap(decryptionKeysRaw),
+    )
 
     @PostConstruct
     fun validateConfig() {
@@ -58,25 +50,11 @@ class CalendarSyncEncryptionService(
         }
     }
 
-    fun encrypt(plaintext: String): String {
-        val key = secretKey ?: return passthroughOrThrow(plaintext)
-        val iv = ByteArray(GCM_IV_LENGTH).also { secureRandom.nextBytes(it) }
-        val cipher = Cipher.getInstance(ALGORITHM)
-        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_LENGTH, iv))
-        val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
-        return Base64.getEncoder().encodeToString(iv + ciphertext)
-    }
+    fun encrypt(plaintext: String): String =
+        if (cipher.isConfigured) cipher.encrypt(plaintext) else passthroughOrThrow(plaintext)
 
-    fun decrypt(ciphertext: String): String {
-        val key = secretKey ?: return passthroughOrThrow(ciphertext)
-        val combined = Base64.getDecoder().decode(ciphertext)
-        require(combined.size > GCM_IV_LENGTH) { "CalDAV credential ciphertext is too short to be valid" }
-        val iv = combined.copyOfRange(0, GCM_IV_LENGTH)
-        val encrypted = combined.copyOfRange(GCM_IV_LENGTH, combined.size)
-        val cipher = Cipher.getInstance(ALGORITHM)
-        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_LENGTH, iv))
-        return String(cipher.doFinal(encrypted), Charsets.UTF_8)
-    }
+    fun decrypt(stored: String): String =
+        if (cipher.isConfigured) cipher.decrypt(stored) else passthroughOrThrow(stored)
 
     /**
      * No key configured: passthrough is acceptable ONLY when the feature is disabled (dev / off). If the
@@ -92,5 +70,5 @@ class CalendarSyncEncryptionService(
         return value
     }
 
-    val isConfigured: Boolean get() = secretKey != null
+    val isConfigured: Boolean get() = cipher.isConfigured
 }
