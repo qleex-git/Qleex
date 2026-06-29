@@ -78,7 +78,7 @@ jobs:
       - name: Build & push backend image
         id: build
         if: steps.vars.outputs.skip_build != 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: true
