@@ -31,7 +31,7 @@ class PushEndpoint(
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    val provider: PushProvider,
+    var provider: PushProvider,
 
     @Column(nullable = false)
     var endpoint: String,

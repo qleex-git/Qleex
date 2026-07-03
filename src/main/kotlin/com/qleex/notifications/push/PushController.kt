@@ -5,6 +5,7 @@ import com.qleex.notifications.push.dto.PushEndpointInfoDto
 import com.qleex.notifications.push.dto.RegisterPushEndpointDto
 import com.qleex.notifications.push.dto.UnregisterPushEndpointDto
 import com.qleex.notifications.push.dto.VapidPublicKeyDto
+import com.qleex.notifications.push.enums.PushPlatform
 import com.qleex.users.entity.User
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
@@ -39,7 +40,9 @@ class PushController(
         @Valid @RequestBody dto: RegisterPushEndpointDto,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<PushEndpointInfoDto>> {
-        if (!properties.enabled || !properties.web.enabled) {
+        val isNative = (dto.platform ?: PushPlatform.WEB) != PushPlatform.WEB
+        val channelEnabled = if (isNative) properties.native.enabled else properties.web.enabled
+        if (!properties.enabled || !channelEnabled) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(ApiResponse(success = false, error = "Push notifications are not available"))
         }
@@ -52,7 +55,7 @@ class PushController(
         @AuthenticationPrincipal user: User,
         @Valid @RequestBody dto: UnregisterPushEndpointDto,
     ): ResponseEntity<ApiResponse<Nothing?>> {
-        pushEndpointService.unsubscribe(user, dto.endpoint)
+        pushEndpointService.unsubscribe(user, dto.endpoint, dto.platform ?: PushPlatform.WEB)
         return ResponseEntity.ok(ApiResponse(success = true, data = null))
     }
 

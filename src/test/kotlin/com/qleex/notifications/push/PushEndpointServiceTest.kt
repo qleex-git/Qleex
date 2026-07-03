@@ -165,9 +165,13 @@ class PushEndpointServiceTest {
         )
         service.subscribe(user, dto, null)
 
-        verify(repository).saveAll(argThat<List<PushEndpoint>> {
-            any { it.status == EndpointStatus.EXPIRED }
-        })
+        verify(repository).saveAll(
+            argThat<List<PushEndpoint>> {
+                // Exactly the one oldest FAILED endpoint is evicted (not an ACTIVE one).
+                size == 1 && first().endpoint == "https://push.example.com/old" &&
+                    first().status == EndpointStatus.EXPIRED
+            },
+        )
     }
 
     @Test
@@ -205,6 +209,135 @@ class PushEndpointServiceTest {
         assertThrows<IllegalArgumentException> {
             service.subscribe(user, dto, null)
         }
+    }
+
+    @Test
+    fun `subscribe creates iOS APNS endpoint with device token and no keys`() {
+        val token = "apns-device-token-abc123"
+        whenever(repository.findByUserIdAndPlatformAndEndpoint(userId, PushPlatform.IOS, token)).thenReturn(null)
+        whenever(repository.countByUserId(userId)).thenReturn(0)
+        whenever(repository.save(any<PushEndpoint>())).thenAnswer {
+            (it.arguments[0] as PushEndpoint).apply {
+                val f = PushEndpoint::class.java.getDeclaredField("id")
+                f.isAccessible = true
+                f.set(this, UUID.randomUUID())
+            }
+        }
+
+        val dto = RegisterPushEndpointDto(
+            endpoint = token,
+            platform = PushPlatform.IOS,
+            provider = PushProvider.APNS,
+            deviceLabel = "iPhone 15",
+        )
+        val result = service.subscribe(user, dto, "QleexiOS/1.0")
+
+        assertEquals("IOS", result.platform)
+        assertEquals("ACTIVE", result.status)
+        verify(repository).save(
+            argThat<PushEndpoint> {
+                platform == PushPlatform.IOS && provider == PushProvider.APNS &&
+                    endpoint == token && p256dh == null && authSecret == null
+            },
+        )
+    }
+
+    @Test
+    fun `subscribe creates Android RUSTORE endpoint`() {
+        val token = "rustore-token-xyz"
+        whenever(repository.findByUserIdAndPlatformAndEndpoint(userId, PushPlatform.ANDROID, token)).thenReturn(null)
+        whenever(repository.countByUserId(userId)).thenReturn(0)
+        whenever(repository.save(any<PushEndpoint>())).thenAnswer {
+            (it.arguments[0] as PushEndpoint).apply {
+                val f = PushEndpoint::class.java.getDeclaredField("id")
+                f.isAccessible = true
+                f.set(this, UUID.randomUUID())
+            }
+        }
+
+        val dto = RegisterPushEndpointDto(
+            endpoint = token,
+            platform = PushPlatform.ANDROID,
+            provider = PushProvider.RUSTORE,
+        )
+        val result = service.subscribe(user, dto, "QleexAndroid/1.0")
+
+        assertEquals("ANDROID", result.platform)
+        verify(repository).save(
+            argThat<PushEndpoint> {
+                platform == PushPlatform.ANDROID && provider == PushProvider.RUSTORE &&
+                    endpoint == token && p256dh == null && authSecret == null
+            },
+        )
+    }
+
+    @Test
+    fun `subscribe accepts Android FCM and HMS providers`() {
+        whenever(repository.countByUserId(userId)).thenReturn(0)
+        whenever(repository.findByUserIdAndPlatformAndEndpoint(eq(userId), eq(PushPlatform.ANDROID), any()))
+            .thenReturn(null)
+        whenever(repository.save(any<PushEndpoint>())).thenAnswer {
+            (it.arguments[0] as PushEndpoint).apply {
+                val f = PushEndpoint::class.java.getDeclaredField("id")
+                f.isAccessible = true
+                f.set(this, UUID.randomUUID())
+            }
+        }
+
+        service.subscribe(
+            user,
+            RegisterPushEndpointDto(endpoint = "fcm-tok", platform = PushPlatform.ANDROID, provider = PushProvider.FCM),
+            null,
+        )
+        service.subscribe(
+            user,
+            RegisterPushEndpointDto(endpoint = "hms-tok", platform = PushPlatform.ANDROID, provider = PushProvider.HMS),
+            null,
+        )
+
+        verify(repository).save(argThat<PushEndpoint> { provider == PushProvider.FCM })
+        verify(repository).save(argThat<PushEndpoint> { provider == PushProvider.HMS })
+    }
+
+    @Test
+    fun `subscribe rejects Android endpoint without an explicit provider`() {
+        val dto = RegisterPushEndpointDto(endpoint = "tok", platform = PushPlatform.ANDROID, provider = null)
+        assertThrows<IllegalArgumentException> { service.subscribe(user, dto, null) }
+    }
+
+    @Test
+    fun `subscribe rejects native endpoint carrying Web Push keys`() {
+        val dto = RegisterPushEndpointDto(
+            endpoint = "tok",
+            platform = PushPlatform.IOS,
+            provider = PushProvider.APNS,
+            keys = PushKeysDto(p256dh = "k", auth = "a"),
+        )
+        assertThrows<IllegalArgumentException> { service.subscribe(user, dto, null) }
+    }
+
+    @Test
+    fun `subscribe rejects provider that does not match platform`() {
+        val dto = RegisterPushEndpointDto(endpoint = "tok", platform = PushPlatform.IOS, provider = PushProvider.FCM)
+        assertThrows<IllegalArgumentException> { service.subscribe(user, dto, null) }
+    }
+
+    @Test
+    fun `unsubscribe revokes native endpoint by platform`() {
+        val token = "apns-token-1"
+        val ep = PushEndpoint(
+            user = user, platform = PushPlatform.IOS, provider = PushProvider.APNS, endpoint = token,
+        ).apply {
+            val f = PushEndpoint::class.java.getDeclaredField("id")
+            f.isAccessible = true
+            f.set(this, UUID.randomUUID())
+        }
+        whenever(repository.findByUserIdAndPlatformAndEndpoint(userId, PushPlatform.IOS, token)).thenReturn(ep)
+        whenever(repository.save(any<PushEndpoint>())).thenAnswer { it.arguments[0] }
+
+        service.unsubscribe(user, token, PushPlatform.IOS)
+
+        assertEquals(EndpointStatus.REVOKED, ep.status)
     }
 
     @Test
@@ -255,5 +388,100 @@ class PushEndpointServiceTest {
 
         whenever(repository.existsByUserIdAndStatus(userId, EndpointStatus.ACTIVE)).thenReturn(false)
         assertFalse(service.hasActiveEndpoints(userId))
+    }
+
+    @Test
+    fun `subscribe rejects WEB endpoint with null keys`() {
+        val dto = RegisterPushEndpointDto(endpoint = "https://push.example.com/sub1", keys = null)
+        assertThrows<IllegalArgumentException> { service.subscribe(user, dto, null) }
+    }
+
+    @Test
+    fun `subscribe infers APNS provider for iOS when provider omitted`() {
+        val token = "apns-token-inferred"
+        whenever(repository.findByUserIdAndPlatformAndEndpoint(userId, PushPlatform.IOS, token)).thenReturn(null)
+        whenever(repository.countByUserId(userId)).thenReturn(0)
+        whenever(repository.save(any<PushEndpoint>())).thenAnswer {
+            (it.arguments[0] as PushEndpoint).apply {
+                val f = PushEndpoint::class.java.getDeclaredField("id")
+                f.isAccessible = true
+                f.set(this, UUID.randomUUID())
+            }
+        }
+
+        val dto = RegisterPushEndpointDto(endpoint = token, platform = PushPlatform.IOS, provider = null)
+        val result = service.subscribe(user, dto, null)
+
+        assertEquals("IOS", result.platform)
+        verify(repository).save(argThat<PushEndpoint> { provider == PushProvider.APNS })
+    }
+
+    @Test
+    fun `subscribe rejects ANDROID with WEB_PUSH or APNS provider`() {
+        assertThrows<IllegalArgumentException> {
+            service.subscribe(
+                user,
+                RegisterPushEndpointDto(endpoint = "t", platform = PushPlatform.ANDROID, provider = PushProvider.WEB_PUSH),
+                null,
+            )
+        }
+        assertThrows<IllegalArgumentException> {
+            service.subscribe(
+                user,
+                RegisterPushEndpointDto(endpoint = "t", platform = PushPlatform.ANDROID, provider = PushProvider.APNS),
+                null,
+            )
+        }
+    }
+
+    @Test
+    fun `subscribe re-registration updates provider and preserves null keys for native`() {
+        val token = "android-token-migrate"
+        val existing = PushEndpoint(
+            user = user,
+            platform = PushPlatform.ANDROID,
+            provider = PushProvider.FCM,
+            endpoint = token,
+            p256dh = null,
+            authSecret = null,
+            deviceLabel = "Pixel",
+            userAgent = "old-ua",
+        ).apply {
+            val f = PushEndpoint::class.java.getDeclaredField("id")
+            f.isAccessible = true
+            f.set(this, UUID.randomUUID())
+        }
+        whenever(repository.findByUserIdAndPlatformAndEndpoint(userId, PushPlatform.ANDROID, token)).thenReturn(existing)
+        whenever(repository.save(any<PushEndpoint>())).thenAnswer { it.arguments[0] }
+
+        // Same token slot re-registered via RuStore after the device dropped GMS.
+        val dto = RegisterPushEndpointDto(endpoint = token, platform = PushPlatform.ANDROID, provider = PushProvider.RUSTORE)
+        service.subscribe(user, dto, "new-ua")
+
+        verify(repository).save(
+            argThat<PushEndpoint> {
+                provider == PushProvider.RUSTORE && p256dh == null && authSecret == null && userAgent == "new-ua"
+            },
+        )
+    }
+
+    @Test
+    fun `subscribe truncates an over-long user agent to the storage cap`() {
+        val token = "apns-token-longua"
+        whenever(repository.findByUserIdAndPlatformAndEndpoint(userId, PushPlatform.IOS, token)).thenReturn(null)
+        whenever(repository.countByUserId(userId)).thenReturn(0)
+        whenever(repository.save(any<PushEndpoint>())).thenAnswer {
+            (it.arguments[0] as PushEndpoint).apply {
+                val f = PushEndpoint::class.java.getDeclaredField("id")
+                f.isAccessible = true
+                f.set(this, UUID.randomUUID())
+            }
+        }
+
+        val longUa = "U".repeat(1000)
+        val dto = RegisterPushEndpointDto(endpoint = token, platform = PushPlatform.IOS, provider = PushProvider.APNS)
+        service.subscribe(user, dto, longUa)
+
+        verify(repository).save(argThat<PushEndpoint> { (userAgent?.length ?: 0) == 512 })
     }
 }

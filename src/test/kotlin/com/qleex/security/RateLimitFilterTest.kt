@@ -344,6 +344,12 @@ class RateLimitFilterTest {
     }
 
     @Test
+    fun `push register and unregister resolve to push_register category, not default`() {
+        assertEquals("push_register", filter.resolveCategory("/api/v1/app/push/register", "POST"))
+        assertEquals("push_register", filter.resolveCategory("/api/v1/app/push/unregister", "DELETE"))
+    }
+
+    @Test
     fun `public reviews showcase returns 429 after 20 requests`() {
         repeat(20) {
             val req = MockHttpServletRequest("GET", "/api/v1/public/reviews/showcase")

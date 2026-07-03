@@ -215,6 +215,24 @@ class FlywayMigrationIntegrationTest {
     }
 
     @Test
+    fun `V69 widens push_endpoints provider CHECK to native transports RUSTORE and HMS`() {
+        val def = connection.prepareStatement(
+            "SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'push_endpoints_provider_check'",
+        ).use { stmt ->
+            stmt.executeQuery().use { rs ->
+                assertTrue(rs.next(), "push_endpoints_provider_check constraint missing")
+                requireNotNull(rs.getString("def")) { "constraint def is null" }
+            }
+        }
+        assertTrue(def.contains("RUSTORE"), "provider CHECK must allow RUSTORE (RuStore push): $def")
+        assertTrue(def.contains("HMS"), "provider CHECK must allow HMS (Huawei push): $def")
+        assertTrue(
+            def.contains("WEB_PUSH") && def.contains("APNS") && def.contains("FCM"),
+            "existing transports (WEB_PUSH/APNS/FCM) must be preserved: $def",
+        )
+    }
+
+    @Test
     fun `attestation columns are removed from trusted_devices`() {
         val columns = querySet(
             "SELECT column_name FROM information_schema.columns WHERE table_name = 'trusted_devices'",

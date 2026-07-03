@@ -356,6 +356,9 @@ class RateLimitFilter(
         // amplification. Fail-OPEN (NOT security-critical): a Redis blip must not take down the public
         // marketing page.
         path == "/api/v1/public/reviews/showcase" && method == "GET" -> "public_reviews_showcase"
+        // Push token (un)registration — an authenticated write that inserts a row and loads the
+        // user's endpoints for eviction. Own bucket so it can't ride the loose 100/min "default".
+        path.startsWith("/api/v1/app/push/") && (method == "POST" || method == "DELETE") -> "push_register"
         else -> "default"
     }
 
@@ -405,6 +408,9 @@ class RateLimitFilter(
         "card_ops" -> CategoryLimit(10, Duration.ofHours(1))
         "booking_create" -> CategoryLimit(5, Duration.ofMinutes(1))
         "walk_in" -> CategoryLimit(30, Duration.ofMinutes(1)) // generous for a busy salon; blocks mass stub creation
+        // Push token (un)registration: app launch + token rotation + multi-device. 20/min/IP is
+        // ample for honest use (incl. a few devices behind NAT) yet blocks endpoint-churn abuse.
+        "push_register" -> CategoryLimit(20, Duration.ofMinutes(1))
         "caldav_connect" -> CategoryLimit(5, Duration.ofHours(1)) // each connect triggers an outbound fetch
         "caldav_sync" -> CategoryLimit(20, Duration.ofHours(1)) // manual re-sync of a connected calendar
         "csv_import" -> CategoryLimit(10, Duration.ofHours(1)) // heavy multipart parse; a master imports their base rarely

@@ -15,6 +15,9 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
+/** Cap the stored User-Agent: web sends a long browser UA, native a short app UA — bound what we persist. */
+private const val USER_AGENT_MAX_LEN = 512
+
 @Service
 class PushEndpointService(
     private val repository: PushEndpointRepository,
@@ -24,14 +27,20 @@ class PushEndpointService(
 
     @Transactional
     fun subscribe(user: User, dto: RegisterPushEndpointDto, userAgent: String?): PushEndpointInfoDto {
-        require(dto.endpoint.startsWith("https://")) { "Push endpoint must be HTTPS" }
-        require(dto.keys != null) { "Web Push keys (p256dh, auth) are required" }
+        val platform = dto.platform ?: PushPlatform.WEB
+        val provider = resolveProvider(platform, dto.provider)
+        validateRegistration(platform, provider, dto)
 
-        val existing = repository.findByUserIdAndPlatformAndEndpoint(user.id!!, PushPlatform.WEB, dto.endpoint)
+        val truncatedUserAgent = userAgent?.take(USER_AGENT_MAX_LEN)
+
+        val existing = repository.findByUserIdAndPlatformAndEndpoint(user.id!!, platform, dto.endpoint)
         if (existing != null) {
-            existing.p256dh = dto.keys.p256dh
-            existing.authSecret = dto.keys.auth
-            existing.userAgent = userAgent
+            // provider can legitimately change on re-registration (e.g. a device that drops GMS and
+            // re-registers the same token slot via RuStore) — keep it current so delivery routes right.
+            existing.provider = provider
+            existing.p256dh = dto.keys?.p256dh
+            existing.authSecret = dto.keys?.auth
+            existing.userAgent = truncatedUserAgent
             existing.deviceLabel = dto.deviceLabel ?: existing.deviceLabel
             existing.lastSeenAt = Instant.now()
             existing.status = EndpointStatus.ACTIVE
@@ -44,27 +53,55 @@ class PushEndpointService(
 
         val endpoint = PushEndpoint(
             user = user,
-            platform = PushPlatform.WEB,
-            provider = PushProvider.WEB_PUSH,
+            platform = platform,
+            provider = provider,
             endpoint = dto.endpoint,
-            p256dh = dto.keys.p256dh,
-            authSecret = dto.keys.auth,
-            userAgent = userAgent,
+            p256dh = dto.keys?.p256dh,
+            authSecret = dto.keys?.auth,
+            userAgent = truncatedUserAgent,
             deviceLabel = dto.deviceLabel,
             lastSeenAt = Instant.now(),
         )
         val saved = repository.save(endpoint)
-        log.info("push.endpoint.registered: userId={}, platform=WEB", user.id)
+        log.info("push.endpoint.registered: userId={}, platform={}, provider={}", user.id, platform, provider)
         return toDto(saved, dto.endpoint)
     }
 
     @Transactional
-    fun unsubscribe(user: User, endpointUrl: String) {
-        val existing = repository.findByUserIdAndPlatformAndEndpoint(user.id!!, PushPlatform.WEB, endpointUrl)
+    fun unsubscribe(user: User, endpointUrl: String, platform: PushPlatform = PushPlatform.WEB) {
+        val existing = repository.findByUserIdAndPlatformAndEndpoint(user.id!!, platform, endpointUrl)
         if (existing != null && existing.status != EndpointStatus.REVOKED) {
             existing.status = EndpointStatus.REVOKED
             repository.save(existing)
-            log.info("push.endpoint.revoked: userId={}, platform=WEB", user.id)
+            log.info("push.endpoint.revoked: userId={}, platform={}", user.id, platform)
+        }
+    }
+
+    /** WEB and IOS have a single implied transport; ANDROID must name one of FCM/RUSTORE/HMS. */
+    private fun resolveProvider(platform: PushPlatform, provider: PushProvider?): PushProvider =
+        when (platform) {
+            PushPlatform.WEB -> provider ?: PushProvider.WEB_PUSH
+            PushPlatform.IOS -> provider ?: PushProvider.APNS
+            PushPlatform.ANDROID -> requireNotNull(provider) {
+                "provider is required for ANDROID push endpoints (FCM, RUSTORE, or HMS)"
+            }
+        }
+
+    private fun validateRegistration(platform: PushPlatform, provider: PushProvider, dto: RegisterPushEndpointDto) {
+        val providerFitsPlatform = when (platform) {
+            PushPlatform.WEB -> provider == PushProvider.WEB_PUSH
+            PushPlatform.IOS -> provider == PushProvider.APNS
+            PushPlatform.ANDROID ->
+                provider == PushProvider.FCM || provider == PushProvider.RUSTORE || provider == PushProvider.HMS
+        }
+        require(providerFitsPlatform) { "Provider $provider is not valid for platform $platform" }
+
+        if (platform == PushPlatform.WEB) {
+            require(dto.endpoint.startsWith("https://")) { "Web Push endpoint must be HTTPS" }
+            require(dto.keys != null) { "Web Push keys (p256dh, auth) are required" }
+        } else {
+            // Native: dto.endpoint is an opaque device token; Web Push keys must not be present.
+            require(dto.keys == null) { "Native push endpoints must not include Web Push keys" }
         }
     }
 

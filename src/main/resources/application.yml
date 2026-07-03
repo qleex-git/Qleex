@@ -658,6 +658,10 @@ app:
       public-key: ${VAPID_PUBLIC_KEY:}
       private-key: ${VAPID_PRIVATE_KEY:}
       subject: ${VAPID_SUBJECT:mailto:push@qleex.com}
+    # Native mobile push channel (iOS APNs / Android FCM·RuStore·HMS). Registration
+    # accepts native device tokens when ON; transports land next. Default OFF.
+    native:
+      enabled: ${PUSH_NATIVE_ENABLED:false}
     max-endpoints-per-user: 10
     ttl-seconds: 86400
     stale-days: 90
