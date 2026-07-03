@@ -31,8 +31,6 @@ class PushDeliveryOrchestratorTest {
 
     @Mock lateinit var transport: PushTransport
 
-    @Mock lateinit var payloadMapper: WebPushPayloadMapper
-
     @Mock lateinit var attemptRepository: PushDeliveryAttemptRepository
 
     private lateinit var orchestrator: PushDeliveryOrchestrator
@@ -57,15 +55,13 @@ class PushDeliveryOrchestratorTest {
         orchestrator = PushDeliveryOrchestrator(
             endpointService = endpointService,
             transports = listOf(transport),
-            payloadMapper = payloadMapper,
             attemptRepository = attemptRepository,
             meterRegistry = meterRegistry,
         )
     }
 
     private fun setupTransportStubs() {
-        whenever(payloadMapper.toJson(any())).thenReturn("""{"title":"Test"}""")
-        whenever(transport.supports(PushPlatform.WEB)).thenReturn(true)
+        whenever(transport.supports(PushPlatform.WEB, PushProvider.WEB_PUSH)).thenReturn(true)
         whenever(attemptRepository.save(any<PushDeliveryAttempt>())).thenAnswer { it.arguments[0] }
     }
 

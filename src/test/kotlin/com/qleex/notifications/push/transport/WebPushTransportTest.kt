@@ -5,10 +5,14 @@ import com.qleex.notifications.push.WebPushProperties
 import com.qleex.notifications.push.entity.PushEndpoint
 import com.qleex.notifications.push.enums.PushPlatform
 import com.qleex.notifications.push.enums.PushProvider
+import com.qleex.notifications.push.payload.PushNavigation
+import com.qleex.notifications.push.payload.PushPayload
+import com.qleex.notifications.push.payload.WebPushPayloadMapper
 import com.qleex.testUser
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 
 class WebPushTransportTest {
 
@@ -28,7 +32,7 @@ class WebPushTransportTest {
                 subject = "mailto:test@qleex.com",
             ),
         )
-        transport = WebPushTransport(properties)
+        transport = WebPushTransport(properties, WebPushPayloadMapper(ObjectMapper()))
     }
 
     private fun endpoint(p256dh: String? = "p256", auth: String? = "secret"): PushEndpoint =
@@ -41,20 +45,28 @@ class WebPushTransportTest {
             authSecret = auth,
         )
 
+    private fun samplePayload() = PushPayload(
+        title = "t",
+        body = "b",
+        collapseKey = "c",
+        navigation = PushNavigation(entityType = "BOOKING", entityId = "1", webUrl = "/x"),
+    )
+
     @Test
-    fun `supports WEB platform`() {
-        assertTrue(transport.supports(PushPlatform.WEB))
+    fun `supports WEB platform with WEB_PUSH provider`() {
+        assertTrue(transport.supports(PushPlatform.WEB, PushProvider.WEB_PUSH))
     }
 
     @Test
-    fun `does not support non-WEB platforms`() {
-        assertFalse(transport.supports(PushPlatform.IOS))
-        assertFalse(transport.supports(PushPlatform.ANDROID))
+    fun `does not support non-WEB platforms or non-WEB_PUSH providers`() {
+        assertFalse(transport.supports(PushPlatform.WEB, PushProvider.APNS))
+        assertFalse(transport.supports(PushPlatform.IOS, PushProvider.APNS))
+        assertFalse(transport.supports(PushPlatform.ANDROID, PushProvider.FCM))
     }
 
     @Test
     fun `send returns PERMANENT failure when p256dh is missing`() {
-        val result = transport.send(endpoint(p256dh = null), payload = "{}", ttlSeconds = 60)
+        val result = transport.send(endpoint(p256dh = null), payload = samplePayload(), ttlSeconds = 60)
 
         assertTrue(result is PushTransportResult.Failed)
         result as PushTransportResult.Failed
@@ -64,7 +76,7 @@ class WebPushTransportTest {
 
     @Test
     fun `send returns PERMANENT failure when authSecret is missing`() {
-        val result = transport.send(endpoint(auth = null), payload = "{}", ttlSeconds = 60)
+        val result = transport.send(endpoint(auth = null), payload = samplePayload(), ttlSeconds = 60)
 
         assertTrue(result is PushTransportResult.Failed)
         result as PushTransportResult.Failed

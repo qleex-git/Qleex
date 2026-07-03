@@ -6,7 +6,6 @@ import com.qleex.notifications.enums.DeliveryStatus
 import com.qleex.notifications.enums.FailureClass
 import com.qleex.notifications.push.entity.PushDeliveryAttempt
 import com.qleex.notifications.push.payload.PushPayload
-import com.qleex.notifications.push.payload.WebPushPayloadMapper
 import com.qleex.notifications.push.repository.PushDeliveryAttemptRepository
 import com.qleex.notifications.push.transport.PushTransport
 import com.qleex.notifications.push.transport.PushTransportResult
@@ -18,7 +17,6 @@ import org.springframework.stereotype.Service
 class PushDeliveryOrchestrator(
     private val endpointService: PushEndpointService,
     private val transports: List<PushTransport>,
-    private val payloadMapper: WebPushPayloadMapper,
     private val attemptRepository: PushDeliveryAttemptRepository,
     private val meterRegistry: MeterRegistry,
 ) {
@@ -30,18 +28,17 @@ class PushDeliveryOrchestrator(
             return DeliveryResult.Failed(FailureClass.INVALID_RECIPIENT, "No active push endpoints")
         }
 
-        val json = payloadMapper.toJson(payload)
         var anySuccess = false
         var allPermanent = true
 
         for (ep in endpoints) {
-            val transport = transports.firstOrNull { it.supports(ep.platform) }
+            val transport = transports.firstOrNull { it.supports(ep.platform, ep.provider) }
             if (transport == null) {
-                log.debug("push.orchestrator: no transport for platform={}", ep.platform)
+                log.debug("push.orchestrator: no transport for platform={} provider={}", ep.platform, ep.provider)
                 continue
             }
 
-            val result = transport.send(ep, json, payload.ttlSeconds)
+            val result = transport.send(ep, payload, payload.ttlSeconds)
 
             val attempt = PushDeliveryAttempt(
                 delivery = delivery,
@@ -69,7 +66,12 @@ class PushDeliveryOrchestrator(
                 is PushTransportResult.Success -> {
                     endpointService.markSuccess(ep.id!!)
                     anySuccess = true
-                    meterRegistry.counter("push.delivery", "platform", ep.platform.name, "result", "success").increment()
+                    meterRegistry.counter(
+                        "push.delivery",
+                        "platform", ep.platform.name,
+                        "provider", ep.provider.name,
+                        "result", "success",
+                    ).increment()
                 }
                 is PushTransportResult.Failed -> {
                     val permanent = result.failureClass == FailureClass.INVALID_RECIPIENT ||
@@ -78,7 +80,12 @@ class PushDeliveryOrchestrator(
                     if (result.failureClass == FailureClass.TRANSIENT || result.failureClass == FailureClass.RATE_LIMITED) {
                         allPermanent = false
                     }
-                    meterRegistry.counter("push.delivery", "platform", ep.platform.name, "result", "failed").increment()
+                    meterRegistry.counter(
+                        "push.delivery",
+                        "platform", ep.platform.name,
+                        "provider", ep.provider.name,
+                        "result", "failed",
+                    ).increment()
                 }
             }
         }

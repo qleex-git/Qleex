@@ -7,6 +7,9 @@ import com.qleex.notifications.enums.FailureClass
 import com.qleex.notifications.push.WebPushProperties
 import com.qleex.notifications.push.entity.PushEndpoint
 import com.qleex.notifications.push.enums.PushPlatform
+import com.qleex.notifications.push.enums.PushProvider
+import com.qleex.notifications.push.payload.PushPayload
+import com.qleex.notifications.push.payload.WebPushPayloadMapper
 import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Component
@@ -15,6 +18,7 @@ import org.springframework.stereotype.Component
 @ConditionalOnProperty("app.push.web.enabled", havingValue = "true")
 class WebPushTransport(
     private val properties: WebPushProperties,
+    private val payloadMapper: WebPushPayloadMapper,
 ) : PushTransport {
 
     private val log = LoggerFactory.getLogger(WebPushTransport::class.java)
@@ -24,9 +28,10 @@ class WebPushTransport(
         WebPushService(subject = properties.web.subject, vapidKeys = vapidKeys)
     }
 
-    override fun supports(platform: PushPlatform): Boolean = platform == PushPlatform.WEB
+    override fun supports(platform: PushPlatform, provider: PushProvider): Boolean =
+        platform == PushPlatform.WEB && provider == PushProvider.WEB_PUSH
 
-    override fun send(endpoint: PushEndpoint, payload: String, ttlSeconds: Int): PushTransportResult {
+    override fun send(endpoint: PushEndpoint, payload: PushPayload, ttlSeconds: Int): PushTransportResult {
         val p256dh = endpoint.p256dh ?: return PushTransportResult.Failed(
             statusCode = 0,
             failureClass = FailureClass.PERMANENT,
@@ -38,9 +43,10 @@ class WebPushTransport(
             message = "Missing auth secret",
         )
 
+        val json = payloadMapper.toJson(payload)
         return try {
             pushService.send(
-                payload = payload,
+                payload = json,
                 endpoint = endpoint.endpoint,
                 p256dh = p256dh,
                 auth = auth,
