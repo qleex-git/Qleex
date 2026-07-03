@@ -611,6 +611,102 @@ class MasterProfileServiceTest {
         assertThrows(BusinessRuleException::class.java) { service.createProfile(user, dto) }
     }
 
+    // --- off-platform city ("моего города нет в списке") waitlist ---
+
+    @Test
+    fun `createProfile with cityPending creates a hidden DRAFT waitlist profile (cityId NULL)`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        // Урюпинск is deliberately NOT in CityRegistry — a normal create would throw
+        // «не поддерживается». With cityPending the master is waitlisted instead.
+        val dto = UpsertMasterProfileDto(displayName = "Мастер из Урюпинска", city = "Урюпинск", cityPending = true)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
+        val captor = argumentCaptor<MasterProfile>()
+        whenever(masterProfileRepository.save(captor.capture())).thenAnswer {
+            val p = it.arguments[0] as MasterProfile
+            TestIdHelper.setId(p, masterId)
+            p
+        }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
+        whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(false)
+        whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(false)
+        whenever(masterPortfolioPhotoRepository.existsByMasterId(masterId)).thenReturn(false)
+
+        val result = service.createProfile(user, dto)
+
+        val saved = captor.firstValue
+        assertNull(saved.cityId, "off-platform city must have a NULL cityId")
+        assertEquals("Урюпинск", saved.city)
+        // FORCED to DRAFT even though the moderation flag is OFF in this test — otherwise a
+        // cityId=null APPROVED profile would leak into the public catalog.
+        assertEquals(com.qleex.masters.enums.MasterModerationStatus.DRAFT, saved.moderationStatus)
+        assertNull(saved.submittedAt, "a waitlisted profile is not submitted for review")
+        assertEquals("Урюпинск", result.city)
+    }
+
+    @Test
+    fun `createProfile still rejects an unsupported city when cityPending is false`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
+        // Same off-platform city, but WITHOUT the explicit waitlist opt-in → must still throw,
+        // preserving the existing CityRegistry gate (the flag is the only thing that relaxes it).
+        val dto = UpsertMasterProfileDto(displayName = "X", city = "Урюпинск", cityPending = false)
+
+        assertThrows(BusinessRuleException::class.java) { service.createProfile(user, dto) }
+    }
+
+    @Test
+    fun `a pending-city DRAFT never auto-submits to PENDING even when go-live-ready`() {
+        // The leak-proof guard: with moderation ENABLED, a normal DRAFT auto-submits to PENDING
+        // once it has location + services + schedule. A cityId=null (off-platform) profile must NOT —
+        // it stays hidden until the city is launched.
+        val moderatedService = serviceWithModerationOn()
+        val profile = testMasterProfile().apply {
+            cityId = null // off-platform / waitlisted
+            address = "Урюпинск, ул. Главная, 1" // hasLocation() == true
+            moderationStatus = com.qleex.masters.enums.MasterModerationStatus.DRAFT
+        }
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.existsByMasterIdAndIsActiveTrue(masterId)).thenReturn(true)
+        whenever(masterScheduleRepository.existsByMasterId(masterId)).thenReturn(true)
+
+        moderatedService.updateCompletenessFor(profile)
+
+        assertEquals(
+            com.qleex.masters.enums.MasterModerationStatus.DRAFT, profile.moderationStatus,
+            "cityId=null profile must stay DRAFT (never auto-submit) — the catalog-leak guard",
+        )
+        assertNull(profile.submittedAt)
+    }
+
+    @Test
+    fun `updateProfile keeps a REJECTED off-platform profile OUT of the moderation queue (no catalog leak)`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user).apply {
+            cityId = null // off-platform / waitlisted
+            moderationStatus = com.qleex.masters.enums.MasterModerationStatus.REJECTED
+        }
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
+        // A waitlist edit (cityPending) of a REJECTED off-platform profile must NOT auto-resubmit
+        // to PENDING — the normal REJECTED→PENDING flip would put a cityId=null profile in the queue
+        // where an admin could approve it into the public catalog.
+        val dto = UpsertMasterProfileDto(displayName = "Test Master", city = "Урюпинск", cityPending = true)
+
+        service.updateProfile(user, dto)
+
+        assertEquals(com.qleex.masters.enums.MasterModerationStatus.REJECTED, profile.moderationStatus)
+        assertNull(profile.cityId)
+    }
+
     // --- updateProfile ---
 
     @Test
@@ -1327,7 +1423,7 @@ class MasterProfileServiceTest {
         val svc = serviceWithModerationOn()
         val profile = MasterProfile(
             user = testUser(id = userId, role = Role.MASTER),
-            displayName = "Test", city = "Москва", address = "ул. Тестовая, д. 1",
+            displayName = "Test", city = "Москва", cityId = "moscow", address = "ул. Тестовая, д. 1",
             moderationStatus = com.qleex.masters.enums.MasterModerationStatus.DRAFT,
         )
         TestIdHelper.setId(profile, masterId)
@@ -1346,7 +1442,7 @@ class MasterProfileServiceTest {
         val svc = serviceWithModerationOn()
         val profile = MasterProfile(
             user = testUser(id = userId, role = Role.MASTER),
-            displayName = "Test", city = "Москва", // no address
+            displayName = "Test", city = "Москва", cityId = "moscow", // no address
             moderationStatus = com.qleex.masters.enums.MasterModerationStatus.DRAFT,
         )
         TestIdHelper.setId(profile, masterId)
@@ -1374,7 +1470,7 @@ class MasterProfileServiceTest {
         )) {
             val profile = MasterProfile(
                 user = testUser(id = userId, role = Role.MASTER),
-                displayName = "Test", city = "Москва",
+                displayName = "Test", city = "Москва", cityId = "moscow",
                 moderationStatus = status,
             )
             TestIdHelper.setId(profile, masterId)
@@ -1403,7 +1499,7 @@ class MasterProfileServiceTest {
         val svc = serviceWithModerationOn()
         val profile = MasterProfile(
             user = testUser(id = userId, role = Role.MASTER),
-            displayName = "Test", city = "Москва", serviceRadiusKm = 7, // no address, выезд
+            displayName = "Test", city = "Москва", cityId = "moscow", serviceRadiusKm = 7, // no address, выезд
             moderationStatus = com.qleex.masters.enums.MasterModerationStatus.DRAFT,
         )
         TestIdHelper.setId(profile, masterId)

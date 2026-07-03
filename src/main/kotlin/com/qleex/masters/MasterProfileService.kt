@@ -139,14 +139,26 @@ class MasterProfileService(
         }
         validateGeoFields(dto)
         validatePolishFields(dto)
-        val resolved = resolveCity(dto)
+        // cityPending (off-platform) and an explicit cityId are mutually exclusive — a
+        // registry id already proves the city is supported. Reject the contradiction
+        // rather than silently dropping the id.
+        require(!(dto.cityPending && dto.cityId != null)) { "cityPending и cityId взаимоисключающи" }
+        // Off-platform city ("моего города нет в списке"): the master picked a real,
+        // DaData-verified city that isn't in CityRegistry yet. Skip resolution (which
+        // would throw «не поддерживается») and create a waitlist profile (cityId = NULL).
+        val resolved = if (dto.cityPending) null else resolveCity(dto)
+        val cityName = resolved?.name ?: dto.city.trim()
+        val cityIdValue = resolved?.id
+        val cityTimezone = resolved?.timezone ?: "Europe/Moscow"
         val slug = slugService.generateSlug(dto.displayName)
         val effectiveProfileType = dto.profileType ?: com.qleex.masters.enums.MasterProfileType.INDIVIDUAL
         // Moderation gate. Flag ON → start as DRAFT (off the queue, not public); the profile
         // auto-submits to PENDING once it's go-live-ready (active services + schedule + address), so an
         // admin reviews a substantive profile, never an empty one. Flag OFF → legacy auto-publish.
+        // Pending-city profiles are FORCED to DRAFT regardless of the flag: a cityId=null APPROVED
+        // profile would leak into the public catalog (visibility keys off moderationStatus, not cityId).
         val now = Instant.now(clock)
-        val initialModerationStatus = if (moderationFlag.isEnabled) {
+        val initialModerationStatus = if (moderationFlag.isEnabled || dto.cityPending) {
             com.qleex.masters.enums.MasterModerationStatus.DRAFT
         } else {
             com.qleex.masters.enums.MasterModerationStatus.APPROVED
@@ -163,10 +175,10 @@ class MasterProfileService(
                 displayName = dto.displayName,
                 avatarUrl = dto.avatarUrl,
                 bio = dto.bio,
-                city = resolved.name,
-                cityId = resolved.id,
+                city = cityName,
+                cityId = cityIdValue,
                 cancellationWindowHours = dto.cancellationWindowHours ?: 24,
-                timezone = resolved.timezone,
+                timezone = cityTimezone,
                 slug = slug,
                 address = dto.address,
                 shortAddress = dto.shortAddress,
@@ -223,7 +235,9 @@ class MasterProfileService(
     fun updateProfile(user: User, dto: UpsertMasterProfileDto): MasterProfileDto {
         validateGeoFields(dto)
         validatePolishFields(dto)
-        val resolved = resolveCity(dto)
+        require(!(dto.cityPending && dto.cityId != null)) { "cityPending и cityId взаимоисключающи" }
+        // Off-platform city stays a waitlist edit (cityId = NULL); see createProfile.
+        val resolved = if (dto.cityPending) null else resolveCity(dto)
         // Resolve the master's profile id, then re-load it under a pessimistic lock
         // so a concurrent admin moderation transition serialises against this edit.
         val profileId = masterProfileRepository.findByUserId(user.id!!)?.id
@@ -241,10 +255,16 @@ class MasterProfileService(
             com.qleex.masters.enums.MasterModerationStatus.BLOCKED ->
                 throw BusinessRuleException("Профиль заблокирован и не может быть изменён")
             com.qleex.masters.enums.MasterModerationStatus.REJECTED -> {
-                profile.moderationStatus = com.qleex.masters.enums.MasterModerationStatus.PENDING
-                profile.submittedAt = Instant.now(clock)
-                profile.moderationReasonCategory = null
-                profile.moderationReasonNote = null
+                // Off-platform (resolved == null → cityId stays NULL) waitlist edits must NOT
+                // re-enter the moderation queue: a PENDING cityId=null profile could be approved
+                // and leak into the catalog. Only a supported-city edit re-submits; otherwise the
+                // profile stays REJECTED (still hidden) until the city is launched.
+                if (resolved != null) {
+                    profile.moderationStatus = com.qleex.masters.enums.MasterModerationStatus.PENDING
+                    profile.submittedAt = Instant.now(clock)
+                    profile.moderationReasonCategory = null
+                    profile.moderationReasonNote = null
+                }
             }
             com.qleex.masters.enums.MasterModerationStatus.DRAFT,
             com.qleex.masters.enums.MasterModerationStatus.APPROVED,
@@ -258,13 +278,13 @@ class MasterProfileService(
         profile.displayName = dto.displayName
         profile.avatarUrl = dto.avatarUrl
         profile.bio = dto.bio
-        profile.city = resolved.name
-        profile.cityId = resolved.id
+        profile.city = resolved?.name ?: dto.city.trim()
+        profile.cityId = resolved?.id
         // Preserve-on-omit (like minAdvanceMinutes/maxAdvanceDays/bufferMinutes) — a
         // partial PUT without this field must NOT silently reset a master's custom
         // cancellation window back to 24h (changes the late-cancellation penalty).
         if (dto.cancellationWindowHours != null) profile.cancellationWindowHours = dto.cancellationWindowHours
-        profile.timezone = resolved.timezone
+        profile.timezone = resolved?.timezone ?: profile.timezone
         if (dto.bufferMinutes != null) profile.bufferMinutes = dto.bufferMinutes
         profile.socialInstagram = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialInstagram)
         profile.socialTiktok = com.qleex.common.TextNormalizer.normalizeSocialHandle(dto.socialTiktok)
@@ -451,6 +471,10 @@ class MasterProfileService(
      */
     private fun maybeSubmitForReview(profile: MasterProfile) {
         if (!moderationFlag.isEnabled) return
+        // Off-platform city (cityId = NULL): never auto-submit. A pending-city master has no
+        // address so hasLocation() is already false today, but this guard makes the "stays hidden
+        // until the city launches" invariant explicit and leak-proof even if that changes.
+        if (profile.cityId == null) return
         if (profile.moderationStatus != com.qleex.masters.enums.MasterModerationStatus.DRAFT) return
         val id = profile.id ?: return
         val ready = hasLocation(profile) &&

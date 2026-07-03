@@ -144,6 +144,19 @@ class AdminMasterModerationService(
     }
 
     /**
+     * City-requests queue: masters whose chosen city isn't on the platform yet
+     * (cityId IS NULL — they picked "моего города нет в списке" with a DaData-verified
+     * city). Read-only — surfaces demand so ops can decide which city to launch next.
+     * Newest-first.
+     */
+    @Transactional(readOnly = true)
+    fun listCityRequests(page: Int, size: Int): List<AdminMasterModerationDto> {
+        val pageable = PageRequest.of(page, size)
+        return masterRepository.findAllByCityIdIsNullAndIsActiveTrueOrderByCreatedAtDesc(pageable)
+            .content.map { AdminMasterModerationDto.from(it) }
+    }
+
+    /**
      * PENDING → APPROVED. Idempotent under a row lock: a second concurrent approve
      * sees APPROVED and 409s (single winner). Clears any prior rejection reason.
      */

@@ -54,4 +54,14 @@ data class UpsertMasterProfileDto(
     // Null = field omitted (preserve-on-omit, like serviceRadiusKm).
     @field:Min(0) @field:Max(50) val maxBookingsPerDay: Int? = null,
     val profileType: MasterProfileType? = null,
+    /**
+     * "Моего города нет в списке" — the master picked a real (DaData-verified) city
+     * that isn't in [com.qleex.common.config.CityRegistry] yet. When true the service
+     * skips registry resolution, stores `city` as typed with a NULL `cityId`, and
+     * forces the profile to DRAFT so it stays off every public surface until the
+     * city is launched (a cityId=null APPROVED profile would otherwise leak into the
+     * catalog — visibility keys off moderationStatus, never cityId). Surfaced to
+     * admins via the city-requests queue. `city` is still @NotBlank.
+     */
+    val cityPending: Boolean = false,
 )

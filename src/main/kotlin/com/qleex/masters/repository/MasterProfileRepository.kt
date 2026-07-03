@@ -503,6 +503,13 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
         pageable: Pageable,
     ): Page<MasterProfile>
 
+    /**
+     * Admin city-requests queue: masters who registered with an off-platform city
+     * ("моего города нет в списке") → cityId IS NULL. Newest-first so fresh demand
+     * surfaces on top. Backed by idx_master_profiles_city_pending (V68).
+     */
+    fun findAllByCityIdIsNullAndIsActiveTrueOrderByCreatedAtDesc(pageable: Pageable): Page<MasterProfile>
+
     /** Observability: count of profiles currently in a given moderation status (gauge). */
     fun countByModerationStatus(
         moderationStatus: com.qleex.masters.enums.MasterModerationStatus,

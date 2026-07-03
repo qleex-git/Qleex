@@ -529,6 +529,24 @@ class AdminController(
         return ResponseEntity.ok(ApiResponse.success(dtos))
     }
 
+    /**
+     * City-requests queue — masters who picked a city not yet on the platform
+     * ("моего города нет в списке"). Read-only; reuses the moderation row DTO
+     * (city + displayName + createdAt are what ops need to gauge demand per city).
+     */
+    @GetMapping("/masters/city-requests")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_MASTERS')")
+    fun listMasterCityRequests(
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "50") size: Int,
+    ): ResponseEntity<ApiResponse<List<com.qleex.admin.dto.AdminMasterModerationDto>>> {
+        if (page < 0 || size <= 0) return ResponseEntity.badRequest()
+            .body(ApiResponse.error("page должен быть >= 0, size должен быть >= 1"))
+        val cappedSize = size.coerceAtMost(100)
+        val dtos = adminMasterModerationService.listCityRequests(page, cappedSize)
+        return ResponseEntity.ok(ApiResponse.success(dtos))
+    }
+
     @PostMapping("/masters/{masterId}/approve")
     @PreAuthorize("hasAuthority('PERM_MODERATE_MASTERS')")
     fun approveMaster(
