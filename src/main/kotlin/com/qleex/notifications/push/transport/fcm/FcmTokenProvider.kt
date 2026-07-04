@@ -7,6 +7,7 @@ import com.nimbusds.jose.crypto.RSASSASigner
 import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.SignedJWT
 import com.qleex.notifications.push.WebPushProperties
+import com.qleex.notifications.push.transport.BoundedBody
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
@@ -81,7 +82,7 @@ class FcmTokenProvider(
             .POST(HttpRequest.BodyPublishers.ofString(form))
             .build()
 
-        val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+        val response: HttpResponse<String> = httpClient.send(request, BoundedBody.ofString())
         check(response.statusCode() == 200) { "FCM token exchange failed: HTTP ${response.statusCode()}" }
 
         val parsed = objectMapper.readValue(response.body(), Map::class.java)
@@ -89,6 +90,11 @@ class FcmTokenProvider(
             ?: error("FCM token exchange response missing access_token")
         val expiresIn = (parsed["expires_in"] as? Number)?.toLong() ?: ASSERTION_TTL_SECONDS
         return token to expiresIn
+    }
+
+    /** Eagerly parse the service-account key and sign an assertion — used by the health check. Throws on a bad key. */
+    fun validate() {
+        buildAssertion()
     }
 
     // internal (not private) so the assertion's signature and claims can be verified in a unit test

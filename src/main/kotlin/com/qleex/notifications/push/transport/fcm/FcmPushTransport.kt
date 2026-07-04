@@ -6,6 +6,7 @@ import com.qleex.notifications.push.entity.PushEndpoint
 import com.qleex.notifications.push.enums.PushPlatform
 import com.qleex.notifications.push.enums.PushProvider
 import com.qleex.notifications.push.payload.PushPayload
+import com.qleex.notifications.push.transport.BoundedBody
 import com.qleex.notifications.push.transport.PushTransport
 import com.qleex.notifications.push.transport.PushTransportResult
 import org.slf4j.LoggerFactory
@@ -66,7 +67,7 @@ class FcmPushTransport(
             .build()
 
         return try {
-            val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+            val response: HttpResponse<String> = httpClient.send(request, BoundedBody.ofString())
             classify(response.statusCode(), endpoint)
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()

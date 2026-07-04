@@ -1,6 +1,7 @@
 package com.qleex.notifications.push.transport.hms
 
 import com.qleex.notifications.push.WebPushProperties
+import com.qleex.notifications.push.transport.BoundedBody
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
@@ -62,7 +63,7 @@ class HmsTokenProvider(
             .POST(HttpRequest.BodyPublishers.ofString(buildForm()))
             .build()
 
-        val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+        val response: HttpResponse<String> = httpClient.send(request, BoundedBody.ofString())
         check(response.statusCode() == 200) { "HMS token exchange failed: HTTP ${response.statusCode()}" }
 
         val parsed = objectMapper.readValue(response.body(), Map::class.java)
@@ -70,6 +71,13 @@ class HmsTokenProvider(
             ?: error("HMS token exchange response missing access_token")
         val expiresIn = (parsed["expires_in"] as? Number)?.toLong() ?: DEFAULT_TTL_SECONDS
         return token to expiresIn
+    }
+
+    /** Validates the client-credentials config is present (HMS has no signing key to parse). Throws if blank. */
+    fun validate() {
+        require(config.appId.isNotBlank() && config.appSecret.isNotBlank()) {
+            "HMS appId and appSecret must be configured"
+        }
     }
 
     // internal so the form can be asserted in a unit test without draining the reactive body.

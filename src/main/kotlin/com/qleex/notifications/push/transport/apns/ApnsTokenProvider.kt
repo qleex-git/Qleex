@@ -56,6 +56,11 @@ class ApnsTokenProvider(
     private fun readCachedToken(): String? =
         cached?.takeIf { Duration.between(it.issuedAt, clock.instant()) < REFRESH_INTERVAL }?.jwt
 
+    /** Eagerly parse the .p8 key and sign a throwaway token — used by the health check. Throws on a bad key. */
+    fun validate() {
+        generate(clock.instant())
+    }
+
     private fun generate(now: Instant): String {
         val claims = JWTClaimsSet.Builder()
             .issuer(config.teamId)
