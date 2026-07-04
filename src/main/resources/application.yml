@@ -658,10 +658,32 @@ app:
       public-key: ${VAPID_PUBLIC_KEY:}
       private-key: ${VAPID_PRIVATE_KEY:}
       subject: ${VAPID_SUBJECT:mailto:push@qleex.com}
-    # Native mobile push channel (iOS APNs / Android FCM·RuStore·HMS). Registration
-    # accepts native device tokens when ON; transports land next. Default OFF.
+    # Native mobile push channel (iOS APNs / Android FCM·RuStore·HMS). `enabled` gates
+    # native device-token registration; each transport below has its own enabled flag
+    # that gates delivery. All credentials come from env/Lockbox. Default OFF.
     native:
       enabled: ${PUSH_NATIVE_ENABLED:false}
+      apns:
+        enabled: ${PUSH_APNS_ENABLED:false}
+        team-id: ${APNS_TEAM_ID:}
+        key-id: ${APNS_KEY_ID:}
+        bundle-id: ${APNS_BUNDLE_ID:}
+        private-key: ${APNS_PRIVATE_KEY:}
+        use-sandbox: ${APNS_USE_SANDBOX:true}
+      fcm:
+        enabled: ${PUSH_FCM_ENABLED:false}
+        project-id: ${FCM_PROJECT_ID:}
+        client-email: ${FCM_CLIENT_EMAIL:}
+        private-key: ${FCM_PRIVATE_KEY:}
+      rustore:
+        enabled: ${PUSH_RUSTORE_ENABLED:false}
+        project-id: ${RUSTORE_PROJECT_ID:}
+        service-token: ${RUSTORE_SERVICE_TOKEN:}
+      hms:
+        enabled: ${PUSH_HMS_ENABLED:false}
+        project-id: ${HMS_PROJECT_ID:}
+        app-id: ${HMS_APP_ID:}
+        app-secret: ${HMS_APP_SECRET:}
     max-endpoints-per-user: 10
     ttl-seconds: 86400
     stale-days: 90
