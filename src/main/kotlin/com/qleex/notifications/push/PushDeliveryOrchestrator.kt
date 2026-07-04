@@ -23,7 +23,8 @@ class PushDeliveryOrchestrator(
     private val log = LoggerFactory.getLogger(PushDeliveryOrchestrator::class.java)
 
     fun deliver(delivery: NotificationDelivery, payload: PushPayload): DeliveryResult {
-        val endpoints = endpointService.getActiveEndpoints(delivery.user.id!!)
+        val userId = requireNotNull(delivery.user.id) { "NotificationDelivery.user.id must not be null" }
+        val endpoints = endpointService.getActiveEndpoints(userId)
         if (endpoints.isEmpty()) {
             return DeliveryResult.Failed(FailureClass.INVALID_RECIPIENT, "No active push endpoints")
         }
@@ -39,6 +40,7 @@ class PushDeliveryOrchestrator(
             }
 
             val result = transport.send(ep, payload, payload.ttlSeconds)
+            val epId = requireNotNull(ep.id) { "PushEndpoint.id must not be null" }
 
             val attempt = PushDeliveryAttempt(
                 delivery = delivery,
@@ -64,7 +66,7 @@ class PushDeliveryOrchestrator(
 
             when (result) {
                 is PushTransportResult.Success -> {
-                    endpointService.markSuccess(ep.id!!)
+                    endpointService.markSuccess(epId)
                     anySuccess = true
                     meterRegistry.counter(
                         "push.delivery",
@@ -76,7 +78,7 @@ class PushDeliveryOrchestrator(
                 is PushTransportResult.Failed -> {
                     val permanent = result.failureClass == FailureClass.INVALID_RECIPIENT ||
                         result.failureClass == FailureClass.PERMANENT
-                    endpointService.markFailure(ep.id!!, permanent)
+                    endpointService.markFailure(epId, permanent)
                     if (result.failureClass == FailureClass.TRANSIENT || result.failureClass == FailureClass.RATE_LIMITED) {
                         allPermanent = false
                     }

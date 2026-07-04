@@ -40,19 +40,21 @@ class ApnsTokenProvider(
 
     private data class Cached(val jwt: String, val issuedAt: Instant)
 
+    @Volatile
     private var cached: Cached? = null
 
-    @Synchronized
     fun token(): String {
-        val now = clock.instant()
-        val current = cached
-        if (current != null && Duration.between(current.issuedAt, now) < REFRESH_INTERVAL) {
-            return current.jwt
+        readCachedToken()?.let { return it }
+        return synchronized(this) {
+            readCachedToken() ?: run {
+                val now = clock.instant()
+                generate(now).also { cached = Cached(it, now) }
+            }
         }
-        val jwt = generate(now)
-        cached = Cached(jwt, now)
-        return jwt
     }
+
+    private fun readCachedToken(): String? =
+        cached?.takeIf { Duration.between(it.issuedAt, clock.instant()) < REFRESH_INTERVAL }?.jwt
 
     private fun generate(now: Instant): String {
         val claims = JWTClaimsSet.Builder()

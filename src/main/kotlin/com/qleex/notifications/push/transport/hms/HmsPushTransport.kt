@@ -49,6 +49,9 @@ class HmsPushTransport(
         }
         val token = try {
             tokenProvider.accessToken()
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw e
         } catch (e: Exception) {
             log.warn("hms.token.failed: endpoint={}, error={}", endpoint.id, e.message)
             return PushTransportResult.Failed(0, FailureClass.TRANSIENT, "HMS access token unavailable")
@@ -77,6 +80,7 @@ class HmsPushTransport(
     private fun classify(status: Int, body: String, endpoint: PushEndpoint): PushTransportResult {
         if (status != 200) {
             val failureClass = when {
+                status == 401 -> FailureClass.TRANSIENT // OAuth token expired/invalid — retry fetches a fresh one
                 status == 429 -> FailureClass.RATE_LIMITED
                 status in 500..599 -> FailureClass.TRANSIENT
                 else -> FailureClass.PERMANENT

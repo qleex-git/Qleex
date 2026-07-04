@@ -18,6 +18,9 @@ import java.util.UUID
 /** Cap the stored User-Agent: web sends a long browser UA, native a short app UA — bound what we persist. */
 private const val USER_AGENT_MAX_LEN = 512
 
+/** APNs device tokens are hexadecimal; they flow into the APNs request URL path, so reject non-hex. */
+private val APNS_TOKEN_PATTERN = Regex("[0-9a-fA-F]+")
+
 @Service
 class PushEndpointService(
     private val repository: PushEndpointRepository,
@@ -102,6 +105,12 @@ class PushEndpointService(
         } else {
             // Native: dto.endpoint is an opaque device token; Web Push keys must not be present.
             require(dto.keys == null) { "Native push endpoints must not include Web Push keys" }
+            // APNs tokens are hex and are interpolated into the APNs request URL path — reject
+            // anything else to close a path-injection surface. (FCM/RuStore/HMS tokens travel in a
+            // JSON body and are escaped by the serializer, so no equivalent gate is needed there.)
+            if (provider == PushProvider.APNS) {
+                require(dto.endpoint.matches(APNS_TOKEN_PATTERN)) { "APNs device token must be hexadecimal" }
+            }
         }
     }
 

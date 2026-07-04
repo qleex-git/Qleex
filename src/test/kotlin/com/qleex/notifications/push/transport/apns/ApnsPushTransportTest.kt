@@ -117,6 +117,12 @@ class ApnsPushTransportTest {
     }
 
     @Test
+    fun `403 ExpiredProviderToken is TRANSIENT (stale JWT, not a device problem)`() {
+        val result = transport(clientReturning(403, """{"reason":"ExpiredProviderToken"}""")).send(endpoint(), payload(), 3600)
+        assertEquals(FailureClass.TRANSIENT, (result as PushTransportResult.Failed).failureClass)
+    }
+
+    @Test
     fun `builds an HTTP-2 request to the sandbox device path with APNs headers`() {
         val client = clientReturning(200)
         transport(client).send(endpoint("dtoken42"), payload(), 3600)

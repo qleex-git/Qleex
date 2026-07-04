@@ -87,6 +87,12 @@ class FcmPushTransportTest {
     }
 
     @Test
+    fun `401 oauth error is TRANSIENT (not a device problem)`() {
+        val result = transport(clientReturning(401)).send(endpoint(), payload(), 3600)
+        assertEquals(FailureClass.TRANSIENT, (result as PushTransportResult.Failed).failureClass)
+    }
+
+    @Test
     fun `429 is RATE_LIMITED`() {
         val result = transport(clientReturning(429)).send(endpoint(), payload(), 3600)
         assertEquals(FailureClass.RATE_LIMITED, (result as PushTransportResult.Failed).failureClass)

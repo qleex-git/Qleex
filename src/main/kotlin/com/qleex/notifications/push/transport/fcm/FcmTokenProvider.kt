@@ -53,19 +53,23 @@ class FcmTokenProvider(
 
     private data class Cached(val token: String, val expiresAt: Instant)
 
+    @Volatile
     private var cached: Cached? = null
 
-    @Synchronized
     fun accessToken(): String {
-        val now = clock.instant()
-        val current = cached
-        if (current != null && now.isBefore(current.expiresAt)) {
-            return current.token
+        // Fast path: a valid cached token needs no lock. Only the refresh is serialized, so the
+        // blocking token exchange never runs while other threads hold-and-wait on a valid token.
+        readCachedToken()?.let { return it }
+        return synchronized(this) {
+            readCachedToken() ?: run {
+                val (token, expiresInSeconds) = exchange()
+                cached = Cached(token, clock.instant().plusSeconds(expiresInSeconds - EXPIRY_SKEW_SECONDS))
+                token
+            }
         }
-        val (token, expiresInSeconds) = exchange()
-        cached = Cached(token, now.plusSeconds(expiresInSeconds - EXPIRY_SKEW_SECONDS))
-        return token
     }
+
+    private fun readCachedToken(): String? = cached?.takeIf { clock.instant().isBefore(it.expiresAt) }?.token
 
     private fun exchange(): Pair<String, Long> {
         val assertion = buildAssertion()

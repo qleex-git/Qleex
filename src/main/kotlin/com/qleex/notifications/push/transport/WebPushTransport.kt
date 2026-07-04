@@ -53,6 +53,9 @@ class WebPushTransport(
                 ttl = ttlSeconds,
             )
             PushTransportResult.Success()
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw e
         } catch (e: Exception) {
             val statusCode = extractStatusCode(e)
             val failureClass = classifyError(statusCode, e)

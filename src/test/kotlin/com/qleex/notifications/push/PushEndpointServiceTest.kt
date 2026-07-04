@@ -213,7 +213,7 @@ class PushEndpointServiceTest {
 
     @Test
     fun `subscribe creates iOS APNS endpoint with device token and no keys`() {
-        val token = "apns-device-token-abc123"
+        val token = "a1b2c3d4e5f6abcdef0123456789"
         whenever(repository.findByUserIdAndPlatformAndEndpoint(userId, PushPlatform.IOS, token)).thenReturn(null)
         whenever(repository.countByUserId(userId)).thenReturn(0)
         whenever(repository.save(any<PushEndpoint>())).thenAnswer {
@@ -398,7 +398,7 @@ class PushEndpointServiceTest {
 
     @Test
     fun `subscribe infers APNS provider for iOS when provider omitted`() {
-        val token = "apns-token-inferred"
+        val token = "abcdef0123456789abcdef01"
         whenever(repository.findByUserIdAndPlatformAndEndpoint(userId, PushPlatform.IOS, token)).thenReturn(null)
         whenever(repository.countByUserId(userId)).thenReturn(0)
         whenever(repository.save(any<PushEndpoint>())).thenAnswer {
@@ -467,7 +467,7 @@ class PushEndpointServiceTest {
 
     @Test
     fun `subscribe truncates an over-long user agent to the storage cap`() {
-        val token = "apns-token-longua"
+        val token = "0a1b2c3d4e5f60a1b2c3d4e5f6"
         whenever(repository.findByUserIdAndPlatformAndEndpoint(userId, PushPlatform.IOS, token)).thenReturn(null)
         whenever(repository.countByUserId(userId)).thenReturn(0)
         whenever(repository.save(any<PushEndpoint>())).thenAnswer {

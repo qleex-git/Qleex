@@ -107,9 +107,9 @@ class HmsPushTransportTest {
     }
 
     @Test
-    fun `HTTP 401 is PERMANENT`() {
+    fun `HTTP 401 oauth error is TRANSIENT (not a device problem)`() {
         val result = transport(clientReturning(401)).send(endpoint(), payload(), 3600)
-        assertEquals(FailureClass.PERMANENT, (result as PushTransportResult.Failed).failureClass)
+        assertEquals(FailureClass.TRANSIENT, (result as PushTransportResult.Failed).failureClass)
     }
 
     @Test

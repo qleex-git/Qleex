@@ -70,8 +70,9 @@ class ApnsPushTransport(
             .header("apns-push-type", "alert")
             .header("apns-priority", if (payload.priority == PushPriority.HIGH) "10" else "5")
             .header("apns-expiration", (clock.instant().epochSecond + ttlSeconds).toString())
-        if (payload.collapseKey.isNotBlank()) {
-            builder.header("apns-collapse-id", payload.collapseKey.take(APNS_COLLAPSE_ID_MAX))
+        // apns-collapse-id has a 64-BYTE limit; only send it when it fits (the header is optional).
+        if (payload.collapseKey.isNotBlank() && payload.collapseKey.encodeToByteArray().size <= APNS_COLLAPSE_ID_MAX) {
+            builder.header("apns-collapse-id", payload.collapseKey)
         }
         val request = builder.POST(HttpRequest.BodyPublishers.ofString(body)).build()
 
@@ -93,6 +94,8 @@ class ApnsPushTransport(
         val failureClass = when {
             status == 410 -> FailureClass.INVALID_RECIPIENT
             status == 400 && reason == "BadDeviceToken" -> FailureClass.INVALID_RECIPIENT
+            // 403 ExpiredProviderToken is a stale JWT, not a device problem — retry regenerates the token.
+            status == 403 && reason == "ExpiredProviderToken" -> FailureClass.TRANSIENT
             status == 429 -> FailureClass.RATE_LIMITED
             status in 500..599 -> FailureClass.TRANSIENT
             else -> FailureClass.PERMANENT
