@@ -103,7 +103,25 @@ class PushDeliveryOrchestratorTest {
         assertTrue(result is DeliveryResult.Sent)
         verify(endpointService).markSuccess(ep1.id!!)
         verify(endpointService).markSuccess(ep3.id!!)
-        verify(endpointService).markFailure(ep2.id!!, false)
+        // A 5xx TRANSIENT failure must not count toward the endpoint's prune threshold.
+        verify(endpointService).markTransientFailure(ep2.id!!)
+        verify(endpointService, never()).markFailure(eq(ep2.id!!), any())
+    }
+
+    @Test
+    fun `endpoint with no matching transport is skipped, not marked failed, and reported TRANSIENT`() {
+        val ep1 = makeEndpoint()
+        whenever(endpointService.getActiveEndpoints(userId)).thenReturn(listOf(ep1))
+        // transport.supports(...) returns false for WEB_PUSH here (no stub → default false).
+
+        val result = orchestrator.deliver(makeDelivery(), testPayload)
+
+        assertTrue(result is DeliveryResult.Failed)
+        assertEquals(FailureClass.TRANSIENT, (result as DeliveryResult.Failed).failureClass)
+        verify(transport, never()).send(any(), any(), any())
+        verify(endpointService, never()).markFailure(any(), any())
+        verify(endpointService, never()).markTransientFailure(any())
+        verify(attemptRepository, never()).save(any<PushDeliveryAttempt>())
     }
 
     @Test

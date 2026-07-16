@@ -81,7 +81,11 @@ class HmsPushTransport(
     private fun classify(status: Int, body: String, endpoint: PushEndpoint): PushTransportResult {
         if (status != 200) {
             val failureClass = when {
-                status == 401 -> FailureClass.TRANSIENT // OAuth token expired/invalid — retry fetches a fresh one
+                status == 401 -> {
+                    // OAuth token expired/invalid — drop the cache so the next push re-exchanges.
+                    tokenProvider.invalidate()
+                    FailureClass.TRANSIENT
+                }
                 status == 429 -> FailureClass.RATE_LIMITED
                 status in 500..599 -> FailureClass.TRANSIENT
                 else -> FailureClass.PERMANENT
@@ -94,8 +98,16 @@ class HmsPushTransport(
         val failureClass = when (code) {
             // Invalid / stale registration token — prune it.
             "80300007", "80100000" -> FailureClass.INVALID_RECIPIENT
-            // OAuth token expired/invalid, or Huawei internal error — retry.
-            "80200001", "80200003", "81000001" -> FailureClass.TRANSIENT
+            // OAuth token expired/invalid — drop the cached token, then retry.
+            "80200001", "80200003" -> {
+                tokenProvider.invalidate()
+                FailureClass.TRANSIENT
+            }
+            // Huawei internal error — retry (not a token problem, don't drop the cache).
+            "81000001" -> FailureClass.TRANSIENT
+            // Unparseable 200 body (code == null) — a transient serialization hiccup on Huawei's
+            // side, not a recognized permanent error; retry rather than prune the device.
+            null -> FailureClass.TRANSIENT
             // Structure / quota / permission errors — a fix is required, don't retry.
             else -> FailureClass.PERMANENT
         }

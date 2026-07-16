@@ -20,7 +20,10 @@ data class WebPushProperties(
         val publicKey: String = "",
         val privateKey: String = "",
         val subject: String = "mailto:push@qleex.com",
-    )
+    ) {
+        override fun toString(): String =
+            "WebConfig(enabled=$enabled, publicKey=$publicKey, privateKey=***, subject=$subject)"
+    }
 
     /**
      * Native mobile push (iOS APNs / Android FCM·RuStore·HMS). Separate from [web]
@@ -47,7 +50,10 @@ data class WebPushProperties(
         val privateKey: String = "",
         /** true → api.sandbox.push.apple.com (dev/TestFlight); false → api.push.apple.com. */
         val useSandbox: Boolean = false,
-    )
+    ) {
+        override fun toString(): String =
+            "ApnsConfig(enabled=$enabled, teamId=$teamId, keyId=$keyId, bundleId=$bundleId, privateKey=***, useSandbox=$useSandbox)"
+    }
 
     /** Firebase Cloud Messaging HTTP v1 — OAuth2 service-account auth. Best-effort in RF. */
     data class FcmConfig(
@@ -56,7 +62,10 @@ data class WebPushProperties(
         val clientEmail: String = "",
         /** PKCS#8 RSA private key (service-account PEM body). */
         val privateKey: String = "",
-    )
+    ) {
+        override fun toString(): String =
+            "FcmConfig(enabled=$enabled, projectId=$projectId, clientEmail=$clientEmail, privateKey=***)"
+    }
 
     /** RuStore Push (VK) — primary Android transport in RF; works without Google Play Services. */
     data class RuStoreConfig(
@@ -64,7 +73,10 @@ data class WebPushProperties(
         val projectId: String = "",
         /** Service token used as the Bearer credential (or exchanged for one). */
         val serviceToken: String = "",
-    )
+    ) {
+        override fun toString(): String =
+            "RuStoreConfig(enabled=$enabled, projectId=$projectId, serviceToken=***)"
+    }
 
     /** Huawei Push Kit (AppGallery) — OAuth2 client-credentials auth. */
     data class HmsConfig(
@@ -72,5 +84,8 @@ data class WebPushProperties(
         val projectId: String = "",
         val appId: String = "",
         val appSecret: String = "",
-    )
+    ) {
+        override fun toString(): String =
+            "HmsConfig(enabled=$enabled, projectId=$projectId, appId=$appId, appSecret=***)"
+    }
 }

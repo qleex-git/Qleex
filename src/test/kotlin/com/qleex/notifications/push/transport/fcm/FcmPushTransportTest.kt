@@ -93,6 +93,20 @@ class FcmPushTransportTest {
     }
 
     @Test
+    fun `401 invalidates the cached token so the next push re-exchanges`() {
+        val tp = tokenProvider("ya29.stale")
+        transport(clientReturning(401), tp).send(endpoint(), payload(), 3600)
+        verify(tp).invalidate()
+    }
+
+    @Test
+    fun `a 200 send does not invalidate the token`() {
+        val tp = tokenProvider("ya29.good")
+        transport(clientReturning(200), tp).send(endpoint(), payload(), 3600)
+        verify(tp, never()).invalidate()
+    }
+
+    @Test
     fun `429 is RATE_LIMITED`() {
         val result = transport(clientReturning(429)).send(endpoint(), payload(), 3600)
         assertEquals(FailureClass.RATE_LIMITED, (result as PushTransportResult.Failed).failureClass)

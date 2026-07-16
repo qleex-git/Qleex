@@ -2,6 +2,7 @@ package com.qleex.notifications.push.transport.hms
 
 import com.qleex.notifications.push.WebPushProperties
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
@@ -63,5 +64,33 @@ class HmsTokenProviderTest {
         provider.accessToken()
 
         verify(httpClient, times(1)).send(any(), any<HttpResponse.BodyHandler<String>>())
+    }
+
+    @Test
+    fun `invalidate forces a fresh exchange on the next call`() {
+        val response = tokenResponse()
+        val httpClient = mock<HttpClient>()
+        whenever(httpClient.send(any(), any<HttpResponse.BodyHandler<String>>())).thenReturn(response)
+        val provider = HmsTokenProvider(props(), httpClient, objectMapper, clock)
+
+        provider.accessToken()
+        provider.invalidate()
+        provider.accessToken()
+
+        verify(httpClient, times(2)).send(any(), any<HttpResponse.BodyHandler<String>>())
+    }
+
+    @Test
+    fun `validate rejects a blank projectId`() {
+        val props = WebPushProperties(
+            native = WebPushProperties.NativeConfig(
+                hms = WebPushProperties.HmsConfig(
+                    enabled = true, projectId = "", appId = "app-123", appSecret = "secret-456",
+                ),
+            ),
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            HmsTokenProvider(props, mock(), objectMapper, clock).validate()
+        }
     }
 }

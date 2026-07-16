@@ -72,6 +72,16 @@ class FcmTokenProvider(
 
     private fun readCachedToken(): String? = cached?.takeIf { clock.instant().isBefore(it.expiresAt) }?.token
 
+    /**
+     * Drop the cached access token so the next [accessToken] call re-exchanges. Called by the
+     * transport when FCM rejects the token (HTTP 401) — the cached token's local `expiresAt` can
+     * still be in the future when Google has already revoked/expired it, so without this the same
+     * rejected token would be served until `expiresAt` naturally lapses (~55 min).
+     */
+    fun invalidate() {
+        synchronized(this) { cached = null }
+    }
+
     private fun exchange(): Pair<String, Long> {
         val assertion = buildAssertion()
         val form = "grant_type=${enc(GRANT_TYPE)}&assertion=${enc(assertion)}"

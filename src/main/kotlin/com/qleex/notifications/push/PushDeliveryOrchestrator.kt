@@ -30,14 +30,26 @@ class PushDeliveryOrchestrator(
         }
 
         var anySuccess = false
+        var anyAttempted = false
         var allPermanent = true
 
         for (ep in endpoints) {
             val transport = transports.firstOrNull { it.supports(ep.platform, ep.provider) }
             if (transport == null) {
-                log.debug("push.orchestrator: no transport for platform={} provider={}", ep.platform, ep.provider)
+                // No transport bean for this (platform, provider) — e.g. the endpoint registered for a
+                // provider whose delivery flag is still off during a staged rollout. This is a routing
+                // gap, not a delivery failure: don't touch the endpoint's failure count and don't let it
+                // masquerade as a permanent failure below.
+                log.warn("push.orchestrator: no transport for platform={} provider={}", ep.platform, ep.provider)
+                meterRegistry.counter(
+                    "push.delivery",
+                    "platform", ep.platform.name,
+                    "provider", ep.provider.name,
+                    "result", "no_transport",
+                ).increment()
                 continue
             }
+            anyAttempted = true
 
             val result = transport.send(ep, payload, payload.ttlSeconds)
             val epId = requireNotNull(ep.id) { "PushEndpoint.id must not be null" }
@@ -76,11 +88,15 @@ class PushDeliveryOrchestrator(
                     ).increment()
                 }
                 is PushTransportResult.Failed -> {
-                    val permanent = result.failureClass == FailureClass.INVALID_RECIPIENT ||
-                        result.failureClass == FailureClass.PERMANENT
-                    endpointService.markFailure(epId, permanent)
-                    if (result.failureClass == FailureClass.TRANSIENT || result.failureClass == FailureClass.RATE_LIMITED) {
+                    val transient = result.failureClass == FailureClass.TRANSIENT ||
+                        result.failureClass == FailureClass.RATE_LIMITED
+                    if (transient) {
+                        // A provider outage / stale server-side auth token is not the device's fault —
+                        // record it without counting toward the endpoint's prune threshold.
+                        endpointService.markTransientFailure(epId)
                         allPermanent = false
+                    } else {
+                        endpointService.markFailure(epId, permanent = true)
                     }
                     meterRegistry.counter(
                         "push.delivery",
@@ -94,6 +110,10 @@ class PushDeliveryOrchestrator(
 
         return if (anySuccess) {
             DeliveryResult.Sent()
+        } else if (!anyAttempted) {
+            // Endpoints exist but none had a matching transport — a rollout/config gap that clears
+            // itself once the provider's delivery flag is enabled. Transient, not a permanent failure.
+            DeliveryResult.Failed(FailureClass.TRANSIENT, "No transport for any active push endpoint")
         } else if (allPermanent) {
             DeliveryResult.Failed(FailureClass.PERMANENT, "All push endpoints failed permanently")
         } else {

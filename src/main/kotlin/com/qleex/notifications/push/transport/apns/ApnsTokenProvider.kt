@@ -56,6 +56,16 @@ class ApnsTokenProvider(
     private fun readCachedToken(): String? =
         cached?.takeIf { Duration.between(it.issuedAt, clock.instant()) < REFRESH_INTERVAL }?.jwt
 
+    /**
+     * Drop the cached JWT so the next [token] call signs a fresh one. Called by the transport when
+     * APNs itself rejects the token (403 ExpiredProviderToken / InvalidProviderToken) — our local
+     * 50-min TTL can still consider a token valid after Apple has rejected it (clock skew, key
+     * rotation), so without this the same rejected JWT would be reused until the TTL naturally lapses.
+     */
+    fun invalidate() {
+        synchronized(this) { cached = null }
+    }
+
     /** Eagerly parse the .p8 key and sign a throwaway token — used by the health check. Throws on a bad key. */
     fun validate() {
         generate(clock.instant())

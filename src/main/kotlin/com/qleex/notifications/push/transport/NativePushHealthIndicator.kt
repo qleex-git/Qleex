@@ -48,6 +48,9 @@ class NativePushHealthIndicator(
         if (native.rustore.enabled) {
             healthy = check("rustore", details) {
                 require(native.rustore.serviceToken.isNotBlank()) { "service token is blank" }
+                // projectId is interpolated into the send URL; a blank one 404s every send, which the
+                // transport prunes as INVALID_RECIPIENT — so surface it here instead.
+                require(native.rustore.projectId.isNotBlank()) { "projectId is blank" }
             } && healthy
         }
 

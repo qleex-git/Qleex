@@ -55,6 +55,16 @@ class HmsTokenProvider(
 
     private fun readCachedToken(): String? = cached?.takeIf { clock.instant().isBefore(it.expiresAt) }?.token
 
+    /**
+     * Drop the cached access token so the next [accessToken] call re-exchanges. Called by the
+     * transport when Huawei rejects the token (HTTP 401, or an in-body OAuth-error code) — the
+     * cached token's local `expiresAt` can still be in the future when Huawei has already
+     * invalidated it, so without this the same rejected token would be served until it lapses.
+     */
+    fun invalidate() {
+        synchronized(this) { cached = null }
+    }
+
     private fun exchange(): Pair<String, Long> {
         val request = HttpRequest.newBuilder()
             .uri(URI.create(TOKEN_ENDPOINT))
@@ -78,6 +88,9 @@ class HmsTokenProvider(
         require(config.appId.isNotBlank() && config.appSecret.isNotBlank()) {
             "HMS appId and appSecret must be configured"
         }
+        // projectId is interpolated into the send URL; a blank one 404s every send (which the
+        // transport prunes as INVALID_RECIPIENT), so fail the health check instead.
+        require(config.projectId.isNotBlank()) { "HMS projectId must be configured" }
     }
 
     // internal so the form can be asserted in a unit test without draining the reactive body.

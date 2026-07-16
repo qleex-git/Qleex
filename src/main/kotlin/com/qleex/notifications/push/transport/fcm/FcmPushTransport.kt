@@ -82,7 +82,12 @@ class FcmPushTransport(
         if (status == 200) return PushTransportResult.Success()
         val failureClass = when {
             status == 404 -> FailureClass.INVALID_RECIPIENT // UNREGISTERED — prune the token
-            status == 401 -> FailureClass.TRANSIENT // OAuth token expired/invalid — a retry fetches a fresh one
+            status == 401 -> {
+                // OAuth token expired/invalid — drop the cache so the next push fetches a fresh one,
+                // then classify transient (the device token is fine, don't prune it).
+                tokenProvider.invalidate()
+                FailureClass.TRANSIENT
+            }
             status == 429 -> FailureClass.RATE_LIMITED
             status in 500..599 -> FailureClass.TRANSIENT
             else -> FailureClass.PERMANENT // 400 INVALID_ARGUMENT / 403 — config or payload

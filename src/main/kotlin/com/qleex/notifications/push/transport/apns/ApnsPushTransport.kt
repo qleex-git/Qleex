@@ -57,6 +57,9 @@ class ApnsPushTransport(
         }
         val token = try {
             tokenProvider.token()
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw e
         } catch (e: Exception) {
             log.error("apns.token.failed: endpoint={}, error={}", endpoint.id, e.message)
             return PushTransportResult.Failed(0, FailureClass.PERMANENT, "APNs auth token unavailable")
@@ -95,8 +98,14 @@ class ApnsPushTransport(
         val failureClass = when {
             status == 410 -> FailureClass.INVALID_RECIPIENT
             status == 400 && reason == "BadDeviceToken" -> FailureClass.INVALID_RECIPIENT
-            // 403 ExpiredProviderToken is a stale JWT, not a device problem — retry regenerates the token.
-            status == 403 && reason == "ExpiredProviderToken" -> FailureClass.TRANSIENT
+            // 403 ExpiredProviderToken is a stale JWT, not a device problem. Drop the cached token so
+            // the next push signs a fresh one, and classify transient (do not prune the device).
+            // (InvalidProviderToken falls through to PERMANENT — that's a wrong key/team, a config
+            // error a fresh signature can't fix.)
+            status == 403 && reason == "ExpiredProviderToken" -> {
+                tokenProvider.invalidate()
+                FailureClass.TRANSIENT
+            }
             status == 429 -> FailureClass.RATE_LIMITED
             status in 500..599 -> FailureClass.TRANSIENT
             else -> FailureClass.PERMANENT

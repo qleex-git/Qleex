@@ -132,6 +132,20 @@ class PushEndpointService(
         }
     }
 
+    /**
+     * Record a transient delivery failure (provider 5xx / rate-limit / expired-auth-token) that is
+     * NOT attributable to the device token. Updates [PushEndpoint.lastFailureAt] for observability
+     * but does NOT increment [PushEndpoint.failureCount] — a provider outage or a stale server-side
+     * auth token must not accumulate toward the prune threshold and expire otherwise-valid endpoints.
+     */
+    @Transactional
+    fun markTransientFailure(endpointId: UUID) {
+        repository.findById(endpointId).ifPresent {
+            it.lastFailureAt = Instant.now()
+            repository.save(it)
+        }
+    }
+
     @Transactional
     fun markFailure(endpointId: UUID, permanent: Boolean) {
         repository.findById(endpointId).ifPresent {
