@@ -110,7 +110,7 @@ class OutboxProcessorTest {
     @Test
     fun `processEvents dispatches BOOKING_CREATED to handler and marks processed`() {
         val event = testEvent("BOOKING_CREATED")
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event), emptyList())
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
@@ -133,7 +133,7 @@ class OutboxProcessorTest {
     @Test
     fun `processEvents dispatches BOOKING_CONFIRMED to handler`() {
         val event = testEvent("BOOKING_CONFIRMED")
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event), emptyList())
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
@@ -152,7 +152,7 @@ class OutboxProcessorTest {
     @Test
     fun `processEvents dispatches BOOKING_CANCELLED to handler`() {
         val event = testEvent("BOOKING_CANCELLED")
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event), emptyList())
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
@@ -170,7 +170,7 @@ class OutboxProcessorTest {
     @Test
     fun `processEvents dispatches AUTO_NO_SHOW to handler`() {
         val event = testEvent("AUTO_NO_SHOW")
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event), emptyList())
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
@@ -188,7 +188,7 @@ class OutboxProcessorTest {
     @Test
     fun `processEvents dispatches REMINDER_24H to handler`() {
         val event = testEvent("REMINDER_24H")
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event), emptyList())
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
@@ -206,7 +206,7 @@ class OutboxProcessorTest {
     @Test
     fun `processEvents dispatches REMINDER_1H to handler`() {
         val event = testEvent("REMINDER_1H")
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event), emptyList())
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
@@ -225,7 +225,7 @@ class OutboxProcessorTest {
     fun `processEvents continues processing after failure on one event`() {
         val event1 = testEvent("BOOKING_CREATED")
         val event2 = testEvent("BOOKING_CONFIRMED")
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event1, event2))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event1), listOf(event2), emptyList())
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
@@ -250,7 +250,7 @@ class OutboxProcessorTest {
     @Test
     fun `processEvents skips unknown event type`() {
         val event = testEvent("UNKNOWN_EVENT")
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event), emptyList())
         whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
 
         processingService.processEvents()
@@ -263,7 +263,7 @@ class OutboxProcessorTest {
     @Test
     fun `processEvents emits per-handler observability metrics on success (Wave 2b)`() {
         val event = testEvent("BOOKING_CREATED")
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event), emptyList())
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
@@ -295,7 +295,7 @@ class OutboxProcessorTest {
         // TransientDataAccessException / RestClientException / network types).
         // So alerts can route this to "ship the bug" instead of "retry storm".
         val event = testEvent("BOOKING_CREATED")
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event), emptyList())
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
@@ -324,7 +324,7 @@ class OutboxProcessorTest {
         // RestClientException = external HTTP call failed; retry is the
         // right move. Alerts on transient should be warn (not page).
         val event = testEvent("BOOKING_CREATED")
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event), emptyList())
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
@@ -357,7 +357,7 @@ class OutboxProcessorTest {
         val field = OutboxEvent::class.java.getDeclaredField("id")
         field.isAccessible = true
         field.set(event, UUID.randomUUID())
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event), emptyList())
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(false)
         whenever(objectMapper.readTree(legacyPayload)).thenReturn(mockTree)

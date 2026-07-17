@@ -40,20 +40,6 @@ interface PaymentRepository : JpaRepository<Payment, UUID> {
 
     fun findByIdempotencyKey(idempotencyKey: UUID?): Payment?
 
-    // B10 — Pageable. CSV export over a wide period (master quarterly /
-    // annual revenue) can pull thousands of rows; the caller iterates pages
-    // and streams CSV rows out as it goes instead of materialising the full
-    // list in memory.
-    @Query(
-        """SELECT p FROM Payment p
-           WHERE p.booking.master.id = :masterId
-           AND p.role = com.qleex.payments.enums.PaymentRole.DEPOSIT
-           AND p.status = com.qleex.payments.enums.PaymentStatus.CAPTURED
-           AND p.updatedAt >= :from AND p.updatedAt < :to
-           ORDER BY p.updatedAt ASC""",
-    )
-    fun findDepositsByMasterAndPeriod(masterId: UUID, from: Instant, to: Instant, pageable: Pageable): List<Payment>
-
     // M3 — settlement (fee + payout) totals for the earnings dashboard as a single SUM
     // aggregate. Replaces a page-of-5000 fetch-then-sum in PaymentQueryService.getEarnings
     // that silently understated fee/payout once a master accumulated >5000 captured deposits

@@ -40,62 +40,112 @@ class OutboxProcessingService(
             handler.supportedTypes().map { type -> type to handler }
         }.groupBy({ it.first }, { it.second })
 
-    // H1 — two-phase processing uses programmatic transactions rather than a single
-    // @Transactional method, so the CLAIM phase and each per-event phase get their
-    // own crisp boundary (a self-invoked @Transactional method would be bypassed by
-    // Spring's proxy). `claimTx` runs the short claim; `perEventTx` (REQUIRES_NEW)
-    // wraps a single event's handlers so they keep the ambient transaction they rely
-    // on — no handler needs to become individually transactional.
+    // H1 — programmatic transactions (not a single self-invoked @Transactional method,
+    // which Spring's proxy would bypass). `claimTx` runs a short single-event claim;
+    // `perEventTx` wraps that event's handlers so they keep the ambient transaction they
+    // rely on (no handler had to become individually transactional). `failureTx`
+    // re-records a failure in a fresh transaction when the per-event one rolled back.
+    // All three are REQUIRED-vs-REQUIRES_NEW independent — see per-field notes.
     private val claimTx = TransactionTemplate(transactionManager)
     private val perEventTx = TransactionTemplate(transactionManager).apply {
+        // REQUIRES_NEW documents intent; there is never an ambient tx here (claimTx has
+        // already committed before this runs), so it behaves like REQUIRED in this graph.
+        propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
+    }
+    private val failureTx = TransactionTemplate(transactionManager).apply {
         propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
     }
 
     /**
-     * H1 — two-phase outbox drain. Phase 1 CLAIMS a batch in a short transaction
-     * (select FOR UPDATE SKIP LOCKED, stamp `claimed_at`, COMMIT → row locks release
-     * immediately). Phase 2 processes each claimed event in its OWN transaction, so
-     * the handlers' blocking network I/O (push/email/SMS/CalDAV) no longer runs while
-     * the batch's row locks — or a single connection for the whole batch — are held.
+     * H1 — claim-one-at-a-time outbox drain. Each iteration CLAIMS the single
+     * next-oldest claimable event in a short transaction (select FOR UPDATE SKIP LOCKED,
+     * stamp `claimed_at`, COMMIT → row lock releases immediately) and then processes it in
+     * its OWN transaction, so the handlers' blocking network I/O (push/email/SMS/CalDAV)
+     * never runs while a row lock or a batch-wide DB connection is held. Up to
+     * `claimBatchSize` events are drained per tick; the rest wait for the next tick.
      *
-     * At-least-once is preserved: a claimed event whose per-event transaction never
-     * commits (pod crash, DB error) keeps its `claimed_at`; once that ages past the
-     * visibility window it is reclaimed and retried. Multi-pod safety is preserved:
-     * the claim's SKIP LOCKED keeps two pods off the same rows, and the visibility
-     * window keeps a second pod off an in-flight claim.
+     * Why one-at-a-time rather than claim-a-whole-batch-up-front: a batch claim stamps
+     * every row's `claimed_at` at batch start, but the events are processed serially — so
+     * under a degraded provider the tail of a large batch would sit claimed-but-unprocessed
+     * long enough to age past the visibility window and be reclaimed (and double-dispatched)
+     * by another pod. Claiming right before processing keeps every claim's timestamp fresh,
+     * so an in-flight event is never stale.
+     *
+     * At-least-once is preserved: a handled failure (and a pod crash) leaves `claimed_at`
+     * stamped and is retried once it ages past the visibility window — the window doubles as
+     * the retry backoff and keeps a failing event from being re-processed within the same
+     * tick (which claim-one-at-a-time would otherwise do the instant the claim was cleared).
+     * If the per-event tx rolled back before its retry bookkeeping could persist,
+     * [recordFailureInNewTx] re-records it in a fresh tx so retryCount still advances toward
+     * dead-letter. Multi-pod safety: SKIP LOCKED keeps two pods off the same row, and the
+     * window keeps a second pod off a fresh in-flight claim.
      */
     fun processEvents() {
-        val staleBefore = Instant.now(clock).minusSeconds(outboxFeatureFlag.claimVisibilityTimeout.seconds)
-        val claimed = claimTx.execute {
-            val batch = outboxRepository.findClaimableForUpdate(staleBefore, outboxFeatureFlag.claimBatchSize)
-            if (batch.isNotEmpty()) {
-                val now = Instant.now(clock)
-                batch.forEach { event ->
-                    event.claimedAt = now
-                    outboxRepository.save(event)
-                }
-            }
-            batch
-        } ?: emptyList()
-
-        if (claimed.isEmpty()) return
-
-        log.debug("Processing {} claimed outbox events", claimed.size)
-        for (event in claimed) {
-            try {
-                // Each event in its own REQUIRES_NEW transaction. dispatchClaimedEvent
-                // catches handler failures internally (recording retry/dead-letter),
-                // so this only rethrows on a genuine transaction/commit failure — in
-                // which case claimed_at stays set and the event is reclaimed later.
+        var drained = 0
+        val perTickCap = outboxFeatureFlag.claimBatchSize
+        while (drained < perTickCap) {
+            val event = claimTx.execute { claimNext() } ?: break
+            drained++
+            val committed = try {
                 perEventTx.execute { dispatchClaimedEvent(event) }
+                true
             } catch (e: Exception) {
-                log.error(
-                    "Per-event transaction failed for outbox event {} (will be reclaimed after visibility window): {}",
-                    event.id, e.message,
-                )
+                // The per-event transaction failed to COMMIT (e.g. a handler DB write marked
+                // it rollback-only, or a DB outage) — dispatchClaimedEvent's own retry/
+                // processed bookkeeping was discarded with the rollback.
+                log.error("Per-event transaction failed for outbox event {}: {}", event.id, e.message)
                 Sentry.captureException(e)
                 meterRegistry.counter("outbox.event_tx_failed").increment()
+                false
             }
+            if (!committed) {
+                // Re-record the failure in a FRESH transaction so retryCount advances and the
+                // event eventually dead-letters instead of reclaiming forever (the rolled-back
+                // per-event tx lost that bookkeeping). Idempotency guards inside re-check state.
+                recordFailureInNewTx(event.id!!)
+            }
+        }
+    }
+
+    /**
+     * Claim the single next-oldest claimable event: select it FOR UPDATE SKIP LOCKED,
+     * stamp `claimed_at = now`, and let the surrounding [claimTx] commit (releasing the
+     * lock). Returns null when nothing is claimable. `staleBefore` is recomputed here so a
+     * long tick still measures the visibility window from the current instant.
+     */
+    private fun claimNext(): OutboxEvent? {
+        val staleBefore = Instant.now(clock).minusSeconds(outboxFeatureFlag.claimVisibilityTimeout.seconds)
+        val event = outboxRepository.findClaimableForUpdate(staleBefore, 1).firstOrNull() ?: return null
+        event.claimedAt = Instant.now(clock)
+        outboxRepository.save(event)
+        return event
+    }
+
+    /**
+     * Re-record a per-event failure in its own transaction when the per-event transaction
+     * rolled back (so its in-line retry bookkeeping was discarded). Without this a handler
+     * whose DB write deterministically marks the tx rollback-only would never advance
+     * retryCount → never dead-letter → reclaim forever. Leaves `claimed_at` stamped (retry
+     * after the visibility window, like every other failure — see dispatchClaimedEvent).
+     * Does NOT re-increment `outbox.failed` (dispatchClaimedEvent's in-line catch, whose
+     * meter increments are non-transactional, already counted this failure once).
+     */
+    private fun recordFailureInNewTx(eventId: java.util.UUID) {
+        failureTx.executeWithoutResult {
+            val event = outboxRepository.findById(eventId).orElse(null)
+            if (event == null || event.processedAt != null) return@executeWithoutResult
+            event.retryCount += 1
+            event.lastFailedAt = Instant.now(clock)
+            event.lastError = "per-event transaction rolled back"
+            if (event.retryCount >= OutboxEvent.DEAD_LETTER_THRESHOLD) {
+                event.deadLetteredAt = Instant.now(clock)
+                meterRegistry.counter("outbox.dead_lettered").increment()
+                log.warn(
+                    "Outbox event {} exceeded retry budget ({} attempts) — dead-lettered",
+                    event.id, event.retryCount,
+                )
+            }
+            outboxRepository.save(event)
         }
     }
 
@@ -143,11 +193,13 @@ class OutboxProcessingService(
             event.retryCount += 1
             event.lastFailedAt = Instant.now(clock)
             event.lastError = e.message?.take(512)
-            // Clear the claim so the retry fires on the NEXT tick (~5s) rather than
-            // waiting out the visibility window. This commits with the per-event
-            // transaction, so it only takes effect on a handled failure — a pod crash
-            // mid-processing leaves claimed_at set and correctly defers to the window.
-            event.claimedAt = null
+            // Deliberately keep `claimed_at` stamped (set by claimNext just before this
+            // attempt): it doubles as the retry backoff. Clearing it would re-expose the
+            // event to claimNext IMMEDIATELY, and since we claim one-at-a-time the same
+            // tick would re-process it in a tight loop, racing retryCount to the
+            // dead-letter threshold in a single tick. Leaving it stamped means the retry
+            // fires once the claim ages past the visibility window — same mechanism as a
+            // crashed processor, so failures and crashes share one recovery path.
             if (event.retryCount >= OutboxEvent.DEAD_LETTER_THRESHOLD) {
                 event.deadLetteredAt = Instant.now(clock)
                 meterRegistry.counter("outbox.dead_lettered").increment()
@@ -232,7 +284,7 @@ class OutboxProcessingService(
         // Plus V58's FK references outbox_events(id), so passing
         // aggregateId here would FK-violate on every insert.
         val outboxEventId = checkNotNull(event.id) {
-            "OutboxEvent.id is null — should not happen for persisted rows from findUnprocessedForUpdate"
+            "OutboxEvent.id is null — should not happen for persisted rows from findClaimableForUpdate"
         }
         for (handler in eventHandlers) {
             val handlerName = handler::class.simpleName ?: "unknown"

@@ -51,8 +51,8 @@ class BookingFundingReversalService(
     fun reverseAll(booking: Booking, cancelledBy: CancelledBy, isLate: Boolean): CancellationFinancialResult {
         val paymentAction = paymentService.resolvePaymentAction(booking, cancelledBy, isLate)
         paymentService.executePaymentAction(booking.id!!, paymentAction)
-        reverseGiftCardAndPackage(booking, cancelledBy, isLate)
-        val promoOutcome = reversePromo(booking, paymentAction)
+        val giftCardOrPackageForfeited = reverseGiftCardAndPackage(booking, cancelledBy, isLate)
+        val promoOutcome = reversePromo(booking, paymentAction, giftCardOrPackageForfeited)
         return CancellationFinancialResult(paymentAction, promoOutcome)
     }
 
@@ -75,10 +75,23 @@ class BookingFundingReversalService(
      * cancel — restore in full (the client is not being penalised). Note [isLate] is only
      * ever set true for a CLIENT cancellation upstream, but the [cancelledBy] guard makes
      * the intent explicit and robust to future callers.
+     *
+     * For a mixed [BookingFunding.GiftCardPlusCard] booking (gift card + a card DEPOSIT)
+     * the card portion is penalised proportionally by [PaymentService] (deposit fraction)
+     * while the gift-card portion is forfeited in full here — the same asymmetry the
+     * no-show path already produces. Reachable only once `app.payments.enabled` turns the
+     * card rail on; revisit the forfeit granularity (whole vs deposit-fraction) then.
+     *
+     * @return true when a gift-card / package funding was actually forfeited (there was
+     *   funding AND this is a client late cancel) — the caller uses this so the promo
+     *   lifecycle treats the forfeiture as a penalty (consume), which the [PaymentAction]
+     *   alone can't reflect for these rails (they never create a DEPOSIT Payment row).
      */
-    private fun reverseGiftCardAndPackage(booking: Booking, cancelledBy: CancelledBy, isLate: Boolean) {
+    private fun reverseGiftCardAndPackage(booking: Booking, cancelledBy: CancelledBy, isLate: Boolean): Boolean {
         val forfeit = cancelledBy == CancelledBy.CLIENT && isLate
-        if (forfeit) return
+        if (forfeit) {
+            return booking.giftCardAmountKopecks > 0 || booking.clientPackage != null
+        }
 
         // Gift card reversal (restore on non-penalty cancellations)
         if (booking.giftCardAmountKopecks > 0) {
@@ -91,19 +104,29 @@ class BookingFundingReversalService(
         booking.clientPackage?.id?.let { packageId ->
             packageService.restoreSession(packageId)
         }
+        return false
     }
 
-    private fun reversePromo(booking: Booking, paymentAction: PaymentAction): String? {
+    private fun reversePromo(
+        booking: Booking,
+        paymentAction: PaymentAction,
+        giftCardOrPackageForfeited: Boolean,
+    ): String? {
         if (booking.promoCode == null) return null
-        return when (paymentAction) {
-            is PaymentAction.VoidAuth, is PaymentAction.RefundFull, PaymentAction.NoAction -> {
-                promoCodeService.returnOnCancel(booking.id!!, paymentAction::class.simpleName)
-                "RETURNED"
-            }
-            is PaymentAction.CaptureDeposit, is PaymentAction.RefundPartial, is PaymentAction.CaptureFull -> {
-                promoCodeService.markConsumed(booking.id!!)
-                "CONSUMED"
-            }
+        val paymentPenalty = when (paymentAction) {
+            is PaymentAction.CaptureDeposit, is PaymentAction.RefundPartial, is PaymentAction.CaptureFull -> true
+            is PaymentAction.VoidAuth, is PaymentAction.RefundFull, PaymentAction.NoAction -> false
+        }
+        // A forfeited gift-card / package is a real penalty even though it produces no
+        // penalty PaymentAction (those rails have no DEPOSIT Payment row) — consume the
+        // promo, else a client could late-cancel a gift-card + promo booking, forfeit the
+        // gift card, yet get the promo back to reuse.
+        return if (paymentPenalty || giftCardOrPackageForfeited) {
+            promoCodeService.markConsumed(booking.id!!)
+            "CONSUMED"
+        } else {
+            promoCodeService.returnOnCancel(booking.id!!, paymentAction::class.simpleName)
+            "RETURNED"
         }
     }
 }

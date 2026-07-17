@@ -153,6 +153,42 @@ class OutboxProcessorIntegrationTest : AbstractIntegrationTest() {
         )
     }
 
+    // H1 (HIGH #2 from review) — a HANDLED handler failure must persist retryCount=1 through
+    // the real per-event commit, retry EXACTLY once this tick (no same-tick reprocess loop),
+    // and keep claimed_at stamped so the visibility window paces the retry. Force
+    // BookingNotificationHandler to throw by making the mocked NotificationService blow up.
+    @Test
+    fun `processEvents on a handled failure bumps retryCount once and defers retry to the window`() {
+        val setup = setupMasterWithSchedule()
+        org.mockito.kotlin.whenever(notificationService.notifyMasterNewBooking(org.mockito.kotlin.any()))
+            .thenThrow(RuntimeException("boom"))
+        bookingService.createBooking(
+            setup.clientUser,
+            CreateBookingDto(
+                masterId = setup.masterId,
+                serviceId = setup.serviceId,
+                startsAt = futureMonday10am(),
+            ),
+        )
+        val eventId = outboxRepository.findAll().first { it.processedAt == null }.id!!
+
+        outboxProcessingService.processEvents()
+
+        val row = outboxRepository.findById(eventId).orElseThrow()
+        assertNull(row.processedAt, "a failed event must not be marked processed")
+        assertNotNull(row.claimedAt, "a handled failure keeps the claim stamped (window = retry backoff)")
+        // Exactly one attempt — proves the cleared-claim same-tick retry storm is gone.
+        assertEquals(1, row.retryCount)
+        // Fresh claim ⇒ NOT reclaimable under the real window (staleBefore = now − window),
+        // but reclaimable once the window has elapsed (simulated by advancing staleBefore).
+        assertFalse(
+            outboxRepository.findClaimableForUpdate(Instant.now().minusSeconds(300), 100).any { it.id == eventId },
+        )
+        assertTrue(
+            outboxRepository.findClaimableForUpdate(Instant.now().plusSeconds(3600), 100).any { it.id == eventId },
+        )
+    }
+
     // H1 — end-to-end: processEvents stamps claimed_at during the claim phase and
     // clears the row from the claimable set by setting processed_at.
     @Test

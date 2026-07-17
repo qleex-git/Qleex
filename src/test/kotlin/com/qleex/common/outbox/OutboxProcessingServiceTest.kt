@@ -102,7 +102,7 @@ class OutboxProcessingServiceTest {
     fun `flag off — all handlers fire and processedAt set on success`() {
         whenever(outboxFeatureFlag.isPerHandlerProcessingEnabled).thenReturn(false)
         val ev = event()
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev), emptyList())
         val a = HandlerA()
         val b = HandlerB()
 
@@ -120,7 +120,7 @@ class OutboxProcessingServiceTest {
     fun `flag off — first handler failure aborts the event for retry`() {
         whenever(outboxFeatureFlag.isPerHandlerProcessingEnabled).thenReturn(false)
         val ev = event()
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev), emptyList())
         val a = HandlerA(behavior = { throw RuntimeException("transient") })
         val b = HandlerB()
 
@@ -131,6 +131,10 @@ class OutboxProcessingServiceTest {
         assertEquals(0, b.calls.get())
         assertNull(ev.processedAt)
         assertEquals(1, ev.retryCount)
+        // H1 — a handled failure KEEPS the claim stamped (claimNext set it): the visibility
+        // window is the retry backoff, and it stops the same-tick claim-one-at-a-time loop
+        // from re-processing this event immediately. retryCount == 1 proves no same-tick retry.
+        assertNotNull(ev.claimedAt)
     }
 
     // ── Flag ON (Wave 2c per-handler dedup) ─────────────────────────────
@@ -140,7 +144,7 @@ class OutboxProcessingServiceTest {
         whenever(outboxFeatureFlag.isPerHandlerProcessingEnabled).thenReturn(true)
         whenever(handlerRunRepository.findById(any())).thenReturn(Optional.empty())
         val ev = event()
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev), emptyList())
         val a = HandlerA()
         val b = HandlerB()
 
@@ -162,7 +166,7 @@ class OutboxProcessingServiceTest {
     fun `flag on — handlers with processedAt skip on outbox replay`() {
         whenever(outboxFeatureFlag.isPerHandlerProcessingEnabled).thenReturn(true)
         val ev = event()
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev), emptyList())
         // HandlerA already done on a prior tick; HandlerB still pending.
         whenever(handlerRunRepository.findById(eq(OutboxHandlerRunId(eventId, "HandlerA"))))
             .thenReturn(Optional.of(OutboxHandlerRun(
@@ -191,7 +195,7 @@ class OutboxProcessingServiceTest {
         whenever(outboxFeatureFlag.isPerHandlerProcessingEnabled).thenReturn(true)
         whenever(handlerRunRepository.findById(any())).thenReturn(Optional.empty())
         val ev = event()
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev), emptyList())
         val a = HandlerA(behavior = { throw RuntimeException("downstream blip") })
         val b = HandlerB()
 
@@ -215,7 +219,7 @@ class OutboxProcessingServiceTest {
     fun `flag on — retry of a partially-completed event only runs remaining handlers`() {
         whenever(outboxFeatureFlag.isPerHandlerProcessingEnabled).thenReturn(true)
         val ev = event()
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev), emptyList())
         // Prior tick state: A succeeded, B failed twice.
         whenever(handlerRunRepository.findById(eq(OutboxHandlerRunId(eventId, "HandlerA"))))
             .thenReturn(Optional.of(OutboxHandlerRun(

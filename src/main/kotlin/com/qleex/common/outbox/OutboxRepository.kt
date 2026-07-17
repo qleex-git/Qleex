@@ -23,6 +23,11 @@ interface OutboxRepository : JpaRepository<OutboxEvent, UUID> {
     fun deleteProcessedOlderThan(@Param("cutoff") cutoff: Instant): Int
 
     /**
+     * SUPERSEDED for production by [findClaimableForUpdate] (H1 two-phase claim); retained
+     * only as a read helper for tests/diagnostics that want the raw unprocessed set with no
+     * `claimed_at` visibility filter. Do NOT reintroduce it into the processing loop — it has
+     * no claim marker, so it would re-select in-flight events.
+     *
      * Fetch up to 100 unprocessed events with `FOR UPDATE SKIP LOCKED` —
      * concurrent OutboxProcessingService runs (multiple pods) get
      * disjoint batches without blocking each other.

@@ -238,6 +238,26 @@ class BookingFundingReversalServiceTest {
     }
 
     @Test
+    fun `reverseAll consumes promo when a gift card is forfeited on a client late cancel`() {
+        val booking = newBooking()
+        val giftCard = mock<GiftCard>()
+        booking.giftCard = giftCard
+        booking.giftCardAmountKopecks = 15000L
+        booking.promoCode = mock<PromoCode>()
+        // GiftCardOnly funding → no DEPOSIT Payment row → NoAction, yet a real penalty
+        // (the gift card is forfeited) occurs. The promo must be CONSUMED, not returned.
+        whenever(paymentService.resolvePaymentAction(any(), any(), any()))
+            .thenReturn(PaymentAction.NoAction)
+
+        val result = service.reverseAll(booking, CancelledBy.CLIENT, isLate = true)
+
+        verify(giftCardService, never()).restoreBalance(any(), any())
+        verify(promoCodeService).markConsumed(eq(bookingId))
+        verify(promoCodeService, never()).returnOnCancel(any(), any())
+        assertEquals("CONSUMED", result.promoOutcome)
+    }
+
+    @Test
     fun `reverse (system path) restores package session — system cancels never penalise`() {
         val booking = newBooking()
         val clientPackage = mock<ClientPackage>()
