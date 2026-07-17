@@ -34,6 +34,19 @@ class OutboxEvent(
     var processedAt: Instant? = null,
 
     /**
+     * V70 — two-phase claim marker. Set in the short CLAIM transaction when a
+     * processor selects this row; the claim query skips rows claimed within the
+     * visibility window (see [OutboxProperties.claimVisibilityTimeoutSeconds]) so a
+     * claimed-but-not-yet-processed event is not double-processed by the next tick
+     * or another pod. A stale claim (older than the window, e.g. after a pod crash)
+     * becomes claimable again — preserving at-least-once delivery. Reset to null
+     * only implicitly (the row leaves the live set once [processedAt] /
+     * [deadLetteredAt] is set).
+     */
+    @Column(name = "claimed_at")
+    var claimedAt: Instant? = null,
+
+    /**
      * Number of failed handler attempts. Bumped on each [OutboxProcessingService]
      * iteration that throws. After [DEAD_LETTER_THRESHOLD] failures the event is
      * dead-lettered (see [deadLetteredAt]) and skipped by the unprocessed query.

@@ -24,4 +24,26 @@ data class OutboxProperties(
      * 7-day staging soak (see plan §Wave 2c).
      */
     val perHandlerProcessingEnabled: Boolean = false,
+
+    /**
+     * H1 (V70) — max events claimed per [OutboxProcessingService.processEvents]
+     * tick. Each claimed event is processed in its own transaction, so this bounds
+     * how many events one scheduler tick works through (and, transitively, how long
+     * the loop runs when a downstream provider is degraded) — NOT the lock-hold
+     * window, which is now just the short claim transaction. Kept modest so a slow
+     * provider can't make a single tick run unboundedly; the 5s scheduler cadence
+     * drains any backlog across subsequent ticks.
+     */
+    val claimBatchSize: Int = 50,
+
+    /**
+     * H1 (V70) — visibility window, in seconds, for a claimed-but-unprocessed event.
+     * The claim query skips rows claimed more recently than this; a claim older than
+     * this (a crashed/stalled processor) is reclaimed and retried. Must comfortably
+     * exceed the worst-case processing time of a single event's handlers (seconds),
+     * so a healthy processor always finishes before its claim expires — otherwise a
+     * second processor could reclaim and double-dispatch. 5 minutes gives wide
+     * margin over per-event handler latency.
+     */
+    val claimVisibilityTimeoutSeconds: Long = 300,
 )

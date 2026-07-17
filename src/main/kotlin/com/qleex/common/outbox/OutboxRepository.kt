@@ -54,4 +54,36 @@ interface OutboxRepository : JpaRepository<OutboxEvent, UUID> {
         """,
     )
     fun findUnprocessedForUpdate(): List<OutboxEvent>
+
+    /**
+     * V70 two-phase claim (H1) — select the next batch of *claimable* events with
+     * `FOR UPDATE SKIP LOCKED`, to be stamped `claimed_at` and COMMITted by a short
+     * CLAIM transaction. The extra `claimed_at` predicate excludes rows another
+     * processor (or this pod's own prior tick) is still working through, so an
+     * in-flight event isn't double-dispatched — while a *stale* claim (older than
+     * [staleBefore], i.e. a crashed processor) is picked back up, preserving
+     * at-least-once delivery.
+     *
+     * Unlike [findUnprocessedForUpdate] this transaction is short: the caller
+     * stamps `claimed_at`, COMMITs (releasing the row locks), and only THEN runs the
+     * handlers — each in its own per-event transaction — so no DB connection or row
+     * lock is held across the handlers' network I/O.
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            SELECT *
+              FROM outbox_events
+             WHERE processed_at IS NULL
+               AND dead_lettered_at IS NULL
+               AND (claimed_at IS NULL OR claimed_at < :staleBefore)
+             ORDER BY created_at ASC
+             LIMIT :limit
+             FOR UPDATE SKIP LOCKED
+        """,
+    )
+    fun findClaimableForUpdate(
+        @Param("staleBefore") staleBefore: Instant,
+        @Param("limit") limit: Int,
+    ): List<OutboxEvent>
 }

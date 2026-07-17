@@ -58,6 +58,10 @@ class OutboxProcessingServiceTest {
 
     @Mock lateinit var handlerRunRepository: OutboxHandlerRunRepository
 
+    // H1 — bare mock is enough for TransactionTemplate (getTransaction→null, callbacks
+    // ignore the status, commit/rollback no-op → execute {} runs synchronously).
+    @Mock lateinit var transactionManager: org.springframework.transaction.PlatformTransactionManager
+
     private val objectMapper = ObjectMapper()
     private val meterRegistry = SimpleMeterRegistry()
     private val clock: Clock = Clock.fixed(Instant.parse("2026-05-22T12:00:00Z"), ZoneOffset.UTC)
@@ -76,11 +80,21 @@ class OutboxProcessingServiceTest {
             id = eventId,
         )
 
-    private fun service(a: HandlerA, b: HandlerB): OutboxProcessingService =
-        OutboxProcessingService(
+    private fun service(a: HandlerA, b: HandlerB): OutboxProcessingService {
+        // Claim knobs used by the two-phase processEvents (LENIENT: harmless if a test
+        // returns before the claim path). claimVisibilityTimeout MUST be non-null —
+        // processEvents reads `.seconds` off it.
+        whenever(outboxFeatureFlag.claimVisibilityTimeout).thenReturn(java.time.Duration.ofMinutes(5))
+        whenever(outboxFeatureFlag.claimBatchSize).thenReturn(50)
+        // TransactionTemplate passes the status into the callback; Spring is @NullMarked,
+        // so a null status would trip Kotlin's non-null intrinsic. Return a real status.
+        whenever(transactionManager.getTransaction(any()))
+            .thenReturn(org.springframework.transaction.support.SimpleTransactionStatus())
+        return OutboxProcessingService(
             outboxRepository, listOf(a, b), objectMapper, meterRegistry, clock,
-            outboxFeatureFlag, handlerRunRepository,
+            outboxFeatureFlag, handlerRunRepository, transactionManager,
         )
+    }
 
     // ── Flag OFF (legacy all-or-nothing) ────────────────────────────────
 
@@ -88,7 +102,7 @@ class OutboxProcessingServiceTest {
     fun `flag off — all handlers fire and processedAt set on success`() {
         whenever(outboxFeatureFlag.isPerHandlerProcessingEnabled).thenReturn(false)
         val ev = event()
-        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(ev))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev))
         val a = HandlerA()
         val b = HandlerB()
 
@@ -106,7 +120,7 @@ class OutboxProcessingServiceTest {
     fun `flag off — first handler failure aborts the event for retry`() {
         whenever(outboxFeatureFlag.isPerHandlerProcessingEnabled).thenReturn(false)
         val ev = event()
-        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(ev))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev))
         val a = HandlerA(behavior = { throw RuntimeException("transient") })
         val b = HandlerB()
 
@@ -126,7 +140,7 @@ class OutboxProcessingServiceTest {
         whenever(outboxFeatureFlag.isPerHandlerProcessingEnabled).thenReturn(true)
         whenever(handlerRunRepository.findById(any())).thenReturn(Optional.empty())
         val ev = event()
-        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(ev))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev))
         val a = HandlerA()
         val b = HandlerB()
 
@@ -148,7 +162,7 @@ class OutboxProcessingServiceTest {
     fun `flag on — handlers with processedAt skip on outbox replay`() {
         whenever(outboxFeatureFlag.isPerHandlerProcessingEnabled).thenReturn(true)
         val ev = event()
-        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(ev))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev))
         // HandlerA already done on a prior tick; HandlerB still pending.
         whenever(handlerRunRepository.findById(eq(OutboxHandlerRunId(eventId, "HandlerA"))))
             .thenReturn(Optional.of(OutboxHandlerRun(
@@ -177,7 +191,7 @@ class OutboxProcessingServiceTest {
         whenever(outboxFeatureFlag.isPerHandlerProcessingEnabled).thenReturn(true)
         whenever(handlerRunRepository.findById(any())).thenReturn(Optional.empty())
         val ev = event()
-        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(ev))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev))
         val a = HandlerA(behavior = { throw RuntimeException("downstream blip") })
         val b = HandlerB()
 
@@ -201,7 +215,7 @@ class OutboxProcessingServiceTest {
     fun `flag on — retry of a partially-completed event only runs remaining handlers`() {
         whenever(outboxFeatureFlag.isPerHandlerProcessingEnabled).thenReturn(true)
         val ev = event()
-        whenever(outboxRepository.findUnprocessedForUpdate()).thenReturn(listOf(ev))
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(ev))
         // Prior tick state: A succeeded, B failed twice.
         whenever(handlerRunRepository.findById(eq(OutboxHandlerRunId(eventId, "HandlerA"))))
             .thenReturn(Optional.of(OutboxHandlerRun(

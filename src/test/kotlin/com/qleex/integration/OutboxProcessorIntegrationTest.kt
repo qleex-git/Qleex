@@ -5,9 +5,12 @@ import com.qleex.bookings.dto.CreateBookingDto
 import com.qleex.common.outbox.OutboxProcessingService
 import com.qleex.common.outbox.OutboxRepository
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.time.Instant
 import org.mockito.kotlin.any
 import org.mockito.kotlin.verify
 import org.springframework.beans.factory.annotation.Autowired
@@ -105,5 +108,72 @@ class OutboxProcessorIntegrationTest : AbstractIntegrationTest() {
         val eventsAfterSecond = outboxRepository.findAll()
         assertEquals(1, eventsAfterSecond.size)
         assertEquals(processedAt, eventsAfterSecond[0].processedAt)
+    }
+
+    // H1 — the two-phase claim's visibility window: a freshly-claimed (but not yet
+    // processed) event is NOT re-selected, so a second processor / next tick can't
+    // double-dispatch it; a STALE claim (older than the window, e.g. a crashed pod)
+    // becomes claimable again, preserving at-least-once delivery.
+    @Test
+    fun `findClaimableForUpdate skips a fresh claim but reclaims a stale one`() {
+        val setup = setupMasterWithSchedule()
+        bookingService.createBooking(
+            setup.clientUser,
+            CreateBookingDto(
+                masterId = setup.masterId,
+                serviceId = setup.serviceId,
+                startsAt = futureMonday10am(),
+            ),
+        )
+        val event = outboxRepository.findAll().first { it.processedAt == null }
+        val now = Instant.now()
+        val staleBefore = now.minusSeconds(300) // 5-min visibility window
+
+        // Fresh claim (claimed just now) → excluded.
+        event.claimedAt = now
+        outboxRepository.saveAndFlush(event)
+        assertFalse(
+            outboxRepository.findClaimableForUpdate(staleBefore, 100).any { it.id == event.id },
+            "a claim inside the visibility window must not be re-selectable",
+        )
+
+        // Stale claim (older than the window) → reclaimed.
+        event.claimedAt = now.minusSeconds(600)
+        outboxRepository.saveAndFlush(event)
+        assertTrue(
+            outboxRepository.findClaimableForUpdate(staleBefore, 100).any { it.id == event.id },
+            "a claim older than the visibility window must be reclaimable",
+        )
+
+        // Never-claimed events are always claimable (claimed_at IS NULL).
+        event.claimedAt = null
+        outboxRepository.saveAndFlush(event)
+        assertTrue(
+            outboxRepository.findClaimableForUpdate(staleBefore, 100).any { it.id == event.id },
+        )
+    }
+
+    // H1 — end-to-end: processEvents stamps claimed_at during the claim phase and
+    // clears the row from the claimable set by setting processed_at.
+    @Test
+    fun `processEvents leaves a processed event out of the claimable set`() {
+        val setup = setupMasterWithSchedule()
+        bookingService.createBooking(
+            setup.clientUser,
+            CreateBookingDto(
+                masterId = setup.masterId,
+                serviceId = setup.serviceId,
+                startsAt = futureMonday10am(),
+            ),
+        )
+
+        outboxProcessingService.processEvents()
+
+        val processed = outboxRepository.findAll().single()
+        assertNotNull(processed.processedAt)
+        // Processed rows are never claimable again regardless of claimed_at.
+        assertFalse(
+            outboxRepository.findClaimableForUpdate(Instant.now(), 100).any { it.id == processed.id },
+        )
     }
 }
