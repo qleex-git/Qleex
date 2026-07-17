@@ -36,7 +36,7 @@ class BookingFundingReversalService(
     fun reverse(booking: Booking, cancelledBy: CancelledBy, isLate: Boolean) {
         val paymentAction = paymentService.resolvePaymentAction(booking, cancelledBy, isLate)
         paymentService.executePaymentAction(booking.id!!, paymentAction)
-        reverseGiftCardAndPackage(booking, cancelledBy, isLate)
+        reverseGiftCardAndPackage(booking, cancelledBy, isLate, paymentAction)
     }
 
     /**
@@ -51,60 +51,72 @@ class BookingFundingReversalService(
     fun reverseAll(booking: Booking, cancelledBy: CancelledBy, isLate: Boolean): CancellationFinancialResult {
         val paymentAction = paymentService.resolvePaymentAction(booking, cancelledBy, isLate)
         paymentService.executePaymentAction(booking.id!!, paymentAction)
-        val giftCardOrPackageForfeited = reverseGiftCardAndPackage(booking, cancelledBy, isLate)
+        val giftCardOrPackageForfeited = reverseGiftCardAndPackage(booking, cancelledBy, isLate, paymentAction)
         val promoOutcome = reversePromo(booking, paymentAction, giftCardOrPackageForfeited)
         return CancellationFinancialResult(paymentAction, promoOutcome)
     }
 
     /**
-     * Restore gift-card balance / package session on cancellation — UNLESS the client
-     * is late-cancelling, in which case the funding is forfeited as the cancellation
-     * penalty.
+     * Reverse gift-card balance / package session on cancellation, applying the master's
+     * cancellation penalty to a CLIENT LATE cancel (every other cancellation — master, system,
+     * non-late client — restores in full; the client is not being penalised).
      *
-     * Why the gate: card-funded bookings forfeit their deposit on a client late cancel
-     * (see [PaymentService.resolvePaymentAction] → CaptureDeposit / RefundPartial), and
-     * the no-show path ([BookingLifecycleCommandService.markNoShow]) already forfeits
-     * gift-card / package funding by never restoring it. Without this gate a client
-     * paying by gift card or package could late-cancel (or repeatedly late-cancel) with
-     * zero penalty while a card-paying client loses their deposit — a real "cancel for
-     * free" hole on two of the four funding rails. Forfeiting the whole gift-card amount /
-     * package session on a late cancel keeps late-cancel and no-show consistent for these
-     * indivisible rails (a package session cannot be split into a deposit fraction).
+     * Why penalise at all: card-funded bookings forfeit their deposit on a client late cancel
+     * ([PaymentService.resolvePaymentAction] → CaptureDeposit / RefundPartial), and the no-show
+     * path ([BookingLifecycleCommandService.markNoShow]) never restores these rails. Without a
+     * penalty here a client paying by gift card / package could late-cancel repeatedly for free
+     * while a card client loses their deposit.
      *
-     * All other cancellations — master cancel, system cancel, and non-late client
-     * cancel — restore in full (the client is not being penalised). Note [isLate] is only
-     * ever set true for a CLIENT cancellation upstream, but the [cancelledBy] guard makes
-     * the intent explicit and robust to future callers.
+     * Granularity (the fix for the "uneven double-penalty" review finding):
+     *  - **Gift card**: forfeit the SAME fraction a card client loses — `depositPercentSnapshot`%
+     *    of the amount the card covered — and restore the rest, rather than the whole amount. If a
+     *    card DEPOSIT already levied that penalty (a mixed gift-card + card booking, detected via
+     *    [paymentAction] being a penalty), the gift card is restored IN FULL so the same booking
+     *    isn't penalised twice. A 0% master policy ⇒ full restore (no penalty), consistent with a
+     *    card client who'd forfeit a 0% deposit.
+     *  - **Package**: a session is indivisible (cannot forfeit a fraction), so a client late cancel
+     *    forfeits the whole session — consistent with the no-show path, which also never restores it.
      *
-     * For a mixed [BookingFunding.GiftCardPlusCard] booking (gift card + a card DEPOSIT)
-     * the card portion is penalised proportionally by [PaymentService] (deposit fraction)
-     * while the gift-card portion is forfeited in full here — the same asymmetry the
-     * no-show path already produces. Reachable only once `app.payments.enabled` turns the
-     * card rail on; revisit the forfeit granularity (whole vs deposit-fraction) then.
-     *
-     * @return true when a gift-card / package funding was actually forfeited (there was
-     *   funding AND this is a client late cancel) — the caller uses this so the promo
-     *   lifecycle treats the forfeiture as a penalty (consume), which the [PaymentAction]
-     *   alone can't reflect for these rails (they never create a DEPOSIT Payment row).
+     * @return true when funding was actually forfeited (a non-zero gift-card fraction, or a package
+     *   session) — the caller uses this so the promo lifecycle treats the forfeiture as a penalty
+     *   (consume), which [PaymentAction] alone can't reflect for these rails (no DEPOSIT Payment row).
      */
-    private fun reverseGiftCardAndPackage(booking: Booking, cancelledBy: CancelledBy, isLate: Boolean): Boolean {
-        val forfeit = cancelledBy == CancelledBy.CLIENT && isLate
-        if (forfeit) {
-            return booking.giftCardAmountKopecks > 0 || booking.clientPackage != null
-        }
+    private fun reverseGiftCardAndPackage(
+        booking: Booking,
+        cancelledBy: CancelledBy,
+        isLate: Boolean,
+        paymentAction: PaymentAction,
+    ): Boolean {
+        val clientLateCancel = cancelledBy == CancelledBy.CLIENT && isLate
+        var forfeitedAny = false
 
-        // Gift card reversal (restore on non-penalty cancellations)
         if (booking.giftCardAmountKopecks > 0) {
             booking.giftCard?.id?.let { giftCardId ->
-                giftCardService.restoreBalance(giftCardId, booking.giftCardAmountKopecks)
+                val restoreKopecks = when {
+                    // Not a client late cancel → no penalty, restore everything.
+                    !clientLateCancel -> booking.giftCardAmountKopecks
+                    // Mixed gift-card + card: the card DEPOSIT already took the cancellation penalty
+                    // (deposit % of the price) — restore the gift card in full to avoid double-penalising.
+                    isPaymentPenalty(paymentAction) -> booking.giftCardAmountKopecks
+                    // Gift-card-only: the gift card bears the master's cancellation fee. Forfeit
+                    // depositPercent% of what it covered (floored — rounding favours the client), restore the rest.
+                    else ->
+                        booking.giftCardAmountKopecks -
+                            booking.giftCardAmountKopecks * booking.depositPercentSnapshot / 100
+                }
+                if (restoreKopecks < booking.giftCardAmountKopecks) forfeitedAny = true
+                if (restoreKopecks > 0) giftCardService.restoreBalance(giftCardId, restoreKopecks)
             }
         }
 
-        // Package session reversal (restore on non-penalty cancellations)
         booking.clientPackage?.id?.let { packageId ->
-            packageService.restoreSession(packageId)
+            if (clientLateCancel) {
+                forfeitedAny = true // indivisible session forfeited as the penalty
+            } else {
+                packageService.restoreSession(packageId)
+            }
         }
-        return false
+        return forfeitedAny
     }
 
     private fun reversePromo(
@@ -113,20 +125,21 @@ class BookingFundingReversalService(
         giftCardOrPackageForfeited: Boolean,
     ): String? {
         if (booking.promoCode == null) return null
-        val paymentPenalty = when (paymentAction) {
-            is PaymentAction.CaptureDeposit, is PaymentAction.RefundPartial, is PaymentAction.CaptureFull -> true
-            is PaymentAction.VoidAuth, is PaymentAction.RefundFull, PaymentAction.NoAction -> false
-        }
-        // A forfeited gift-card / package is a real penalty even though it produces no
-        // penalty PaymentAction (those rails have no DEPOSIT Payment row) — consume the
-        // promo, else a client could late-cancel a gift-card + promo booking, forfeit the
-        // gift card, yet get the promo back to reuse.
-        return if (paymentPenalty || giftCardOrPackageForfeited) {
+        // A forfeited gift-card / package is a real penalty even though it produces no penalty
+        // PaymentAction (those rails have no DEPOSIT Payment row) — consume the promo, else a client
+        // could late-cancel a gift-card + promo booking, forfeit funding, yet get the promo back.
+        return if (isPaymentPenalty(paymentAction) || giftCardOrPackageForfeited) {
             promoCodeService.markConsumed(booking.id!!)
             "CONSUMED"
         } else {
             promoCodeService.returnOnCancel(booking.id!!, paymentAction::class.simpleName)
             "RETURNED"
         }
+    }
+
+    /** A penalty [PaymentAction] captured/kept money from the client (vs a full refund / no-op). */
+    private fun isPaymentPenalty(paymentAction: PaymentAction): Boolean = when (paymentAction) {
+        is PaymentAction.CaptureDeposit, is PaymentAction.RefundPartial, is PaymentAction.CaptureFull -> true
+        is PaymentAction.VoidAuth, is PaymentAction.RefundFull, PaymentAction.NoAction -> false
     }
 }

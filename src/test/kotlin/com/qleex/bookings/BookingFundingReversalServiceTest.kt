@@ -66,7 +66,7 @@ class BookingFundingReversalServiceTest {
     private fun masterService(master: MasterProfile): MasterService =
         MasterTestFixtures.masterService(master = master, priceKopecks = 100000L, id = serviceId)
 
-    private fun newBooking(): Booking {
+    private fun newBooking(depositPercent: Int = 20): Booking {
         val master = masterProfile()
         val service = masterService(master)
         val booking = Booking(
@@ -77,7 +77,7 @@ class BookingFundingReversalServiceTest {
             endsAt = Instant.parse("2025-06-01T11:00:00Z"),
             status = BookingStatus.CONFIRMED,
             servicePriceSnapshotKopecks = service.priceKopecks,
-            depositPercentSnapshot = 20,
+            depositPercentSnapshot = depositPercent,
         )
         TestIdHelper.setId(booking, bookingId)
         return booking
@@ -178,19 +178,57 @@ class BookingFundingReversalServiceTest {
     // --- Late client cancel forfeits gift-card / package funding (penalty parity) ---
 
     @Test
-    fun `reverseAll forfeits gift card balance on a client late cancel`() {
-        val booking = newBooking()
+    fun `reverseAll forfeits the deposit fraction of a gift card on a gift-card-only client late cancel`() {
+        val booking = newBooking() // depositPercentSnapshot = 20
         val giftCard = mock<GiftCard>()
-        // A stubbed id would be an unnecessary stubbing — the forfeit branch returns
-        // before ever reading giftCard.id, so leave it unstubbed under strict mocks.
+        whenever(giftCard.id).thenReturn(giftCardId)
         booking.giftCard = giftCard
         booking.giftCardAmountKopecks = 15000L
+        // GiftCardOnly → no card DEPOSIT Payment row → NoAction. The gift card bears the master's fee.
+        whenever(paymentService.resolvePaymentAction(any(), any(), any()))
+            .thenReturn(PaymentAction.NoAction)
+
+        service.reverseAll(booking, CancelledBy.CLIENT, isLate = true)
+
+        // Forfeit 20% (3000), restore the remaining 12000 — same fraction a card client loses.
+        verify(giftCardService).restoreBalance(giftCardId, 12000L)
+    }
+
+    @Test
+    fun `reverseAll restores the gift card in full when a card deposit already penalised (no double-penalty)`() {
+        val booking = newBooking()
+        val giftCard = mock<GiftCard>()
+        whenever(giftCard.id).thenReturn(giftCardId)
+        booking.giftCard = giftCard
+        booking.giftCardAmountKopecks = 15000L
+        // Mixed gift-card + card: the card DEPOSIT penalty already levied the cancellation fee.
         whenever(paymentService.resolvePaymentAction(any(), any(), any()))
             .thenReturn(PaymentAction.CaptureDeposit(20000))
 
         service.reverseAll(booking, CancelledBy.CLIENT, isLate = true)
 
-        verify(giftCardService, never()).restoreBalance(any(), any())
+        // Full restore — the booking must not be penalised twice.
+        verify(giftCardService).restoreBalance(giftCardId, 15000L)
+    }
+
+    @Test
+    fun `reverseAll restores the gift card in full on a client late cancel when the master policy is 0 percent`() {
+        val booking = newBooking(depositPercent = 0)
+        val giftCard = mock<GiftCard>()
+        whenever(giftCard.id).thenReturn(giftCardId)
+        booking.giftCard = giftCard
+        booking.giftCardAmountKopecks = 15000L
+        booking.promoCode = mock<PromoCode>()
+        whenever(paymentService.resolvePaymentAction(any(), any(), any()))
+            .thenReturn(PaymentAction.NoAction)
+
+        val result = service.reverseAll(booking, CancelledBy.CLIENT, isLate = true)
+
+        // 0% cancellation policy ⇒ no forfeit ⇒ full restore, and (no penalty) the promo is RETURNED.
+        verify(giftCardService).restoreBalance(giftCardId, 15000L)
+        verify(promoCodeService).returnOnCancel(eq(bookingId), any())
+        verify(promoCodeService, never()).markConsumed(any())
+        assertEquals("RETURNED", result.promoOutcome)
     }
 
     @Test
@@ -241,17 +279,19 @@ class BookingFundingReversalServiceTest {
     fun `reverseAll consumes promo when a gift card is forfeited on a client late cancel`() {
         val booking = newBooking()
         val giftCard = mock<GiftCard>()
+        whenever(giftCard.id).thenReturn(giftCardId)
         booking.giftCard = giftCard
         booking.giftCardAmountKopecks = 15000L
         booking.promoCode = mock<PromoCode>()
         // GiftCardOnly funding → no DEPOSIT Payment row → NoAction, yet a real penalty
-        // (the gift card is forfeited) occurs. The promo must be CONSUMED, not returned.
+        // (the deposit fraction of the gift card is forfeited) occurs. Promo must be CONSUMED.
         whenever(paymentService.resolvePaymentAction(any(), any(), any()))
             .thenReturn(PaymentAction.NoAction)
 
         val result = service.reverseAll(booking, CancelledBy.CLIENT, isLate = true)
 
-        verify(giftCardService, never()).restoreBalance(any(), any())
+        // 20% forfeited (a real penalty) ⇒ promo CONSUMED; the 80% remainder is restored.
+        verify(giftCardService).restoreBalance(giftCardId, 12000L)
         verify(promoCodeService).markConsumed(eq(bookingId))
         verify(promoCodeService, never()).returnOnCancel(any(), any())
         assertEquals("CONSUMED", result.promoOutcome)
