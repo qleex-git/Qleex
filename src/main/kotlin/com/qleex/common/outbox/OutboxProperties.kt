@@ -46,4 +46,21 @@ data class OutboxProperties(
      * margin over per-event handler latency.
      */
     val claimVisibilityTimeoutSeconds: Long = 300,
-)
+) {
+    init {
+        // Fail-fast on obviously-broken tuning (binds at boot). These are the invariants the
+        // claim-one-at-a-time design relies on: a positive, bounded per-tick drain, and a
+        // visibility window that must comfortably exceed the worst-case single-event handler
+        // latency (else a still-processing event could be reclaimed and double-dispatched). The
+        // 30s floor is a coarse guard — it does NOT introspect individual handler HTTP timeouts,
+        // which remain a documented operational invariant (keep every transport's timeout well
+        // under this window).
+        require(claimBatchSize in 1..1000) {
+            "app.outbox.claim-batch-size must be in 1..1000, was $claimBatchSize"
+        }
+        require(claimVisibilityTimeoutSeconds >= 30) {
+            "app.outbox.claim-visibility-timeout-seconds must be >= 30 (must exceed worst-case " +
+                "single-event handler latency), was $claimVisibilityTimeoutSeconds"
+        }
+    }
+}

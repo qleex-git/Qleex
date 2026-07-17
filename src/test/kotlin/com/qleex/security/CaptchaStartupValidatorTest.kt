@@ -43,4 +43,34 @@ class CaptchaStartupValidatorTest {
             ).validate()
         }
     }
+
+    @Test
+    fun `provider TURNSTILE with enabled=false fails the boot`() {
+        assertThrows(IllegalStateException::class.java) {
+            validator(
+                CaptchaProperties(provider = CaptchaProvider.TURNSTILE),
+                turnstile = TurnstileProperties(enabled = false, secretKey = "present"),
+            ).validate()
+        }
+    }
+
+    @Test
+    fun `provider TURNSTILE with a blank secret key fails the boot`() {
+        assertThrows(IllegalStateException::class.java) {
+            validator(
+                CaptchaProperties(provider = CaptchaProvider.TURNSTILE),
+                turnstile = TurnstileProperties(enabled = true, secretKey = ""),
+            ).validate()
+        }
+    }
+
+    @Test
+    fun `provider TURNSTILE enabled with a secret key passes`() {
+        assertDoesNotThrow {
+            validator(
+                CaptchaProperties(provider = CaptchaProvider.TURNSTILE),
+                turnstile = TurnstileProperties(enabled = true, secretKey = "present"),
+            ).validate()
+        }
+    }
 }

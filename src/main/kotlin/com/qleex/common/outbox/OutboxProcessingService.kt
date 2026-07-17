@@ -126,6 +126,13 @@ class OutboxProcessingService(
      * stamp `claimed_at = now`, and let the surrounding [claimTx] commit (releasing the
      * lock). Returns null when nothing is claimable. `staleBefore` is recomputed here so a
      * long tick still measures the visibility window from the current instant.
+     *
+     * CONVENTION: the returned entity is DETACHED once [claimTx] commits (it is then processed
+     * in a separate [perEventTx]). There is no `@Version` column to catch a silently-dropped
+     * write, so EVERY field mutation on this entity in [dispatchClaimedEvent] MUST be followed
+     * by an explicit `outboxRepository.save(...)` (a JPA merge on the non-null id) — do not rely
+     * on dirty-checking. [recordFailureInNewTx] deliberately re-loads via `findById` instead of
+     * reusing this detached instance.
      */
     private fun claimNext(): OutboxEvent? {
         val staleBefore = Instant.now(clock).minusSeconds(outboxFeatureFlag.claimVisibilityTimeout.seconds)
