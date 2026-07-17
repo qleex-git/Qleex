@@ -47,6 +47,17 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
     )
     fun findByIdForUpdateWithEnrichment(@Param("id") id: UUID): Optional<Booking>
 
+    // N+1 fix — the booking-list read paths (BookingQueryService.getMyBookings /
+    // getMyBookingsPaged) feed every row into BookingReadEnrichmentService.assembleDto,
+    // which reads non-id fields off booking.master (cancellationWindowHours, avgRating,
+    // reviewCount, minAdvanceMinutes, isActive, timezone), booking.service.isActive,
+    // booking.master.user + booking.client (chat policy) and booking.salonMaster —
+    // each a distinct lazy proxy that would otherwise trigger one SELECT per row (up to
+    // LEGACY_LIMIT=500 per call). All graphed associations are ToOne, so this stays a
+    // single query with LEFT JOINs and is safe with Page pagination. serviceItems is
+    // intentionally NOT graphed: enrichBookingList batch-loads it separately and passes
+    // it in, so fetching that ToMany here would only risk in-memory Page pagination.
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "salonMaster"], type = EntityGraph.EntityGraphType.LOAD)
     @Query("""
         SELECT b FROM Booking b
         WHERE (:status IS NULL OR b.status = :status)
@@ -67,10 +78,15 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
 
     fun findAllByClientIdOrderByStartsAtDesc(clientId: UUID): List<Booking>
 
+    // See findAllFiltered — same @EntityGraph rationale (legacy getMyBookings path,
+    // capped at LEGACY_LIMIT=500 rows, each enriched via assembleDto).
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "salonMaster"], type = EntityGraph.EntityGraphType.LOAD)
     fun findAllByClientIdOrderByStartsAtDescIdDesc(clientId: UUID, pageable: Pageable): Page<Booking>
 
     fun findAllByMasterIdOrderByStartsAtDesc(masterId: UUID): List<Booking>
 
+    // See findAllFiltered — same @EntityGraph rationale (legacy getMyBookings path).
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "salonMaster"], type = EntityGraph.EntityGraphType.LOAD)
     fun findAllByMasterIdOrderByStartsAtDescIdDesc(masterId: UUID, pageable: Pageable): Page<Booking>
 
     @Query("""

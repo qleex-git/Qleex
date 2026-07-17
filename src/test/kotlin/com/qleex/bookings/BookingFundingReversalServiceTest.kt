@@ -175,6 +175,82 @@ class BookingFundingReversalServiceTest {
         verify(packageService, never()).restoreSession(any())
     }
 
+    // --- Late client cancel forfeits gift-card / package funding (penalty parity) ---
+
+    @Test
+    fun `reverseAll forfeits gift card balance on a client late cancel`() {
+        val booking = newBooking()
+        val giftCard = mock<GiftCard>()
+        // A stubbed id would be an unnecessary stubbing — the forfeit branch returns
+        // before ever reading giftCard.id, so leave it unstubbed under strict mocks.
+        booking.giftCard = giftCard
+        booking.giftCardAmountKopecks = 15000L
+        whenever(paymentService.resolvePaymentAction(any(), any(), any()))
+            .thenReturn(PaymentAction.CaptureDeposit(20000))
+
+        service.reverseAll(booking, CancelledBy.CLIENT, isLate = true)
+
+        verify(giftCardService, never()).restoreBalance(any(), any())
+    }
+
+    @Test
+    fun `reverseAll forfeits package session on a client late cancel`() {
+        val booking = newBooking()
+        val clientPackage = mock<ClientPackage>()
+        booking.clientPackage = clientPackage
+        whenever(paymentService.resolvePaymentAction(any(), any(), any()))
+            .thenReturn(PaymentAction.CaptureDeposit(20000))
+
+        service.reverseAll(booking, CancelledBy.CLIENT, isLate = true)
+
+        verify(packageService, never()).restoreSession(any())
+    }
+
+    @Test
+    fun `reverseAll restores gift card on a MASTER cancel even when late`() {
+        val booking = newBooking()
+        val giftCard = mock<GiftCard>()
+        whenever(giftCard.id).thenReturn(giftCardId)
+        booking.giftCard = giftCard
+        booking.giftCardAmountKopecks = 15000L
+        whenever(paymentService.resolvePaymentAction(any(), any(), any()))
+            .thenReturn(PaymentAction.VoidAuth)
+
+        // A master-initiated cancellation must never penalise the client, regardless of timing.
+        service.reverseAll(booking, CancelledBy.MASTER, isLate = true)
+
+        verify(giftCardService).restoreBalance(giftCardId, 15000L)
+    }
+
+    @Test
+    fun `reverseAll restores gift card on a NON-late client cancel`() {
+        val booking = newBooking()
+        val giftCard = mock<GiftCard>()
+        whenever(giftCard.id).thenReturn(giftCardId)
+        booking.giftCard = giftCard
+        booking.giftCardAmountKopecks = 15000L
+        whenever(paymentService.resolvePaymentAction(any(), any(), any()))
+            .thenReturn(PaymentAction.RefundFull(20000))
+
+        service.reverseAll(booking, CancelledBy.CLIENT, isLate = false)
+
+        verify(giftCardService).restoreBalance(giftCardId, 15000L)
+    }
+
+    @Test
+    fun `reverse (system path) restores package session — system cancels never penalise`() {
+        val booking = newBooking()
+        val clientPackage = mock<ClientPackage>()
+        whenever(clientPackage.id).thenReturn(packageId)
+        booking.clientPackage = clientPackage
+        whenever(paymentService.resolvePaymentAction(any(), any(), any()))
+            .thenReturn(PaymentAction.NoAction)
+
+        service.reverse(booking, CancelledBy.SYSTEM, isLate = false)
+
+        verify(packageService).restoreSession(packageId)
+    }
+
     // --- Promo lifecycle: RETURNED on full-refund actions ---
 
     @Test

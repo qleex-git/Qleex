@@ -36,7 +36,7 @@ class BookingFundingReversalService(
     fun reverse(booking: Booking, cancelledBy: CancelledBy, isLate: Boolean) {
         val paymentAction = paymentService.resolvePaymentAction(booking, cancelledBy, isLate)
         paymentService.executePaymentAction(booking.id!!, paymentAction)
-        reverseGiftCardAndPackage(booking)
+        reverseGiftCardAndPackage(booking, cancelledBy, isLate)
     }
 
     /**
@@ -51,20 +51,43 @@ class BookingFundingReversalService(
     fun reverseAll(booking: Booking, cancelledBy: CancelledBy, isLate: Boolean): CancellationFinancialResult {
         val paymentAction = paymentService.resolvePaymentAction(booking, cancelledBy, isLate)
         paymentService.executePaymentAction(booking.id!!, paymentAction)
-        reverseGiftCardAndPackage(booking)
+        reverseGiftCardAndPackage(booking, cancelledBy, isLate)
         val promoOutcome = reversePromo(booking, paymentAction)
         return CancellationFinancialResult(paymentAction, promoOutcome)
     }
 
-    private fun reverseGiftCardAndPackage(booking: Booking) {
-        // Gift card reversal (always restore on any cancellation)
+    /**
+     * Restore gift-card balance / package session on cancellation — UNLESS the client
+     * is late-cancelling, in which case the funding is forfeited as the cancellation
+     * penalty.
+     *
+     * Why the gate: card-funded bookings forfeit their deposit on a client late cancel
+     * (see [PaymentService.resolvePaymentAction] → CaptureDeposit / RefundPartial), and
+     * the no-show path ([BookingLifecycleCommandService.markNoShow]) already forfeits
+     * gift-card / package funding by never restoring it. Without this gate a client
+     * paying by gift card or package could late-cancel (or repeatedly late-cancel) with
+     * zero penalty while a card-paying client loses their deposit — a real "cancel for
+     * free" hole on two of the four funding rails. Forfeiting the whole gift-card amount /
+     * package session on a late cancel keeps late-cancel and no-show consistent for these
+     * indivisible rails (a package session cannot be split into a deposit fraction).
+     *
+     * All other cancellations — master cancel, system cancel, and non-late client
+     * cancel — restore in full (the client is not being penalised). Note [isLate] is only
+     * ever set true for a CLIENT cancellation upstream, but the [cancelledBy] guard makes
+     * the intent explicit and robust to future callers.
+     */
+    private fun reverseGiftCardAndPackage(booking: Booking, cancelledBy: CancelledBy, isLate: Boolean) {
+        val forfeit = cancelledBy == CancelledBy.CLIENT && isLate
+        if (forfeit) return
+
+        // Gift card reversal (restore on non-penalty cancellations)
         if (booking.giftCardAmountKopecks > 0) {
             booking.giftCard?.id?.let { giftCardId ->
                 giftCardService.restoreBalance(giftCardId, booking.giftCardAmountKopecks)
             }
         }
 
-        // Package session reversal (always restore on any cancellation)
+        // Package session reversal (restore on non-penalty cancellations)
         booking.clientPackage?.id?.let { packageId ->
             packageService.restoreSession(packageId)
         }
