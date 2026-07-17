@@ -29,10 +29,14 @@ class CaptchaStartupValidator(
     @PostConstruct
     fun validate() {
         when (captcha.provider) {
+            // This validator only runs on prod/staging (@Profile). NONE there is never
+            // legitimate — auth endpoints would be bot-protected by rate-limiting alone — so
+            // fail the boot rather than silently warn. (local/test/e2e run NONE legitimately,
+            // and this bean isn't active in those profiles.)
             CaptchaProvider.NONE ->
-                log.warn(
-                    "Captcha DISABLED (app.security.captcha.provider=NONE) — auth endpoints " +
-                        "are protected by rate-limiting ALONE. Set CAPTCHA_PROVIDER=YANDEX for prod.",
+                error(
+                    "Captcha DISABLED (app.security.captcha.provider=NONE) on a prod/staging boot — " +
+                        "auth endpoints would rely on rate-limiting ALONE. Set CAPTCHA_PROVIDER=YANDEX.",
                 )
 
             CaptchaProvider.YANDEX -> {

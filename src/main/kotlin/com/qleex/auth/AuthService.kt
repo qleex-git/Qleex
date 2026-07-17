@@ -744,18 +744,29 @@ class AuthService(
         )
     }
 
-    private val staff: StaffAuthService by lazy {
-        staffAuthService ?: StaffAuthService(
+    private val staff: StaffAuthService by lazy { staffAuthService ?: synthesizeFallbackStaffAuthService() }
+
+    /**
+     * Synthesise a StaffAuthService when the real bean was not injected — which by design
+     * happens ONLY in unit tests (AuthServiceTest constructs AuthService without it). In prod
+     * the bean is always injected, so this must never run; it logs loudly and uses a random
+     * per-boot secret (NOT a source-visible constant) so that even if it were somehow hit
+     * outside tests, the staff pre-auth token could not be forged from knowledge of the source.
+     */
+    private fun synthesizeFallbackStaffAuthService(): StaffAuthService {
+        log.warn(
+            "StaffAuthService bean was not injected — synthesising a fallback with a random " +
+                "per-boot secret. Expected ONLY in tests; seeing this in a deployed environment " +
+                "means staff pre-auth token wiring is broken.",
+        )
+        return StaffAuthService(
             userAuthIdentityRepository = userAuthIdentityRepository,
             userRepository = userRepository,
             refreshTokenRepository = refreshTokenRepository,
             otpCodeService = otpCodeService,
             otpSendService = otpSender,
-            // Fallback only — in prod the real StaffAuthService bean (with the JWT-derived
-            // secret) is injected, so this branch never runs. A throwaway secret keeps it
-            // compiling without threading another bean through AuthService's cycle-break ctor.
             staffOtpPendingTokenService = com.qleex.common.security.HmacTokenService(
-                secret = "fallback-staff-otp-secret-unused-in-prod",
+                secret = java.util.UUID.randomUUID().toString() + java.util.UUID.randomUUID(),
                 parser = com.qleex.auth.staff.StaffOtpPendingPayloadParser,
                 clock = clock,
             ),

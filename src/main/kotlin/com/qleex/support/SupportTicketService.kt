@@ -57,6 +57,12 @@ class SupportTicketService(
     private val lifecycleEmailService: LifecycleEmailService,
     @Value("\${app.support.ticket-cta-base:https://support.qleex.com/tickets}")
     private val ticketCtaBase: String,
+    // Config-driven abuse guards (were hardcoded inline). Tunable without a redeploy, and
+    // consistent with every other rate-limit-shaped constant living in config.
+    @Value("\${app.support.rate-limit.tickets-per-hour:5}")
+    private val ticketsPerHour: Long = 5,
+    @Value("\${app.support.rate-limit.replies-per-hour:20}")
+    private val repliesPerHour: Long = 20,
     // Trailing-default (test fixtures unaffected). Resolves the pair-chat thread a bookingless
     // complaint targets so chat retention can protect the reported message until the ticket closes.
     private val chatThreadRepository: com.qleex.chat.repository.BookingChatThreadRepository? = null,
@@ -370,7 +376,7 @@ class SupportTicketService(
     private fun checkCreateRateLimit(userId: UUID) {
         val bucket = createBuckets.get(userId) {
             Bucket.builder()
-                .addLimit(Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofHours(1)).build())
+                .addLimit(Bandwidth.builder().capacity(ticketsPerHour).refillGreedy(ticketsPerHour, Duration.ofHours(1)).build())
                 .build()
         }!!
         if (!bucket.tryConsume(1)) throw BusinessRuleException("Слишком много тикетов, попробуйте позже")
@@ -379,7 +385,7 @@ class SupportTicketService(
     private fun checkReplyRateLimit(userId: UUID) {
         val bucket = replyBuckets.get(userId) {
             Bucket.builder()
-                .addLimit(Bandwidth.builder().capacity(20).refillGreedy(20, Duration.ofHours(1)).build())
+                .addLimit(Bandwidth.builder().capacity(repliesPerHour).refillGreedy(repliesPerHour, Duration.ofHours(1)).build())
                 .build()
         }!!
         if (!bucket.tryConsume(1)) throw BusinessRuleException("Слишком много ответов, попробуйте позже")
