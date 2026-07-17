@@ -153,12 +153,12 @@ class OutboxProcessorIntegrationTest : AbstractIntegrationTest() {
         )
     }
 
-    // H1 (HIGH #2 from review) — a HANDLED handler failure must persist retryCount=1 through
-    // the real per-event commit, retry EXACTLY once this tick (no same-tick reprocess loop),
-    // and keep claimed_at stamped so the visibility window paces the retry. Force
-    // BookingNotificationHandler to throw by making the mocked NotificationService blow up.
+    // H1 fast-retry — a HANDLED handler failure must persist retryCount=1 through the real
+    // per-event commit, retry EXACTLY once this tick (no same-tick reprocess loop), and CLEAR
+    // claimed_at so the next tick (~5s) retries it. Force BookingNotificationHandler to throw
+    // by making the mocked NotificationService blow up.
     @Test
-    fun `processEvents on a handled failure bumps retryCount once and defers retry to the window`() {
+    fun `processEvents on a handled failure bumps retryCount once and clears the claim for a next-tick retry`() {
         val setup = setupMasterWithSchedule()
         org.mockito.kotlin.whenever(notificationService.notifyMasterNewBooking(org.mockito.kotlin.any()))
             .thenThrow(RuntimeException("boom"))
@@ -176,16 +176,12 @@ class OutboxProcessorIntegrationTest : AbstractIntegrationTest() {
 
         val row = outboxRepository.findById(eventId).orElseThrow()
         assertNull(row.processedAt, "a failed event must not be marked processed")
-        assertNotNull(row.claimedAt, "a handled failure keeps the claim stamped (window = retry backoff)")
-        // Exactly one attempt — proves the cleared-claim same-tick retry storm is gone.
+        assertNull(row.claimedAt, "a handled failure clears the claim for a fast next-tick retry")
+        // Exactly one attempt — the attempted-id exclusion prevented a same-tick retry storm.
         assertEquals(1, row.retryCount)
-        // Fresh claim ⇒ NOT reclaimable under the real window (staleBefore = now − window),
-        // but reclaimable once the window has elapsed (simulated by advancing staleBefore).
-        assertFalse(
-            outboxRepository.findClaimableForUpdate(Instant.now().minusSeconds(300), 100).any { it.id == eventId },
-        )
+        // Cleared claim ⇒ immediately reclaimable on the next tick, even under the real window.
         assertTrue(
-            outboxRepository.findClaimableForUpdate(Instant.now().plusSeconds(3600), 100).any { it.id == eventId },
+            outboxRepository.findClaimableForUpdate(Instant.now().minusSeconds(300), 100).any { it.id == eventId },
         )
     }
 

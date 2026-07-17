@@ -38,12 +38,12 @@ class OutboxEvent(
      * processor selects this row; the claim query skips rows claimed within the
      * visibility window (see [OutboxProperties.claimVisibilityTimeoutSeconds]) so a
      * claimed-but-not-yet-processed event is not double-processed by the next tick
-     * or another pod. A stale claim (older than the window — a pod crash OR a failed
-     * attempt) becomes claimable again, so it doubles as the retry backoff: a failure
-     * keeps `claimed_at` stamped rather than clearing it, which would let the
-     * claim-one-at-a-time loop re-process the event within the same tick. On
-     * success/dead-letter the row leaves the claimable set via [processedAt] /
-     * [deadLetteredAt] regardless of `claimed_at`.
+     * or another pod. A HANDLED failure CLEARS this back to null so the next tick retries
+     * the event immediately (~5s); same-tick reprocessing is prevented by the processor's
+     * per-tick attempted-id exclusion, not by keeping the claim stamped. A pod CRASH leaves
+     * `claimed_at` stamped (the clear never commits), so a stale claim older than the window
+     * is reclaimed — that path is crash-recovery only. On success/dead-letter the row leaves
+     * the claimable set via [processedAt] / [deadLetteredAt] regardless of `claimed_at`.
      */
     @Column(name = "claimed_at")
     var claimedAt: Instant? = null,

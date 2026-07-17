@@ -17,6 +17,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.transaction.interceptor.TransactionAspectSupport
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
@@ -74,9 +75,10 @@ class OutboxCommitFailureIntegrationTest : AbstractIntegrationTest() {
         assertNull(row.processedAt, "a rolled-back event must not be marked processed")
         assertEquals(1, row.retryCount, "recordFailureInNewTx must advance retryCount in a fresh tx")
         assertNotNull(row.lastFailedAt)
-        // Still claimed (window = retry backoff) and unprocessed ⇒ retried once the window elapses.
+        // recordFailureInNewTx clears the claim ⇒ immediately reclaimable on the next tick.
+        assertNull(row.claimedAt)
         assertTrue(
-            outboxRepository.findClaimableForUpdate(row.claimedAt!!.plusSeconds(1), 100).any { it.id == eventId },
+            outboxRepository.findClaimableForUpdate(Instant.now().minusSeconds(300), 100).any { it.id == eventId },
         )
     }
 }

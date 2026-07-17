@@ -67,30 +67,30 @@ rate(outbox_handler_failure_total{handler="<HandlerName>", transient="false"}[10
 
 ## 3. Recover
 
-### 3.1 Transient — force one more retry now
+### 3.1 Transient — retry cadence (V70 two-phase claim)
 
-**Post-H1 cadence (V70 two-phase claim):** a failed event is NOT retried on the next 5s
-tick. The processor claims one event at a time and stamps `outbox_events.claimed_at`; a
-failed attempt leaves that stamp in place, so the event is only re-claimable once
-`claimed_at` ages past `app.outbox.claim-visibility-timeout-seconds` (default **300s / 5
-min**). `claimed_at` — not the tick cadence — is the gate. To force an immediate retry you
-MUST clear it:
+**A HANDLED handler failure retries automatically on the next ~5s tick** — the processor
+clears `outbox_events.claimed_at` on a caught failure, so no manual action is needed for the
+common transient case (a provider blip resolves within a couple of ticks). `claimed_at` stays
+stamped ONLY when a processor CRASHES mid-event (the clear never commits); such a stuck event
+is recovered once `claimed_at` ages past `app.outbox.claim-visibility-timeout-seconds`
+(default **300s / 5 min**).
+
+To force an immediate retry of a **stuck (crashed-mid-process)** event, or after clearing a
+dead-letter (§3.2), clear the claim so it doesn't wait out the window:
 
 ```sql
--- Clear the per-handler error AND the claim so the very next tick re-attempts immediately.
 UPDATE outbox_handler_runs
 SET last_error = NULL, attempts = 0
 WHERE outbox_event_id = '<EVENT_ID>'
   AND handler_name = '<HandlerName>'
   AND processed_at IS NULL;
 
--- Required post-H1: without this the event waits out the 5-min visibility window.
+-- Only needed for a crash-stuck event (claimed_at still set) — a normal failure already cleared it.
 UPDATE outbox_events
 SET claimed_at = NULL
 WHERE id = '<EVENT_ID>' AND processed_at IS NULL AND dead_lettered_at IS NULL;
 ```
-
-Then wait for the next scheduled tick (~5s) — no restart needed once `claimed_at` is cleared.
 
 ### 3.2 Bug fix landed — clear the run rows for affected events
 

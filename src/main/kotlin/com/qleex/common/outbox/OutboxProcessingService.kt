@@ -71,20 +71,26 @@ class OutboxProcessingService(
      * by another pod. Claiming right before processing keeps every claim's timestamp fresh,
      * so an in-flight event is never stale.
      *
-     * At-least-once is preserved: a handled failure (and a pod crash) leaves `claimed_at`
-     * stamped and is retried once it ages past the visibility window — the window doubles as
-     * the retry backoff and keeps a failing event from being re-processed within the same
-     * tick (which claim-one-at-a-time would otherwise do the instant the claim was cleared).
-     * If the per-event tx rolled back before its retry bookkeeping could persist,
-     * [recordFailureInNewTx] re-records it in a fresh tx so retryCount still advances toward
-     * dead-letter. Multi-pod safety: SKIP LOCKED keeps two pods off the same row, and the
-     * window keeps a second pod off a fresh in-flight claim.
+     * Retry cadence: a HANDLED failure clears `claimed_at`, so the NEXT tick (~5s) retries it —
+     * fast, without a same-tick storm because [claimNext] excludes the ids already attempted this
+     * tick (tracked in `attempted`). A pod CRASH (the per-event tx never commits, so the clear
+     * never persists) leaves `claimed_at` stamped and is recovered only once it ages past the
+     * visibility window — failures retry fast, crashes recover slow. If the per-event tx rolled
+     * back before its retry bookkeeping could persist, [recordFailureInNewTx] re-records it in a
+     * fresh tx so retryCount still advances toward dead-letter. Multi-pod safety: SKIP LOCKED keeps
+     * two pods off the same row, and the window keeps a second pod off a fresh in-flight claim.
      */
     fun processEvents() {
         var drained = 0
         val perTickCap = outboxFeatureFlag.claimBatchSize
+        // Events this tick has already attempted. A handled failure clears the event's
+        // claimed_at so the NEXT tick retries it immediately (~5s), but that also makes it
+        // claimable again within THIS tick — excluding attempted ids stops the claim loop from
+        // re-processing it while still advancing to fresh events.
+        val attempted = LinkedHashSet<java.util.UUID>()
         while (drained < perTickCap) {
-            val event = claimTx.execute { claimNext() } ?: break
+            val event = claimTx.execute { claimNext(attempted) } ?: break
+            attempted.add(event.id!!)
             drained++
             // dispatchClaimedEvent returns its outcome but fires NO counters — perEventTx.execute
             // returns only AFTER a successful commit, so we count the outcome here. A rolled-back
@@ -134,9 +140,15 @@ class OutboxProcessingService(
      * on dirty-checking. [recordFailureInNewTx] deliberately re-loads via `findById` instead of
      * reusing this detached instance.
      */
-    private fun claimNext(): OutboxEvent? {
+    private fun claimNext(attempted: Set<java.util.UUID>): OutboxEvent? {
         val staleBefore = Instant.now(clock).minusSeconds(outboxFeatureFlag.claimVisibilityTimeout.seconds)
-        val event = outboxRepository.findClaimableForUpdate(staleBefore, 1).firstOrNull() ?: return null
+        // Empty NOT IN () is invalid SQL, so use the plain query until something has been attempted.
+        val candidate = if (attempted.isEmpty()) {
+            outboxRepository.findClaimableForUpdate(staleBefore, 1)
+        } else {
+            outboxRepository.findClaimableForUpdateExcluding(staleBefore, attempted, 1)
+        }
+        val event = candidate.firstOrNull() ?: return null
         event.claimedAt = Instant.now(clock)
         outboxRepository.save(event)
         return event
@@ -146,8 +158,9 @@ class OutboxProcessingService(
      * Re-record a per-event failure in its own transaction when the per-event transaction
      * rolled back (so its in-line retry bookkeeping was discarded). Without this a handler
      * whose DB write deterministically marks the tx rollback-only would never advance
-     * retryCount → never dead-letter → reclaim forever. Leaves `claimed_at` stamped (retry
-     * after the visibility window, like every other failure — see dispatchClaimedEvent).
+     * retryCount → never dead-letter → reclaim forever. Clears `claimed_at` (retry next tick,
+     * consistent with dispatchClaimedEvent's handled-failure path — the current tick already
+     * excludes this id via its attempted set).
      *
      * Owns the `outbox.failed` / `outbox.dead_lettered` counters for THIS path and increments
      * them AFTER the save inside the same committing transaction, so a rolled-back attempt (the
@@ -161,6 +174,7 @@ class OutboxProcessingService(
             event.retryCount += 1
             event.lastFailedAt = Instant.now(clock)
             event.lastError = "per-event transaction rolled back"
+            event.claimedAt = null
             val deadLettered = event.retryCount >= OutboxEvent.DEAD_LETTER_THRESHOLD
             if (deadLettered) event.deadLetteredAt = Instant.now(clock)
             outboxRepository.save(event)
@@ -220,13 +234,12 @@ class OutboxProcessingService(
             event.retryCount += 1
             event.lastFailedAt = Instant.now(clock)
             event.lastError = e.message?.take(512)
-            // Deliberately keep `claimed_at` stamped (set by claimNext just before this
-            // attempt): it doubles as the retry backoff. Clearing it would re-expose the
-            // event to claimNext IMMEDIATELY, and since we claim one-at-a-time the same
-            // tick would re-process it in a tight loop, racing retryCount to the
-            // dead-letter threshold in a single tick. Leaving it stamped means the retry
-            // fires once the claim ages past the visibility window — same mechanism as a
-            // crashed processor, so failures and crashes share one recovery path.
+            // Clear the claim so the retry fires on the NEXT tick (~5s), not after the full
+            // visibility window. Same-tick re-processing is prevented by processEvents' attempted-id
+            // exclusion (claimNext skips ids already tried this tick), so clearing here is safe. A
+            // crash (this tx never commits) leaves claimed_at stamped and correctly defers to the
+            // window — failures retry fast, crashes recover slow.
+            event.claimedAt = null
             if (event.retryCount >= OutboxEvent.DEAD_LETTER_THRESHOLD) {
                 event.deadLetteredAt = Instant.now(clock)
                 log.warn(

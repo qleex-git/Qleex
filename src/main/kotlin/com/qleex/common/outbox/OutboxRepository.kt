@@ -91,4 +91,33 @@ interface OutboxRepository : JpaRepository<OutboxEvent, UUID> {
         @Param("staleBefore") staleBefore: Instant,
         @Param("limit") limit: Int,
     ): List<OutboxEvent>
+
+    /**
+     * Same as [findClaimableForUpdate] but skips [excludeIds] — the events this tick has
+     * ALREADY attempted. A handled failure clears the event's `claimed_at` (so the NEXT tick
+     * retries it immediately, ~5s, rather than waiting out the visibility window), but that
+     * would also make it claimable again within the CURRENT tick and spin the claim-one-at-a-time
+     * loop; excluding the already-attempted ids stops that while still letting the loop advance to
+     * fresh events. [excludeIds] MUST be non-empty (an empty `NOT IN ()` is invalid SQL — the
+     * caller uses [findClaimableForUpdate] when nothing has been attempted yet).
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            SELECT *
+              FROM outbox_events
+             WHERE processed_at IS NULL
+               AND dead_lettered_at IS NULL
+               AND (claimed_at IS NULL OR claimed_at < :staleBefore)
+               AND id NOT IN (:excludeIds)
+             ORDER BY created_at ASC
+             LIMIT :limit
+             FOR UPDATE SKIP LOCKED
+        """,
+    )
+    fun findClaimableForUpdateExcluding(
+        @Param("staleBefore") staleBefore: Instant,
+        @Param("excludeIds") excludeIds: Collection<UUID>,
+        @Param("limit") limit: Int,
+    ): List<OutboxEvent>
 }

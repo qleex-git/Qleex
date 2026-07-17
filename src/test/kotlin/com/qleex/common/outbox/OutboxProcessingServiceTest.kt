@@ -131,10 +131,10 @@ class OutboxProcessingServiceTest {
         assertEquals(0, b.calls.get())
         assertNull(ev.processedAt)
         assertEquals(1, ev.retryCount)
-        // H1 — a handled failure KEEPS the claim stamped (claimNext set it): the visibility
-        // window is the retry backoff, and it stops the same-tick claim-one-at-a-time loop
-        // from re-processing this event immediately. retryCount == 1 proves no same-tick retry.
-        assertNotNull(ev.claimedAt)
+        // H1 fast-retry — a handled failure CLEARS the claim so the next tick retries (~5s);
+        // same-tick reprocessing is prevented by the attempted-id exclusion, not the claim.
+        // retryCount == 1 proves there was no same-tick retry.
+        assertNull(ev.claimedAt)
     }
 
     // ── Flag ON (Wave 2c per-handler dedup) ─────────────────────────────

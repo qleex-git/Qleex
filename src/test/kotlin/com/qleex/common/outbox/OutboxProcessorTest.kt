@@ -225,7 +225,11 @@ class OutboxProcessorTest {
     fun `processEvents continues processing after failure on one event`() {
         val event1 = testEvent("BOOKING_CREATED")
         val event2 = testEvent("BOOKING_CONFIRMED")
-        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event1), listOf(event2), emptyList())
+        // Claim-one-at-a-time with attempted-id exclusion: the first claim (nothing attempted)
+        // returns event1; subsequent claims exclude it and return event2, then nothing.
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event1))
+        whenever(outboxRepository.findClaimableForUpdateExcluding(any(), any(), any()))
+            .thenReturn(listOf(event2), emptyList())
         val mockTree = mock<ObjectNode>()
         whenever(mockTree.has("version")).thenReturn(true)
         whenever(mockTree.has("data")).thenReturn(true)
