@@ -79,6 +79,9 @@ class PayoutServiceTest {
             lifecycleEmailService = org.mockito.kotlin.mock(),
             clock = clock,
             payoutBatchNotifier = org.mockito.kotlin.mock(),
+            appUrlProperties = com.qleex.common.config.AppUrlProperties(
+                masterBaseUrl = "https://master.qleex.com",
+            ),
         )
     }
 

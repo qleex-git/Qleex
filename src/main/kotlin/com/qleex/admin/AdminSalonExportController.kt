@@ -29,6 +29,7 @@ class AdminSalonExportController(
     private val salonService: SalonService,
     private val userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository,
     private val lifecycleEmailService: com.qleex.notifications.transport.LifecycleEmailService,
+    private val appUrlProperties: com.qleex.common.config.AppUrlProperties,
 ) {
     // F35: salon CSV export carries addresses/coordinates/landmark. SUPPORT
     // does not need bulk export — the management permission is the right gate.
@@ -89,7 +90,7 @@ class AdminSalonExportController(
                 locale = locale,
                 salonCount = salonCount,
                 fileSize = fileSize,
-                downloadUrl = "https://admin.qleex.com/salons",
+                downloadUrl = appUrlProperties.adminUrl("/salons"),
                 expiresAt = expiresAt,
             )
         }

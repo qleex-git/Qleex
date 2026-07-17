@@ -43,7 +43,9 @@ class EmailCampaignServiceTest {
 
     private val service = EmailCampaignService(
         campaignRepository, sanitizer, auditService, objectMapper, clock,
-        audienceQueryService, campaignsProperties, lifecycleEmailService, entityManager,
+        audienceQueryService, campaignsProperties, lifecycleEmailService,
+        com.qleex.common.config.AppUrlProperties(adminBaseUrl = "https://admin.qleex.com"),
+        entityManager,
     )
 
     private val admin = testUser(id = UUID.fromString("11111111-1111-1111-1111-111111111111"), role = Role.ADMIN)

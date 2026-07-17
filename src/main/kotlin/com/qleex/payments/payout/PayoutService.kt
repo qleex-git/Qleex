@@ -51,6 +51,7 @@ class PayoutService(
     private val lifecycleEmailService: LifecycleEmailService,
     private val clock: Clock,
     private val payoutBatchNotifier: PayoutBatchNotifier,
+    private val appUrlProperties: com.qleex.common.config.AppUrlProperties,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -407,7 +408,7 @@ class PayoutService(
                     to = email,
                     locale = locale,
                     verifiedAt = verifiedAt,
-                    ctaUrl = "https://master.qleex.com/payouts",
+                    ctaUrl = appUrlProperties.masterUrl("/payouts"),
                 )
             } else {
                 lifecycleEmailService.sendPayoutSettingsRejected(
@@ -415,7 +416,7 @@ class PayoutService(
                     locale = locale,
                     rejectedAt = Instant.now(clock),
                     rejectReason = rejectReason,
-                    ctaUrl = "https://master.qleex.com/payouts/settings",
+                    ctaUrl = appUrlProperties.masterUrl("/payouts/settings"),
                 )
             }
         }.onFailure { ex ->

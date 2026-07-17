@@ -57,6 +57,7 @@ class EmailCampaignService(
     private val audienceQueryService: AudienceQueryService,
     private val campaignsProperties: EmailCampaignsProperties,
     private val lifecycleEmailService: LifecycleEmailService,
+    private val appUrlProperties: com.qleex.common.config.AppUrlProperties,
     @PersistenceContext private val em: EntityManager,
 ) {
     private val log = LoggerFactory.getLogger(EmailCampaignService::class.java)
@@ -313,7 +314,7 @@ class EmailCampaignService(
                     approverName = actor.name?.takeIf { it.isNotBlank() } ?: "Qleex admin",
                     approvedAt = campaign.approvedAt!!,
                     reviewNotes = reviewNotes.takeIf { it.isNotBlank() },
-                    ctaUrl = "https://admin.qleex.com/campaigns/${campaign.id}",
+                    ctaUrl = appUrlProperties.adminUrl("/campaigns/${campaign.id}"),
                 )
             }.onFailure { ex ->
                 log.warn("sendCampaignReviewApproved failed for campaign={}: {}", campaign.id, ex.message)
@@ -375,7 +376,7 @@ class EmailCampaignService(
                     reviewerName = actor.name?.takeIf { it.isNotBlank() } ?: "Qleex admin",
                     reviewedAt = campaign.updatedAt,
                     reviewNotes = reviewNotes.takeIf { it.isNotBlank() },
-                    ctaUrl = "https://admin.qleex.com/campaigns/${campaign.id}",
+                    ctaUrl = appUrlProperties.adminUrl("/campaigns/${campaign.id}"),
                 )
             }.onFailure { ex ->
                 log.warn("sendCampaignReviewRejected failed for campaign={}: {}", campaign.id, ex.message)

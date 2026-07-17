@@ -72,6 +72,7 @@ class AdminController(
     private val reAuthService: com.qleex.auth.ReAuthService,
     private val staffRoleGrantService: StaffRoleGrantService,
     private val staffAccessService: StaffAccessService,
+    private val appUrlProperties: com.qleex.common.config.AppUrlProperties,
 ) {
 
     @GetMapping("/stats")
@@ -721,7 +722,7 @@ class AdminController(
                 dateRange = dateRange,
                 rowCount = rowCount,
                 fileSize = fileSize,
-                downloadUrl = "https://admin.qleex.com/audit",
+                downloadUrl = appUrlProperties.adminUrl("/audit"),
                 expiresAt = expiresAt,
             )
         }.onFailure { /* fire-and-forget; sync CSV delivery already succeeded */ }

@@ -40,6 +40,7 @@ class AdminUserCommandService(
     private val staffRoleGrantRequestRepository: StaffRoleGrantRequestRepository,
     private val staffAuthProperties: com.qleex.auth.StaffAuthProperties,
     private val restrictionService: com.qleex.trust.RestrictionService,
+    private val appUrlProperties: com.qleex.common.config.AppUrlProperties,
     private val clock: Clock,
 ) {
     private val log = LoggerFactory.getLogger(AdminUserCommandService::class.java)
@@ -146,7 +147,7 @@ class AdminUserCommandService(
                         grantedRole = newRole.name,
                         grantedBy = actor.name?.takeIf { it.isNotBlank() } ?: "Qleex super-admin",
                         grantedAt = Instant.now(clock),
-                        ctaUrl = "https://admin.qleex.com",
+                        ctaUrl = appUrlProperties.admin,
                     )
                 }.onFailure { ex ->
                     // Best-effort — role change already committed; log + move on.

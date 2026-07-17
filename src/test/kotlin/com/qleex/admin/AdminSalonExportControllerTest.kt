@@ -23,7 +23,10 @@ class AdminSalonExportControllerTest {
     @Mock lateinit var userAuthIdentityRepository: com.qleex.users.repository.UserAuthIdentityRepository
     @Mock lateinit var lifecycleEmailService: com.qleex.notifications.transport.LifecycleEmailService
 
-    private fun subject() = AdminSalonExportController(salonService, userAuthIdentityRepository, lifecycleEmailService)
+    private fun subject() = AdminSalonExportController(
+        salonService, userAuthIdentityRepository, lifecycleEmailService,
+        com.qleex.common.config.AppUrlProperties(adminBaseUrl = "https://admin.qleex.com"),
+    )
     private val actor = testUser(role = Role.ADMIN)
 
     private fun makeSalon(

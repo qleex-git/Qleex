@@ -62,6 +62,7 @@ class EmailAdHocSendService(
     private val emailDeliveryService: EmailDeliveryService,
     private val postboxProperties: PostboxProperties,
     private val emailFeatureFlag: EmailFeatureFlag,
+    private val appUrlProperties: com.qleex.common.config.AppUrlProperties,
 ) {
     private val log = LoggerFactory.getLogger(EmailAdHocSendService::class.java)
 
@@ -134,7 +135,7 @@ class EmailAdHocSendService(
         // to opt out of all non-essential sends, and REBOOK_REMINDERS is
         // the broadest non-required-by-law bucket today. A future plan §5
         // category for "operator-initiated" can swap in here.
-        val unsubscribeUrl = "https://qleex.com/api/v1/public/notifications/unsubscribe?token=" +
+        val unsubscribeUrl = appUrlProperties.clientUrl("/api/v1/public/notifications/unsubscribe?token=") +
             unsubscribeTokenService.issue(recipientUserId, SuppressionCategory.REBOOK_REMINDERS)
 
         // Render. Throws on missing i18n keys (template doesn't exist),
