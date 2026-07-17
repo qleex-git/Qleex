@@ -95,10 +95,6 @@ class MasterCatalogService(
         }
     }
 
-    companion object {
-        const val SEARCH_MAX_RESULTS: Int = 200
-    }
-
     fun countActiveMastersInCity(cityName: String): Long =
         masterProfileRepository.countByIsActiveTrueAndCityIgnoreCaseAndModerationStatus(
             cityName,
@@ -118,9 +114,9 @@ class MasterCatalogService(
     @Cacheable("masters-list", key = "T(String).valueOf(#filters.q ?: '') + ':' + #filters.sort.name() + ':' + T(String).valueOf(#filters.city ?: 'all') + ':' + T(String).valueOf(#filters.salonId ?: 'none') + ':' + T(String).valueOf(#filters.category?.name() ?: 'all') + ':' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + ':' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + ':' + T(String).valueOf(#filters.minRating ?: 'none') + ':' + #filters.availableToday + ':' + T(String).valueOf(#filters.today ?: 'none') + ':' + T(String).valueOf(#filters.latitude != null ? T(Math).round(#filters.latitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.longitude != null ? T(Math).round(#filters.longitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.radiusKm ?: 'none') + ':' + T(String).valueOf(#filters.specialization ?: 'none') + ':' + #filters.tiered + ':' + T(String).valueOf(#filters.bbox ?: 'none')")
     fun listMasters(
         filters: MasterCatalogFilters,
-        limit: Int = SEARCH_MAX_RESULTS,
+        limit: Int? = null,
     ): List<MasterProfileSummaryDto> {
-        val projections = searchProjections(filters, limit)
+        val projections = searchProjections(filters, limit ?: catalogProperties.searchMaxResults)
         return buildSummaries(projections)
     }
 
