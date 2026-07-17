@@ -247,6 +247,69 @@ class OutboxProcessorTest {
         assertEquals(1.0, meterRegistry.counter("outbox.processed").count())
     }
 
+    // H1 review — the committed=false recovery path (per-event tx fails to COMMIT, e.g. a
+    // handler DB write marked it rollback-only). recordFailureInNewTx must re-record the
+    // failure in a fresh tx (so retryCount advances toward dead-letter), and the rolled-back
+    // attempt must NOT count outbox.processed. Force it by making the per-event commit throw.
+    @Test
+    fun `per-event commit failure re-records the failure in a fresh tx without double-counting`() {
+        val event = testEvent("BOOKING_CREATED")
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event), emptyList())
+        val mockTree = mock<ObjectNode>()
+        whenever(mockTree.has("version")).thenReturn(true)
+        whenever(mockTree.has("data")).thenReturn(true)
+        val dataNode = mock<ObjectNode>()
+        whenever(mockTree.get("data")).thenReturn(dataNode)
+        whenever(objectMapper.readTree("{}")).thenReturn(mockTree)
+        whenever(objectMapper.writeValueAsString(dataNode)).thenReturn("{}")
+        whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
+        // commit order: claim (ok), per-event (FAILS), recovery (ok).
+        doNothing().doThrow(RuntimeException("commit failed")).doNothing()
+            .whenever(transactionManager).commit(any())
+        // recordFailureInNewTx re-loads the row — which, having rolled back, is unprocessed at retryCount 0.
+        val reloaded = testEvent("BOOKING_CREATED", id = event.id!!)
+        whenever(outboxRepository.findById(event.id!!)).thenReturn(java.util.Optional.of(reloaded))
+
+        processingService.processEvents()
+
+        assertEquals(1.0, meterRegistry.counter("outbox.event_tx_failed").count())
+        assertEquals(1.0, meterRegistry.counter("outbox.failed").count()) // exactly once, from recordFailureInNewTx
+        assertEquals(0.0, meterRegistry.counter("outbox.processed").count()) // rolled-back attempt not counted
+        assertEquals(1, reloaded.retryCount)
+        assertNull(reloaded.deadLetteredAt)
+    }
+
+    // H1 review — the dead_lettered metric must fire EXACTLY once even when the attempt that
+    // crosses the threshold is the one whose commit fails (previously dispatchClaimedEvent fired
+    // it before the doomed save, then recordFailureInNewTx fired it again → double-count).
+    @Test
+    fun `dead-letter counter fires exactly once when the commit fails on the threshold attempt`() {
+        val event = testEvent("BOOKING_CREATED")
+        whenever(outboxRepository.findClaimableForUpdate(any(), any())).thenReturn(listOf(event), emptyList())
+        val mockTree = mock<ObjectNode>()
+        whenever(mockTree.has("version")).thenReturn(true)
+        whenever(mockTree.has("data")).thenReturn(true)
+        val dataNode = mock<ObjectNode>()
+        whenever(mockTree.get("data")).thenReturn(dataNode)
+        whenever(objectMapper.readTree("{}")).thenReturn(mockTree)
+        whenever(objectMapper.writeValueAsString(dataNode)).thenReturn("{}")
+        whenever(outboxRepository.save(any<OutboxEvent>())).thenAnswer { it.arguments[0] }
+        doThrow(RuntimeException("handler failed")).whenever(handler).handle(any(), any(), any())
+        doNothing().doThrow(RuntimeException("commit failed")).doNothing()
+            .whenever(transactionManager).commit(any())
+        // Reload is one short of the threshold, so recordFailureInNewTx crosses it.
+        val reloaded = testEvent("BOOKING_CREATED", id = event.id!!)
+            .apply { retryCount = OutboxEvent.DEAD_LETTER_THRESHOLD - 1 }
+        whenever(outboxRepository.findById(event.id!!)).thenReturn(java.util.Optional.of(reloaded))
+
+        processingService.processEvents()
+
+        assertEquals(1.0, meterRegistry.counter("outbox.dead_lettered").count())
+        assertEquals(1.0, meterRegistry.counter("outbox.failed").count())
+        assertEquals(OutboxEvent.DEAD_LETTER_THRESHOLD, reloaded.retryCount)
+        assertNotNull(reloaded.deadLetteredAt)
+    }
+
     @Test
     fun `processEvents skips unknown event type`() {
         val event = testEvent("UNKNOWN_EVENT")

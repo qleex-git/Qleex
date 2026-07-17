@@ -69,18 +69,28 @@ rate(outbox_handler_failure_total{handler="<HandlerName>", transient="false"}[10
 
 ### 3.1 Transient — force one more retry now
 
-The next outbox tick (every 5s) will re-run failed handlers automatically. To force a faster retry on a specific event:
+**Post-H1 cadence (V70 two-phase claim):** a failed event is NOT retried on the next 5s
+tick. The processor claims one event at a time and stamps `outbox_events.claimed_at`; a
+failed attempt leaves that stamp in place, so the event is only re-claimable once
+`claimed_at` ages past `app.outbox.claim-visibility-timeout-seconds` (default **300s / 5
+min**). `claimed_at` — not the tick cadence — is the gate. To force an immediate retry you
+MUST clear it:
 
 ```sql
--- Clear the per-handler error so the next tick re-attempts immediately.
+-- Clear the per-handler error AND the claim so the very next tick re-attempts immediately.
 UPDATE outbox_handler_runs
 SET last_error = NULL, attempts = 0
 WHERE outbox_event_id = '<EVENT_ID>'
   AND handler_name = '<HandlerName>'
   AND processed_at IS NULL;
+
+-- Required post-H1: without this the event waits out the 5-min visibility window.
+UPDATE outbox_events
+SET claimed_at = NULL
+WHERE id = '<EVENT_ID>' AND processed_at IS NULL AND dead_lettered_at IS NULL;
 ```
 
-Then `kubectl rollout restart deployment/qleex` (or wait for the scheduled tick).
+Then wait for the next scheduled tick (~5s) — no restart needed once `claimed_at` is cleared.
 
 ### 3.2 Bug fix landed — clear the run rows for affected events
 
@@ -102,7 +112,8 @@ UPDATE outbox_events
 SET dead_lettered_at = NULL,
     retry_count = 0,
     last_failed_at = NULL,
-    last_error = NULL
+    last_error = NULL,
+    claimed_at = NULL  -- post-H1: also clear the claim, else the event stays parked for the visibility window
 WHERE id IN (
     SELECT outbox_event_id FROM outbox_handler_runs
     WHERE processed_at IS NULL AND handler_name = '<HandlerName>'

@@ -86,26 +86,40 @@ class OutboxProcessingService(
         while (drained < perTickCap) {
             val event = claimTx.execute { claimNext() } ?: break
             drained++
-            val committed = try {
+            // dispatchClaimedEvent returns its outcome but fires NO counters — perEventTx.execute
+            // returns only AFTER a successful commit, so we count the outcome here. A rolled-back
+            // attempt therefore never increments a success/failure counter (that would double-count
+            // against recordFailureInNewTx, and would mis-count a "processed" that never committed).
+            val outcome: EventOutcome? = try {
                 perEventTx.execute { dispatchClaimedEvent(event) }
-                true
             } catch (e: Exception) {
-                // The per-event transaction failed to COMMIT (e.g. a handler DB write marked
-                // it rollback-only, or a DB outage) — dispatchClaimedEvent's own retry/
-                // processed bookkeeping was discarded with the rollback.
+                // The per-event transaction failed to COMMIT (e.g. a handler DB write marked it
+                // rollback-only, or a DB outage) — dispatchClaimedEvent's in-memory bookkeeping was
+                // discarded with the rollback.
                 log.error("Per-event transaction failed for outbox event {}: {}", event.id, e.message)
                 Sentry.captureException(e)
                 meterRegistry.counter("outbox.event_tx_failed").increment()
-                false
+                null
             }
-            if (!committed) {
+            if (outcome != null) {
+                when (outcome) {
+                    EventOutcome.PROCESSED -> meterRegistry.counter("outbox.processed").increment()
+                    EventOutcome.SKIPPED -> meterRegistry.counter("outbox.skipped").increment()
+                    EventOutcome.FAILED -> {
+                        meterRegistry.counter("outbox.failed").increment()
+                        if (event.deadLetteredAt != null) meterRegistry.counter("outbox.dead_lettered").increment()
+                    }
+                }
+            } else {
                 // Re-record the failure in a FRESH transaction so retryCount advances and the
                 // event eventually dead-letters instead of reclaiming forever (the rolled-back
-                // per-event tx lost that bookkeeping). Idempotency guards inside re-check state.
+                // per-event tx lost that bookkeeping). It owns its own failure/dead-letter counters.
                 recordFailureInNewTx(event.id!!)
             }
         }
     }
+
+    private enum class EventOutcome { PROCESSED, SKIPPED, FAILED }
 
     /**
      * Claim the single next-oldest claimable event: select it FOR UPDATE SKIP LOCKED,
@@ -127,8 +141,11 @@ class OutboxProcessingService(
      * whose DB write deterministically marks the tx rollback-only would never advance
      * retryCount → never dead-letter → reclaim forever. Leaves `claimed_at` stamped (retry
      * after the visibility window, like every other failure — see dispatchClaimedEvent).
-     * Does NOT re-increment `outbox.failed` (dispatchClaimedEvent's in-line catch, whose
-     * meter increments are non-transactional, already counted this failure once).
+     *
+     * Owns the `outbox.failed` / `outbox.dead_lettered` counters for THIS path and increments
+     * them AFTER the save inside the same committing transaction, so a rolled-back attempt (the
+     * reason we are here) never counts and dispatchClaimedEvent's outcome-based counting in
+     * processEvents never double-counts the same failure.
      */
     private fun recordFailureInNewTx(eventId: java.util.UUID) {
         failureTx.executeWithoutResult {
@@ -137,27 +154,31 @@ class OutboxProcessingService(
             event.retryCount += 1
             event.lastFailedAt = Instant.now(clock)
             event.lastError = "per-event transaction rolled back"
-            if (event.retryCount >= OutboxEvent.DEAD_LETTER_THRESHOLD) {
-                event.deadLetteredAt = Instant.now(clock)
+            val deadLettered = event.retryCount >= OutboxEvent.DEAD_LETTER_THRESHOLD
+            if (deadLettered) event.deadLetteredAt = Instant.now(clock)
+            outboxRepository.save(event)
+            meterRegistry.counter("outbox.failed").increment()
+            if (deadLettered) {
                 meterRegistry.counter("outbox.dead_lettered").increment()
                 log.warn(
                     "Outbox event {} exceeded retry budget ({} attempts) — dead-lettered",
                     event.id, event.retryCount,
                 )
             }
-            outboxRepository.save(event)
         }
     }
 
     /**
-     * Process a single already-claimed event within the caller's per-event
-     * transaction. Body is identical to the pre-H1 per-event loop iteration: dispatch
-     * handlers (all-or-nothing or per-handler dedup), then mark `processed_at`; on
-     * failure bump retry / dead-letter. Handler failures are caught here (not
-     * propagated) so successful per-handler dedup rows and the retry bump commit with
-     * this event's transaction, exactly as before.
+     * Process a single already-claimed event within the caller's per-event transaction:
+     * dispatch handlers (all-or-nothing or per-handler dedup), then mark `processed_at`; on
+     * failure bump retry / dead-letter. Handler failures are caught here (not propagated) so
+     * successful per-handler dedup rows and the retry bump commit with this event's transaction.
+     *
+     * Returns the [EventOutcome] but fires NO counters — the caller counts the outcome only
+     * after the per-event transaction actually commits (see processEvents), so a rolled-back
+     * attempt never mis-counts a "processed" or double-counts a failure.
      */
-    private fun dispatchClaimedEvent(event: OutboxEvent) {
+    private fun dispatchClaimedEvent(event: OutboxEvent): EventOutcome {
         try {
             val eventType = try {
                 DomainEventType.valueOf(event.eventType)
@@ -165,8 +186,7 @@ class OutboxProcessingService(
                 log.warn("Unknown event type: {}", event.eventType)
                 event.processedAt = Instant.now(clock)
                 outboxRepository.save(event)
-                meterRegistry.counter("outbox.skipped").increment()
-                return
+                return EventOutcome.SKIPPED
             }
 
             val dataPayload = extractDataPayload(event.payload)
@@ -187,7 +207,7 @@ class OutboxProcessingService(
 
             event.processedAt = Instant.now(clock)
             outboxRepository.save(event)
-            meterRegistry.counter("outbox.processed").increment()
+            return EventOutcome.PROCESSED
         } catch (e: Exception) {
             log.error("Failed to process outbox event {}: {}", event.id, e.message)
             event.retryCount += 1
@@ -202,14 +222,13 @@ class OutboxProcessingService(
             // crashed processor, so failures and crashes share one recovery path.
             if (event.retryCount >= OutboxEvent.DEAD_LETTER_THRESHOLD) {
                 event.deadLetteredAt = Instant.now(clock)
-                meterRegistry.counter("outbox.dead_lettered").increment()
                 log.warn(
                     "Outbox event {} exceeded retry budget ({} attempts) — dead-lettered",
                     event.id, event.retryCount,
                 )
             }
             outboxRepository.save(event)
-            meterRegistry.counter("outbox.failed").increment()
+            return EventOutcome.FAILED
         }
     }
 
