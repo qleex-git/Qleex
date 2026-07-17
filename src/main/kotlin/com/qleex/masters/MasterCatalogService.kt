@@ -233,7 +233,7 @@ class MasterCatalogService(
             // fresh listMasters query — that would (a) self-invoke past the cache
             // proxy and (b) hammer a DB that just timed us out. No slot data.
             meterRegistry.counter("masters.availability.degraded").increment()
-            val pageProjections = candidates.drop(page * size).take(size)
+            val pageProjections = candidates.drop(pageOffset(page, size)).take(size)
             val items = buildSummaries(pageProjections, precomputedNextSlots = candidateNextSlots)
             recordLatency(startNanos)
             return MasterCatalogPage(items, candidates.size, page, size, truncated, degraded = true, suggestedNextDate = suggestedNextDate)
@@ -274,7 +274,7 @@ class MasterCatalogService(
         }
 
         val total = ranked.size
-        val pageItems = ranked.drop(page * size).take(size)
+        val pageItems = ranked.drop(pageOffset(page, size)).take(size)
 
         val earliestByMaster = pageItems.associate { it.projection.getId() to it.earliest }
         val previewByMaster = pageItems.associate { it.projection.getId() to it.preview }
@@ -323,6 +323,14 @@ class MasterCatalogService(
     }
 
     /** Run the native search, optionally as the availability pre-filter (date-driven). */
+    // Overflow-safe in-memory page offset. `page` is only lower-bounded (coerceAtLeast(0)) at
+    // the controller, so a huge attacker-supplied `page` makes `page * size` (Int) wrap negative
+    // and `List.drop(negative)` throws IllegalArgumentException — an uncaught 500 on a public
+    // endpoint. Computing in Long and clamping avoids that; the candidate list is limit-capped, so
+    // any offset past its size simply yields an empty page.
+    private fun pageOffset(page: Int, size: Int): Int =
+        (page.toLong() * size).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+
     // M5 — no `offset` param on purpose. Deep OFFSET pagination over this native query's
     // dynamic multi-key ORDER BY (match-tier / distance / rating / popularity / newest) is a
     // trap: Postgres would sort-and-discard every preceding row. We never page that way —
