@@ -120,7 +120,7 @@ class MasterCatalogService(
         filters: MasterCatalogFilters,
         limit: Int = SEARCH_MAX_RESULTS,
     ): List<MasterProfileSummaryDto> {
-        val projections = searchProjections(filters, limit, offset = 0)
+        val projections = searchProjections(filters, limit)
         return buildSummaries(projections)
     }
 
@@ -171,7 +171,6 @@ class MasterCatalogService(
         val candidates = searchProjections(
             filters = filters,
             limit = cap,
-            offset = 0,
             availabilityDate = availableDate,
         )
         val truncated = candidates.size >= cap
@@ -324,10 +323,16 @@ class MasterCatalogService(
     }
 
     /** Run the native search, optionally as the availability pre-filter (date-driven). */
+    // M5 — no `offset` param on purpose. Deep OFFSET pagination over this native query's
+    // dynamic multi-key ORDER BY (match-tier / distance / rating / popularity / newest) is a
+    // trap: Postgres would sort-and-discard every preceding row. We never page that way —
+    // a single `limit`-bounded candidate set is fetched (offset 0) and paged IN-MEMORY by
+    // the callers (candidates.drop(page*size).take(size)), so page depth is naturally capped
+    // at the candidate limit. If deep server-side pagination is ever needed, add a per-sort
+    // keyset cursor rather than reintroducing OFFSET.
     private fun searchProjections(
         filters: MasterCatalogFilters,
         limit: Int,
-        offset: Int,
         availabilityDate: LocalDate? = null,
     ): List<MasterSearchProjection> {
         val radiusMeters = if (filters.latitude != null) ((filters.radiusKm ?: 10) * 1000) else null
@@ -375,7 +380,7 @@ class MasterCatalogService(
             bboxMaxLat = filters.bbox?.maxLat,
             bboxMaxLng = filters.bbox?.maxLng,
             limit = limit,
-            offset = offset,
+            offset = 0,
             requireTax = catalogProperties.requireTaxDeclaration,
             specialization = filters.specialization,
             tiered = tiered,

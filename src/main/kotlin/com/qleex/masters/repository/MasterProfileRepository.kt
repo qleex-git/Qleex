@@ -458,6 +458,9 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
         @Param("bboxMaxLat") bboxMaxLat: Double? = null,
         @Param("bboxMaxLng") bboxMaxLng: Double? = null,
         @Param("limit") limit: Int = 200,
+        // M5 — always 0 in practice: MasterCatalogService fetches one limit-bounded candidate
+        // set and pages IN-MEMORY. Do NOT pass a non-zero offset — deep OFFSET over the dynamic
+        // multi-key ORDER BY below forces a full sort-and-discard. Use a keyset cursor instead.
         @Param("offset") offset: Int = 0,
         // Catalog tax-visibility policy. NO default — every caller MUST pass the
         // computed flag explicitly, so a forgotten arg can't silently leak NOT_SET
