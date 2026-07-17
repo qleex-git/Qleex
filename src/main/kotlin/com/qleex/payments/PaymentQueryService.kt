@@ -45,16 +45,14 @@ class PaymentQueryService(
     fun getEarnings(masterId: UUID, from: Instant, to: Instant): EarningsDto {
         // «Доход» = realized income (offline-safe per-booking blend) — counts completed bookings paid
         // offline (cash/transfer) too, so it is never ₽0 when app.payments.enabled is off. Platform
-        // fee / payout are payment-settlement concepts and stay 0 without captured payments; the deposit
-        // page (capped 5000) is read only for those two — total/count come from the income blend.
+        // fee / payout are payment-settlement concepts and stay 0 without captured payments; they come
+        // from a single SUM aggregate (M3 — replaces a page-of-5000 fetch-then-sum that silently
+        // understated fee/payout once a master had >5000 captured deposits in the window).
         val totalKopecks = incomeQueries.incomeKopecks(masterId, from, to)
         val bookingsCount = incomeQueries.completedCount(masterId, from, to).toInt()
-        val capturedDeposits = paymentRepository.findDepositsByMasterAndPeriod(
-            masterId, from, to,
-            org.springframework.data.domain.PageRequest.of(0, 5000),
-        )
-        val feeKopecks = capturedDeposits.sumOf { it.platformFeeKopecks.toLong() }
-        val payoutKopecks = capturedDeposits.sumOf { it.masterPayoutKopecks.toLong() }
+        val settlement = paymentRepository.sumCapturedDepositSettlement(masterId, from, to)
+        val feeKopecks = settlement.getFeeKopecks()
+        val payoutKopecks = settlement.getPayoutKopecks()
         return EarningsDto(
             totalKopecks = totalKopecks,
             total = totalKopecks / 100,

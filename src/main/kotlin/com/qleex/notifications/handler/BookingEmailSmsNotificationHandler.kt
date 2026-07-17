@@ -39,6 +39,7 @@ import com.qleex.retention.enums.SuppressionCategory
 import com.qleex.users.entity.User
 import com.qleex.users.repository.UserRepository
 import io.micrometer.core.instrument.MeterRegistry
+import io.sentry.Sentry
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
@@ -216,7 +217,14 @@ class BookingEmailSmsNotificationHandler(
                 }
             }
         } catch (e: Exception) {
-            log.error("Email/SMS handler failed for {} {}: {}", type, aggregateId, e.message)
+            // M1 — best-effort by design (a rethrow would roll back the per-recipient dedup
+            // rows while the email/SMS provider send already happened → double-send on retry),
+            // but never silent: surface to metrics + Sentry so a handler bug (payload parse,
+            // recipient resolution, content build) is visible instead of a silently-dropped
+            // notification.
+            log.error("Email/SMS handler failed for {} {}: {}", type, aggregateId, e.message, e)
+            meterRegistry.counter("notification.handler.error", "handler", "emailSms", "eventType", type.name).increment()
+            Sentry.captureException(e)
         }
     }
 

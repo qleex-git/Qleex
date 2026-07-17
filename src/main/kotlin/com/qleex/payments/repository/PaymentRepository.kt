@@ -54,6 +54,21 @@ interface PaymentRepository : JpaRepository<Payment, UUID> {
     )
     fun findDepositsByMasterAndPeriod(masterId: UUID, from: Instant, to: Instant, pageable: Pageable): List<Payment>
 
+    // M3 — settlement (fee + payout) totals for the earnings dashboard as a single SUM
+    // aggregate. Replaces a page-of-5000 fetch-then-sum in PaymentQueryService.getEarnings
+    // that silently understated fee/payout once a master accumulated >5000 captured deposits
+    // in the window. COALESCE keeps it 0 (not null) on an empty window.
+    @Query(
+        """SELECT COALESCE(SUM(p.platformFeeKopecks), 0L) AS feeKopecks,
+                  COALESCE(SUM(p.masterPayoutKopecks), 0L) AS payoutKopecks
+           FROM Payment p
+           WHERE p.booking.master.id = :masterId
+           AND p.role = com.qleex.payments.enums.PaymentRole.DEPOSIT
+           AND p.status = com.qleex.payments.enums.PaymentStatus.CAPTURED
+           AND p.updatedAt >= :from AND p.updatedAt < :to""",
+    )
+    fun sumCapturedDepositSettlement(masterId: UUID, from: Instant, to: Instant): DepositSettlementSumProjection
+
     @Query(
         value = """SELECT DATE(p.updated_at AT TIME ZONE :tz) AS day,
                           SUM(COALESCE(p.captured_amount_kopecks, p.amount_kopecks)) / 100 AS total_rubles,
@@ -126,6 +141,11 @@ interface DailyRevenueProjection {
     fun getDay(): Date
     fun getTotalRubles(): Long
     fun getPaidBookingsCount(): Int
+}
+
+interface DepositSettlementSumProjection {
+    fun getFeeKopecks(): Long
+    fun getPayoutKopecks(): Long
 }
 
 interface CsvExportProjection {

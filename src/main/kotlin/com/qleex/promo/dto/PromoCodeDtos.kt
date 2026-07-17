@@ -5,6 +5,7 @@ import com.qleex.promo.enums.DiscountType
 import com.qleex.promo.enums.PromoCodeType
 import com.qleex.promo.enums.PromoValidationFailure
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Positive
 import java.time.Instant
 import java.util.UUID
 
@@ -57,7 +58,11 @@ data class CreatePromoCodeDto(
     @field:NotBlank val code: String,
     val type: PromoCodeType,
     val discountType: DiscountType,
-    val discountValue: Long,
+    // LOW — reject a negative/zero discount at the controller boundary (clean 400) rather
+    // than only at the DB CHECK chk_discount_value_positive (raw 500). PERCENT ≤ 100 is
+    // left to the DB CHECK chk_percent_range: a bean @Max here would wrongly cap a FIXED
+    // (kopecks) discount at 100.
+    @field:Positive val discountValue: Long,
     val discountCapKopecks: Long? = null,
     val minOrderKopecks: Long = 100_000L,
     val maxUsesTotal: Int? = null,

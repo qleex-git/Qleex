@@ -11,6 +11,7 @@ import com.qleex.inventory.repository.StockMovementRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Instant
@@ -36,7 +37,15 @@ class InventoryDeductionService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    @Transactional
+    // REQUIRES_NEW (M2): deduction runs in its OWN transaction, isolated from the
+    // outbox per-event transaction and from sibling handlers (notifications, etc.). An
+    // @Version optimistic-lock failure here (two bookings consuming the same material
+    // completing at once) therefore rolls back only THIS deduction — not the whole
+    // event — so InventoryDeductionHandler can retry it without poisoning the outer tx
+    // or re-firing sibling handlers. Safe to commit independently because the whole
+    // method is idempotent via existsByBookingId (a re-dispatch after the event commits
+    // simply skips).
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun deductForBooking(bookingId: UUID) {
         if (!properties.enabled) return
         if (consumptionRepository.existsByBookingId(bookingId)) return // already deducted (replay)

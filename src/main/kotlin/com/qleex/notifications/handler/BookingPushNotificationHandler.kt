@@ -19,6 +19,7 @@ import com.qleex.notifications.push.content.PushContentBuilder
 import com.qleex.notifications.repository.NotificationDeliveryRepository
 import com.qleex.users.repository.UserRepository
 import io.micrometer.core.instrument.MeterRegistry
+import io.sentry.Sentry
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
@@ -95,7 +96,15 @@ class BookingPushNotificationHandler(
                 }
             }
         } catch (e: Exception) {
+            // M1 — best-effort by design: a rethrow would roll back the per-recipient
+            // NotificationDelivery dedup rows while the provider send (an un-rollback-able
+            // side effect) already happened, so a retry would double-send. But the swallow
+            // must NOT be silent — surface it to metrics + Sentry so a bug in resolveRecipients
+            // / payload parsing / content building is visible instead of a lost notification
+            // with no signal.
             log.error("Push handler failed for {} {}: {}", type, outboxEventId, e.message, e)
+            meterRegistry.counter("notification.handler.error", "handler", "push", "eventType", type.name).increment()
+            Sentry.captureException(e)
         }
     }
 

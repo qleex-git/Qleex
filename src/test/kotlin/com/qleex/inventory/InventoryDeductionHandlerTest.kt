@@ -6,9 +6,14 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.kotlin.doNothing
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+import org.springframework.dao.OptimisticLockingFailureException
 import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 import java.util.UUID
@@ -66,5 +71,32 @@ class InventoryDeductionHandlerTest {
         handler().handle(DomainEventType.BOOKING_COMPLETED, "{ not json", UUID.randomUUID())
 
         verify(deductionService, never()).deductForBooking(org.mockito.kotlin.any())
+    }
+
+    @Test
+    fun `M2 — retries on optimistic-lock contention and succeeds`() {
+        val bookingId = UUID.randomUUID()
+        // First attempt loses the @Version race; the retry (fresh REQUIRES_NEW tx) wins.
+        doThrow(OptimisticLockingFailureException("version conflict"))
+            .doNothing()
+            .whenever(deductionService).deductForBooking(eq(bookingId))
+
+        handler().handle(DomainEventType.BOOKING_COMPLETED, payload(bookingId), UUID.randomUUID())
+
+        verify(deductionService, times(2)).deductForBooking(eq(bookingId))
+    }
+
+    @Test
+    fun `M2 — gives up after the retry budget without throwing (best-effort)`() {
+        val bookingId = UUID.randomUUID()
+        // Persistent contention: never resolves. Handler must give up quietly (bounded), not loop
+        // forever and not propagate (would re-fire sibling handlers).
+        whenever(deductionService.deductForBooking(eq(bookingId)))
+            .thenThrow(OptimisticLockingFailureException("still conflicting"))
+
+        handler().handle(DomainEventType.BOOKING_COMPLETED, payload(bookingId), UUID.randomUUID())
+
+        // MAX_OPTIMISTIC_LOCK_ATTEMPTS = 3.
+        verify(deductionService, times(3)).deductForBooking(eq(bookingId))
     }
 }

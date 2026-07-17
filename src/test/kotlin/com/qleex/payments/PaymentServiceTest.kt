@@ -551,6 +551,14 @@ class PaymentServiceTest {
 
     // --- getEarnings ---
 
+    // M3 — getEarnings now reads fee/payout from a single SUM aggregate (projection)
+    // instead of a capped page of Payment rows.
+    private fun settlement(fee: Long, payout: Long) =
+        object : com.qleex.payments.repository.DepositSettlementSumProjection {
+            override fun getFeeKopecks() = fee
+            override fun getPayoutKopecks() = payout
+        }
+
     @Test
     fun `getEarnings aggregates captured payments correctly`() {
         val master = testMasterProfile(feePercent = BigDecimal("10.00"))
@@ -569,8 +577,9 @@ class PaymentServiceTest {
 
         val from = Instant.parse("2025-06-01T00:00:00Z")
         val to = Instant.parse("2025-06-02T00:00:00Z")
-        whenever(paymentRepository.findDepositsByMasterAndPeriod(eq(masterId), eq(from), eq(to), any()))
-            .thenReturn(listOf(p1, p2))
+        // fee/payout now come from the SUM aggregate (p1+p2: fee 2000+10000, payout 18000+90000).
+        whenever(paymentRepository.sumCapturedDepositSettlement(eq(masterId), eq(from), eq(to)))
+            .thenReturn(settlement(fee = 12000L, payout = 108000L))
         // total + count come from realized income (offline-safe blend); fee/payout from captured deposits.
         whenever(incomeQueries.incomeKopecks(eq(masterId), eq(from), eq(to))).thenReturn(120000L)
         whenever(incomeQueries.completedCount(eq(masterId), eq(from), eq(to))).thenReturn(2L)
@@ -589,8 +598,8 @@ class PaymentServiceTest {
     fun `getEarnings returns zeros when no payments`() {
         val from = Instant.parse("2025-06-01T00:00:00Z")
         val to = Instant.parse("2025-06-02T00:00:00Z")
-        whenever(paymentRepository.findDepositsByMasterAndPeriod(eq(masterId), eq(from), eq(to), any()))
-            .thenReturn(emptyList())
+        whenever(paymentRepository.sumCapturedDepositSettlement(eq(masterId), eq(from), eq(to)))
+            .thenReturn(settlement(fee = 0L, payout = 0L))
 
         val result = paymentQueryService.getEarnings(masterId, from, to)
 
@@ -614,10 +623,9 @@ class PaymentServiceTest {
 
         val from = Instant.parse("2025-06-01T00:00:00Z")
         val to = Instant.parse("2025-06-02T00:00:00Z")
-        // The new method filters by role=DEPOSIT in the query itself,
-        // so TIP payments won't appear in results
-        whenever(paymentRepository.findDepositsByMasterAndPeriod(eq(masterId), eq(from), eq(to), any()))
-            .thenReturn(listOf(deposit))
+        // The SUM aggregate filters by role=DEPOSIT in the query itself, so TIP payments never count.
+        whenever(paymentRepository.sumCapturedDepositSettlement(eq(masterId), eq(from), eq(to)))
+            .thenReturn(settlement(fee = 5000L, payout = 45000L))
         whenever(incomeQueries.incomeKopecks(eq(masterId), eq(from), eq(to))).thenReturn(50000L)
         whenever(incomeQueries.completedCount(eq(masterId), eq(from), eq(to))).thenReturn(1L)
 
@@ -650,8 +658,8 @@ class PaymentServiceTest {
 
         val from = Instant.parse("2025-06-01T00:00:00Z")
         val to = Instant.parse("2025-06-30T00:00:00Z")
-        whenever(paymentRepository.findDepositsByMasterAndPeriod(eq(masterId), eq(from), eq(to), any()))
-            .thenReturn(payments)
+        whenever(paymentRepository.sumCapturedDepositSettlement(eq(masterId), eq(from), eq(to)))
+            .thenReturn(settlement(fee = 0L, payout = 900000L))
         whenever(incomeQueries.incomeKopecks(eq(masterId), eq(from), eq(to))).thenReturn(900000L)
         whenever(incomeQueries.completedCount(eq(masterId), eq(from), eq(to))).thenReturn(3L)
 
@@ -780,10 +788,11 @@ class PaymentServiceTest {
 
         val from = Instant.parse("2025-06-01T00:00:00Z")
         val to = Instant.parse("2025-06-30T00:00:00Z")
-        whenever(paymentRepository.findDepositsByMasterAndPeriod(eq(masterId), eq(from), eq(to), any()))
-            .thenReturn(payments)
         // total now comes from the realized-income query (Long); a big sum must not overflow Int.
         val expected = payments.sumOf { it.amountKopecks.toLong() }
+        // payout SUM is equally large — validates the aggregate projection returns Long, not Int.
+        whenever(paymentRepository.sumCapturedDepositSettlement(eq(masterId), eq(from), eq(to)))
+            .thenReturn(settlement(fee = 0L, payout = expected))
         whenever(incomeQueries.incomeKopecks(eq(masterId), eq(from), eq(to))).thenReturn(expected)
         whenever(incomeQueries.completedCount(eq(masterId), eq(from), eq(to))).thenReturn(200L)
 
@@ -792,6 +801,9 @@ class PaymentServiceTest {
         // Verify result is Long and correct (would overflow if Int)
         assertEquals(expected, result.totalKopecks)
         assertTrue(result.totalKopecks > Int.MAX_VALUE)
+        // M3 — the fee/payout SUM aggregate must also be Long-wide.
+        assertEquals(expected, result.payoutKopecks)
+        assertTrue(result.payoutKopecks > Int.MAX_VALUE)
     }
 
     // --- Security: initiateDeposit DataIntegrityViolationException idempotency ---

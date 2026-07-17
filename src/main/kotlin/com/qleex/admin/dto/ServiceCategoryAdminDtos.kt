@@ -3,7 +3,6 @@ package com.qleex.admin.dto
 import com.qleex.masters.dto.MasterServiceDto
 import com.qleex.masters.entity.MasterService
 import com.qleex.masters.enums.ServiceCategory
-import jakarta.validation.constraints.Size
 import java.time.Instant
 import java.util.UUID
 
@@ -14,7 +13,9 @@ data class SetServiceCategoryDto(
 )
 
 data class BulkSetCategoryDto(
-    @field:Size(min = 1, max = 100)
+    // Size (1..100) is enforced explicitly in AdminController.bulkSetServiceCategory with a
+    // localized message. A @field:Size here was dead (the controller param has no @Valid) and
+    // misleading — a future dev could drop the manual check assuming it was live — so it was removed.
     val serviceIds: List<UUID>,
     val category: ServiceCategory,
     val onlyIfNull: Boolean = true,
