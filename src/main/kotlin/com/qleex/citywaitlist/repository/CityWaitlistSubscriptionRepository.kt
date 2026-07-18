@@ -37,14 +37,20 @@ interface CityWaitlistSubscriptionRepository : JpaRepository<CityWaitlistSubscri
      * Demand grouped by city, busiest first — the admin "which cities should we launch next" view.
      * Constructor-expression projection straight into [CityWaitlistDemandDto] (same pattern as
      * `EmailCampaignSendRepository.countWindowEvents`).
+     *
+     * Groups on `LOWER(cityName)` ONLY (not slug, not raw case): the four clients (web / TG / Android
+     * / iOS) may send a city with or without `citySlug` and in varying case, and grouping on the raw
+     * (cityName, citySlug) pair would split one city's demand across several rows and silently
+     * under-rank it. A representative display name (`MIN(cityName)`) and a non-null slug when any
+     * client supplied one (`MAX(citySlug)`) are projected for display.
      */
     @Query(
         """
         SELECT new com.qleex.citywaitlist.dto.CityWaitlistDemandDto(
-            s.cityName, s.citySlug, COUNT(s), MAX(s.createdAt)
+            MIN(s.cityName), MAX(s.citySlug), COUNT(s), MAX(s.createdAt)
         )
         FROM CityWaitlistSubscription s
-        GROUP BY s.cityName, s.citySlug
+        GROUP BY LOWER(s.cityName)
         ORDER BY COUNT(s) DESC, MAX(s.createdAt) DESC
         """,
     )
