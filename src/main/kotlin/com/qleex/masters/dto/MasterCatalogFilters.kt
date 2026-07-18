@@ -30,6 +30,12 @@ data class MasterCatalogFilters(
     val longitude: Double? = null,
     val radiusKm: Int? = null,
     val bbox: BoundingBox? = null,
+    // Moscow-market district / metro filter. Matches masters whose point falls
+    // within the named landmark's radius (spatial EXISTS over public.landmarks,
+    // reusing the existing seed data — no master-side column). Currently only
+    // Moscow landmarks are seeded, so these are effectively Moscow-only today.
+    val district: String? = null,
+    val metro: String? = null,
     // Slot-accurate availability filter (GET /public/masters/availability).
     // When [availableDate] is set the catalog returns only masters with a real
     // free slot on that date, optionally narrowed to [timesOfDay] windows.
@@ -60,6 +66,8 @@ data class MasterCatalogFilters(
             timesOfDay: EnumSet<TimeOfDay> = EnumSet.noneOf(TimeOfDay::class.java),
             specialization: String? = null,
             tiered: Boolean = false,
+            district: String? = null,
+            metro: String? = null,
         ): MasterCatalogFilters {
             if (priceMin != null && priceMin < 0)
                 throw BusinessRuleException("priceMin must be >= 0")
@@ -116,6 +124,8 @@ data class MasterCatalogFilters(
                 timesOfDay = timesOfDay,
                 specialization = specialization?.trim()?.takeIf { it.isNotBlank() },
                 tiered = tiered,
+                district = district?.trim()?.takeIf { it.isNotBlank() },
+                metro = metro?.trim()?.takeIf { it.isNotBlank() },
             )
         }
     }

@@ -84,4 +84,29 @@ class LandmarkService(
         describeByLandmark(roundCoord(lat), roundCoord(lng))
 
     private fun roundCoord(v: Double): Double = (v * 1000).roundToInt() / 1000.0
+
+    /**
+     * Distinct, name-ordered landmark options for the public catalog filter
+     * chips. Only METRO / DISTRICT are selectable (CITY is not a filter). The
+     * seed data is Moscow-only today, so this returns Moscow landmarks.
+     *
+     * Cached — the seed table is effectively immutable.
+     */
+    @Cacheable(value = ["landmark-options"], key = "#type")
+    fun listLandmarkOptions(type: String): List<LandmarkOptionDto> {
+        val normalized = type.trim().uppercase()
+        require(normalized == "METRO" || normalized == "DISTRICT") {
+            "type must be METRO or DISTRICT"
+        }
+        val sql = """
+            SELECT DISTINCT name
+            FROM public.landmarks
+            WHERE type = CAST(? AS TEXT)
+            ORDER BY name ASC
+        """.trimIndent()
+        return jdbcTemplate.query(sql, { rs, _ -> LandmarkOptionDto(rs.getString(1)) }, normalized)
+    }
 }
+
+/** Selectable catalog-filter option for a metro station or district. */
+data class LandmarkOptionDto(val name: String)

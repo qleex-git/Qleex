@@ -62,6 +62,9 @@ class CacheConfig(
             .withCacheConfiguration("master-profile-slug", defaultConfig.entryTtl(Duration.ofSeconds(60)))
             .withCacheConfiguration("consent-mode", defaultConfig.entryTtl(Duration.ofMinutes(5)))
             .withCacheConfiguration("landmark-lookup", defaultConfig.entryTtl(Duration.ofHours(24)))
+            // Catalog-filter option lists (metro / district). Seed data is
+            // effectively immutable → long TTL.
+            .withCacheConfiguration("landmark-options", defaultConfig.entryTtl(Duration.ofHours(24)))
             .build()
     }
 

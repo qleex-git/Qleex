@@ -186,7 +186,8 @@ class MasterCatalogAvailabilityTest {
                 anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
                 anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
                 any(), any(),
-                any(), anyOrNull(), any(),),
+                any(), anyOrNull(), any(),
+                anyOrNull(), anyOrNull(),),
         ).thenReturn(projections.toList())
     }
 

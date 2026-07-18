@@ -111,7 +111,7 @@ class MasterCatalogService(
      * Cache is keyed by filters only (not viewer) because the *anonymous*
      * projection is identical for every non-owner.
      */
-    @Cacheable("masters-list", key = "T(String).valueOf(#filters.q ?: '') + ':' + #filters.sort.name() + ':' + T(String).valueOf(#filters.city ?: 'all') + ':' + T(String).valueOf(#filters.salonId ?: 'none') + ':' + T(String).valueOf(#filters.category?.name() ?: 'all') + ':' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + ':' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + ':' + T(String).valueOf(#filters.minRating ?: 'none') + ':' + #filters.availableToday + ':' + T(String).valueOf(#filters.today ?: 'none') + ':' + T(String).valueOf(#filters.latitude != null ? T(Math).round(#filters.latitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.longitude != null ? T(Math).round(#filters.longitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.radiusKm ?: 'none') + ':' + T(String).valueOf(#filters.specialization ?: 'none') + ':' + #filters.tiered + ':' + T(String).valueOf(#filters.bbox ?: 'none')")
+    @Cacheable("masters-list", key = "T(String).valueOf(#filters.q ?: '') + ':' + #filters.sort.name() + ':' + T(String).valueOf(#filters.city ?: 'all') + ':' + T(String).valueOf(#filters.salonId ?: 'none') + ':' + T(String).valueOf(#filters.category?.name() ?: 'all') + ':' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + ':' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + ':' + T(String).valueOf(#filters.minRating ?: 'none') + ':' + #filters.availableToday + ':' + T(String).valueOf(#filters.today ?: 'none') + ':' + T(String).valueOf(#filters.latitude != null ? T(Math).round(#filters.latitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.longitude != null ? T(Math).round(#filters.longitude * 1000) : 'none') + ':' + T(String).valueOf(#filters.radiusKm ?: 'none') + ':' + T(String).valueOf(#filters.specialization ?: 'none') + ':' + #filters.tiered + ':' + T(String).valueOf(#filters.bbox ?: 'none') + ':' + T(String).valueOf(#filters.district ?: 'none') + ':' + T(String).valueOf(#filters.metro ?: 'none')")
     fun listMasters(
         filters: MasterCatalogFilters,
         limit: Int? = null,
@@ -138,7 +138,7 @@ class MasterCatalogService(
      */
     @Cacheable(
         "masters-availability",
-        key = "T(String).valueOf(#filters.q ?: '') + '|' + #filters.sort.name() + '|' + T(String).valueOf(#filters.city ?: 'all') + '|' + T(String).valueOf(#filters.salonId ?: 'none') + '|' + T(String).valueOf(#filters.category?.name() ?: 'all') + '|' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + '|' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + '|' + T(String).valueOf(#filters.minRating ?: 'none') + '|' + T(String).valueOf(#filters.availableDate) + '|' + #filters.timesOfDay.toString() + '|' + T(String).valueOf(#filters.latitude != null ? T(Math).round(#filters.latitude * 1000) : 'none') + '|' + T(String).valueOf(#filters.longitude != null ? T(Math).round(#filters.longitude * 1000) : 'none') + '|' + T(String).valueOf(#filters.radiusKm ?: 'none') + '|' + T(String).valueOf(#filters.specialization ?: 'none') + '|' + T(String).valueOf(#filters.bbox ?: 'none') + '|p' + #page + '|s' + #size",
+        key = "T(String).valueOf(#filters.q ?: '') + '|' + #filters.sort.name() + '|' + T(String).valueOf(#filters.city ?: 'all') + '|' + T(String).valueOf(#filters.salonId ?: 'none') + '|' + T(String).valueOf(#filters.category?.name() ?: 'all') + '|' + T(String).valueOf(#filters.priceMinKopecks ?: 'none') + '|' + T(String).valueOf(#filters.priceMaxKopecks ?: 'none') + '|' + T(String).valueOf(#filters.minRating ?: 'none') + '|' + T(String).valueOf(#filters.availableDate) + '|' + #filters.timesOfDay.toString() + '|' + T(String).valueOf(#filters.latitude != null ? T(Math).round(#filters.latitude * 1000) : 'none') + '|' + T(String).valueOf(#filters.longitude != null ? T(Math).round(#filters.longitude * 1000) : 'none') + '|' + T(String).valueOf(#filters.radiusKm ?: 'none') + '|' + T(String).valueOf(#filters.specialization ?: 'none') + '|' + T(String).valueOf(#filters.bbox ?: 'none') + '|' + T(String).valueOf(#filters.district ?: 'none') + '|' + T(String).valueOf(#filters.metro ?: 'none') + '|p' + #page + '|s' + #size",
         // Never cache a degraded (Stage-2 timed-out) result — a transient blip
         // would otherwise pin the unfiltered fallback under this key for the
         // whole 30s TTL.
@@ -388,6 +388,8 @@ class MasterCatalogService(
             requireTax = catalogProperties.requireTaxDeclaration,
             specialization = filters.specialization,
             tiered = tiered,
+            metro = filters.metro,
+            district = filters.district,
         )
     }
 

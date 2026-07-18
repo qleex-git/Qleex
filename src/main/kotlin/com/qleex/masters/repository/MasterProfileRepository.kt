@@ -408,6 +408,37 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
                 )
               )
           ))
+          -- Moscow-market metro filter. OPTIONAL: when :metro is NULL the branch
+          -- short-circuits (hot path unchanged). A master whose point falls within
+          -- the named METRO landmark radius passes. NULL lat/lng is excluded by the
+          -- explicit guard (ST_MakePoint of NULL would also just yield no match).
+          AND (:metro IS NULL OR (
+              mp.latitude IS NOT NULL AND mp.longitude IS NOT NULL
+              AND EXISTS (
+                  SELECT 1 FROM public.landmarks lm_metro
+                  WHERE lm_metro.type = 'METRO'
+                    AND lower(lm_metro.name) = lower(CAST(:metro AS TEXT))
+                    AND ST_DWithin(
+                        lm_metro.location,
+                        ST_SetSRID(ST_MakePoint(mp.longitude, mp.latitude), 4326)::geography,
+                        lm_metro.radius_meters
+                    )
+              )
+          ))
+          -- Moscow-market district filter (same shape, DISTRICT landmark type).
+          AND (:district IS NULL OR (
+              mp.latitude IS NOT NULL AND mp.longitude IS NOT NULL
+              AND EXISTS (
+                  SELECT 1 FROM public.landmarks lm_dist
+                  WHERE lm_dist.type = 'DISTRICT'
+                    AND lower(lm_dist.name) = lower(CAST(:district AS TEXT))
+                    AND ST_DWithin(
+                        lm_dist.location,
+                        ST_SetSRID(ST_MakePoint(mp.longitude, mp.latitude), 4326)::geography,
+                        lm_dist.radius_meters
+                    )
+              )
+          ))
           AND (:minRating IS NULL OR COALESCE(mp.avg_rating, 0) >= CAST(:minRating AS DOUBLE PRECISION))
           AND (:availableToday = false OR (
               (mp.vacation_start IS NULL OR mp.vacation_end IS NULL
@@ -473,6 +504,9 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
         // q+category from strict AND to OR-with-ranking and relaxes the city
         // filter into a ranking dimension (see the matchTier SELECT column).
         @Param("tiered") tiered: Boolean = false,
+        // Optional Moscow-market landmark filters. NULL = not applied (hot path).
+        @Param("metro") metro: String? = null,
+        @Param("district") district: String? = null,
     ): List<MasterSearchProjection>
 
     fun findAllByDeletionRequestedAtBeforeAndDeletionFinalizedAtIsNull(cutoff: java.time.Instant): List<MasterProfile>

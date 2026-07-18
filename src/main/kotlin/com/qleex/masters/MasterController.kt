@@ -127,6 +127,11 @@ class MasterController(
         @RequestParam(required = false) radiusKm: Int?,
         @RequestParam(required = false) bbox: String?,
         @RequestParam(required = false) specialization: String?,
+        // Moscow-market district / metro chips (see PublicLocationController for the
+        // selectable option lists). Filters masters whose point falls within the
+        // named landmark radius.
+        @RequestParam(required = false) district: String?,
+        @RequestParam(required = false) metro: String?,
         // Явный opt-in ярусной (авито-стиль) выдачи — ставят ТОЛЬКО чипы
         // «Популярные услуги» на главной. Без него q+category остаются строгим
         // AND (поиск внутри категории из каталога/топбара не меняет семантику).
@@ -140,6 +145,7 @@ class MasterController(
             bbox = com.qleex.masters.dto.BoundingBox.parse(bbox),
             specialization = specialization,
             tiered = tiered,
+            district = district, metro = metro,
         )
         return ResponseEntity.ok(ApiResponse.success(masterCatalogService.listMasters(filters)))
     }
@@ -166,6 +172,8 @@ class MasterController(
         @RequestParam(required = false) longitude: Double?,
         @RequestParam(required = false) radiusKm: Int?,
         @RequestParam(required = false) bbox: String?,
+        @RequestParam(required = false) district: String?,
+        @RequestParam(required = false) metro: String?,
         @RequestParam availableDate: LocalDate,
         @RequestParam(required = false) timesOfDay: String?,
         @RequestParam(required = false, defaultValue = "0") page: Int,
@@ -185,6 +193,7 @@ class MasterController(
             bbox = com.qleex.masters.dto.BoundingBox.parse(bbox),
             availableDate = availableDate,
             timesOfDay = TimeOfDay.parseCsv(timesOfDay),
+            district = district, metro = metro,
         )
         val result = masterCatalogService.listMastersByAvailability(
             filters,

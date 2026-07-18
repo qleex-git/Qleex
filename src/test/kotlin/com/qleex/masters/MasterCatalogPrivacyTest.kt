@@ -191,7 +191,8 @@ class MasterCatalogPrivacyTest {
                 bboxMinLat = anyOrNull(), bboxMinLng = anyOrNull(),
                 bboxMaxLat = anyOrNull(), bboxMaxLng = anyOrNull(),
                 limit = any(), offset = any(),
-                requireTax = any(), specialization = anyOrNull(), tiered = any(),),
+                requireTax = any(), specialization = anyOrNull(), tiered = any(),
+                metro = anyOrNull(), district = anyOrNull(),),
         ).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(any())).thenReturn(emptyList())
         whenever(intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
@@ -231,7 +232,8 @@ class MasterCatalogPrivacyTest {
                 bboxMinLat = anyOrNull(), bboxMinLng = anyOrNull(),
                 bboxMaxLat = anyOrNull(), bboxMaxLng = anyOrNull(),
                 limit = any(), offset = any(),
-                requireTax = any(), specialization = anyOrNull(), tiered = any(),),
+                requireTax = any(), specialization = anyOrNull(), tiered = any(),
+                metro = anyOrNull(), district = anyOrNull(),),
         ).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(any())).thenReturn(emptyList())
         whenever(intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
