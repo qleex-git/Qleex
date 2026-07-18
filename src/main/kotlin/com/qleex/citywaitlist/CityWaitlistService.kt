@@ -34,7 +34,16 @@ class CityWaitlistService(
         private val WHITESPACE = Regex("\\s+")
     }
 
-    @Transactional
+    // Deliberately NOT @Transactional. The authed race-recovery relies on the
+    // saveAndFlush unique-violation being isolated to its OWN transaction: under a
+    // single surrounding @Transactional a DataIntegrityViolationException aborts the
+    // Postgres transaction (and marks it rollback-only), so the recovery
+    // findAuthedMatch in the same tx would itself fail ("current transaction is
+    // aborted") instead of returning the row that won the race. Each repository call
+    // here runs in its own tx (Spring Data default), so the failed insert can't poison
+    // the recovery read. The per-user cap is a soft anti-abuse guard, so its
+    // non-atomicity vs. the insert is acceptable; the DB unique index is the hard
+    // dedup guarantee.
     fun subscribe(
         userId: UUID?,
         cityName: String,
