@@ -4,6 +4,7 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.reviews.repository.ReviewRepository
 import com.qleex.salons.dto.AssignSalonServiceDto
 import com.qleex.salons.dto.CreateSalonMasterDto
 import com.qleex.salons.dto.SalonMasterDto
@@ -34,6 +35,7 @@ class SalonMasterService(
     private val salonServiceRepository: SalonServiceRepository,
     private val masterProfileRepository: MasterProfileRepository,
     private val masterServiceRepository: MasterServiceRepository,
+    private val reviewRepository: ReviewRepository,
     private val clock: Clock,
 ) {
     companion object {
@@ -47,12 +49,18 @@ class SalonMasterService(
         val masterIds = masters.map { it.id!! }
         val allSchedules = scheduleRepository.findAllBySalonMasterIdIn(masterIds).groupBy { it.salonMaster.id }
         val allServices = serviceRepository.findAllBySalonMasterIdInAndIsActiveTrue(masterIds).groupBy { it.salonMaster.id }
+        // Single batch aggregate for public trust signals (rating / review count).
+        // Masters without approved reviews are absent from the map → null / 0.
+        val ratings = reviewRepository.ratingsBySalonMasterIdIn(masterIds).associateBy { it.getSalonMasterId() }
 
         return masters.map { master ->
+            val rating = ratings[master.id]
             SalonMasterDto.from(
                 master,
                 allSchedules[master.id] ?: emptyList(),
                 allServices[master.id] ?: emptyList(),
+                rating = rating?.getAvgRating(),
+                reviewCount = rating?.getReviewCount() ?: 0,
             )
         }
     }

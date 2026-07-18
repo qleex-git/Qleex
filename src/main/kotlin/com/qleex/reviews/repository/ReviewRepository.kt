@@ -24,6 +24,18 @@ interface MasterReviewCountProjection {
     fun getCount(): Long
 }
 
+/**
+ * Per-salon-master rating aggregate. Salon team members ([com.qleex.salons.entity.SalonMaster])
+ * are NOT platform [com.qleex.masters.entity.MasterProfile] rows and carry no denormalised
+ * rating, so their trust signal is derived from reviews joined to bookings on
+ * `salon_master_id` (same join as [com.qleex.salons.SalonAnalyticsQueries]).
+ */
+interface SalonMasterRatingProjection {
+    fun getSalonMasterId(): UUID
+    fun getAvgRating(): Double?
+    fun getReviewCount(): Long
+}
+
 interface ReviewRepository : JpaRepository<Review, UUID> {
 
     fun findAllByClientIdOrderByCreatedAtDesc(clientId: UUID): List<Review>
@@ -64,6 +76,29 @@ interface ReviewRepository : JpaRepository<Review, UUID> {
         nativeQuery = true,
     )
     fun countsByMasterIdIn(@Param("masterIds") masterIds: Collection<UUID>): List<MasterReviewCountProjection>
+
+    /**
+     * Batch rating aggregate for salon team members, keyed on `bookings.salon_master_id`.
+     * One row per salon master that has at least one APPROVED review; masters with none
+     * are simply absent (caller defaults them to null rating / 0 count). Single query for
+     * the whole list — no per-master N+1.
+     */
+    @Query(
+        value = """
+            SELECT b.salon_master_id AS salonMasterId,
+                   AVG(r.rating) AS avgRating,
+                   COUNT(r.id) AS reviewCount
+            FROM reviews r
+            JOIN bookings b ON r.booking_id = b.id
+            WHERE b.salon_master_id IN :salonMasterIds
+              AND r.moderation_status = 'APPROVED'
+            GROUP BY b.salon_master_id
+        """,
+        nativeQuery = true,
+    )
+    fun ratingsBySalonMasterIdIn(
+        @Param("salonMasterIds") salonMasterIds: Collection<UUID>,
+    ): List<SalonMasterRatingProjection>
 
     @Query("SELECT r.booking.id FROM Review r WHERE r.booking.id IN :bookingIds")
     fun findBookingIdsWithReview(@Param("bookingIds") bookingIds: List<UUID>): Set<UUID>

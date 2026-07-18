@@ -7,6 +7,8 @@ import com.qleex.masters.entity.MasterService
 import com.qleex.masters.enums.DayOfWeek
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
+import com.qleex.reviews.repository.ReviewRepository
+import com.qleex.reviews.repository.SalonMasterRatingProjection
 import com.qleex.salons.dto.AssignSalonServiceDto
 import com.qleex.salons.dto.CreateSalonMasterDto
 import com.qleex.salons.dto.SalonMasterScheduleDto
@@ -54,6 +56,8 @@ class SalonMasterServiceTest {
 
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
 
+    @Mock lateinit var reviewRepository: ReviewRepository
+
     private val fixedClock = Clock.fixed(Instant.parse("2025-06-01T12:00:00Z"), ZoneOffset.UTC)
     private lateinit var service: SalonMasterService
 
@@ -85,9 +89,17 @@ class SalonMasterServiceTest {
     fun setUp() {
         service = SalonMasterService(
             salonRepository, salonMasterRepository, scheduleRepository, serviceRepository,
-            salonServiceRepository, masterProfileRepository, masterServiceRepository, fixedClock,
+            salonServiceRepository, masterProfileRepository, masterServiceRepository,
+            reviewRepository, fixedClock,
         )
     }
+
+    private fun ratingRow(id: UUID, avg: Double?, count: Long) =
+        object : SalonMasterRatingProjection {
+            override fun getSalonMasterId() = id
+            override fun getAvgRating() = avg
+            override fun getReviewCount() = count
+        }
 
     @Test
     fun `createMaster creates and returns new salon master`() {
@@ -294,6 +306,33 @@ class SalonMasterServiceTest {
 
         assertEquals(1, result.size)
         assertEquals("Анна", result[0].displayName)
+    }
+
+    @Test
+    fun `listMasters populates rating and reviewCount from approved reviews`() {
+        val salon = testSalon()
+        val rated = testSalonMaster(salon)
+        val unratedId = UUID.fromString("00000000-0000-0000-0000-000000000061")
+        val unrated = SalonMaster(salon = salon, displayName = "Борис", sortOrder = 1)
+        setId(unrated, unratedId)
+
+        val ids = listOf(masterId, unratedId)
+        whenever(salonMasterRepository.findAllBySalonIdAndIsActiveTrueOrderBySortOrder(salonId))
+            .thenReturn(listOf(rated, unrated))
+        whenever(scheduleRepository.findAllBySalonMasterIdIn(ids)).thenReturn(emptyList())
+        whenever(serviceRepository.findAllBySalonMasterIdInAndIsActiveTrue(ids)).thenReturn(emptyList())
+        // Only the rated master has an aggregate row; the other is absent → null / 0.
+        whenever(reviewRepository.ratingsBySalonMasterIdIn(ids))
+            .thenReturn(listOf(ratingRow(masterId, 4.5, 8L)))
+
+        val result = service.listMasters(salonId)
+
+        val ratedDto = result.first { it.id == masterId }
+        val unratedDto = result.first { it.id == unratedId }
+        assertEquals(4.5, ratedDto.rating)
+        assertEquals(8L, ratedDto.reviewCount)
+        assertNull(unratedDto.rating, "master without approved reviews has null rating")
+        assertEquals(0L, unratedDto.reviewCount)
     }
 
     @Test

@@ -110,6 +110,8 @@ class SalonStatsControllerTest {
         vacationStart = null,
         vacationEnd = null,
         onVacation = false,
+        rating = null,
+        reviewCount = 0,
     )
 
     @BeforeEach

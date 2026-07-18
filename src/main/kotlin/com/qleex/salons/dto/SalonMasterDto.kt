@@ -19,6 +19,15 @@ data class SalonMasterDto(
     val onVacation: Boolean,
     val schedule: List<SalonMasterScheduleDto>,
     val services: List<SalonMasterServiceDto>,
+    // Trust signals for public salon team cards. Salon masters carry no
+    // denormalised rating (unlike platform MasterProfile), so these are
+    // aggregated live: `rating` is the AVG of APPROVED reviews across this
+    // salon master's bookings (null when none), `reviewCount` the matching
+    // approved-review count. Populated in a single batch query by
+    // SalonMasterService.listMasters — see ReviewRepository.ratingsBySalonMasterIdIn
+    // (one GROUP BY for the whole list, no per-master N+1).
+    val rating: Double?,
+    val reviewCount: Long,
     val createdAt: Instant,
 ) {
     companion object {
@@ -27,6 +36,8 @@ data class SalonMasterDto(
             schedules: List<SalonMasterSchedule>,
             services: List<SalonMasterService>,
             today: LocalDate = LocalDate.now(),
+            rating: Double? = null,
+            reviewCount: Long = 0,
         ) = SalonMasterDto(
             id = master.id!!,
             displayName = master.displayName,
@@ -40,6 +51,8 @@ data class SalonMasterDto(
                 !today.isBefore(master.vacationStart) && !today.isAfter(master.vacationEnd),
             schedule = schedules.map { SalonMasterScheduleDto.from(it) },
             services = services.map { SalonMasterServiceDto.from(it) },
+            rating = rating,
+            reviewCount = reviewCount,
             createdAt = master.createdAt,
         )
     }
