@@ -26,6 +26,8 @@ class WebPushPayloadMapper(private val objectMapper: ObjectMapper) {
                 payload.navigation.entityId?.let { put("entityId", it) }
             })
             payload.imageUrl?.let { put("image", it) }
+            // Unread count for the browser Badging API (service worker reads `unread`).
+            payload.unread?.let { put("unread", it) }
         }
 
         val json = objectMapper.writeValueAsString(map)

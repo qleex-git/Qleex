@@ -10,6 +10,13 @@ data class PushPayload(
     val priority: PushPriority = PushPriority.NORMAL,
     val ttlSeconds: Int = 86400,
     val navigation: PushNavigation,
+    /**
+     * Recipient's unread in-app notification count at send time, for the browser
+     * Badging API (`navigator.setAppBadge`). Set by [PushDeliveryOrchestrator],
+     * not the content builders. Null → the service worker shows a plain dot that
+     * the app replaces with the exact total on next open.
+     */
+    val unread: Int? = null,
 )
 
 data class PushNavigation(
