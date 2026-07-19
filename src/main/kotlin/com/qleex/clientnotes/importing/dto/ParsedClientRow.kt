@@ -1,5 +1,6 @@
 package com.qleex.clientnotes.importing.dto
 
+import com.qleex.clientnotes.enums.ClientGender
 import java.time.LocalDate
 
 /**
@@ -21,6 +22,13 @@ data class ParsedClientRow(
     val lastVisitAt: LocalDate? = null,
     val spendKopecks: Long? = null, // total spent, kopecks
     val visitCount: Int? = null, // total visits (for the synthetic-visit label only)
+    // Phase 2 — the rest of the client card. Stored on the master's client_note (V73), not on the
+    // user: they are the MASTER's view of their client, not platform identity.
+    val phoneExtraE164: String? = null, // second phone as a CRM attribute — never an auth identity
+    val gender: ClientGender? = null,
+    val discountPercent: Int? = null, // 0..100
+    val cardNumber: String? = null,
+    val tags: List<String> = emptyList(), // category/tag names, as spelled in the file
     val degraded: Boolean, // a field failed validation but the row is still importable
     val issues: List<String>, // human-readable per-row problems (RU) for the preview
 ) {

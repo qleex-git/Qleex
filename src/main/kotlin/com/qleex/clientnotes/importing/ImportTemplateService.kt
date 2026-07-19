@@ -66,12 +66,34 @@ class ImportTemplateService {
         const val CSV_FILENAME = "qleex-clients-template.csv"
         const val XLSX_FILENAME = "qleex-clients-template.xlsx"
 
-        /** Canonical headers — every one of these MUST be recognised by [HeaderMatcher]. */
-        val HEADERS: List<String> = ImportColumn.entries.map { it.label }
+        /**
+         * Column ORDER and example values live together so they can never drift apart — a positional
+         * example list silently mis-aligned itself the moment Phase 2 added columns to the enum.
+         * Every label here MUST be recognised by [HeaderMatcher] (asserted in the test).
+         */
+        private val COLUMNS: List<Pair<ImportColumn, Pair<String, String>>> = listOf(
+            ImportColumn.LAST_NAME to ("Петрова" to "Смирнова"),
+            ImportColumn.NAME to ("Анна" to "Ольга"),
+            ImportColumn.MIDDLE_NAME to ("Сергеевна" to ""),
+            ImportColumn.PHONE to ("+79001234567" to "+79005556677"),
+            ImportColumn.PHONE_EXTRA to ("" to "8 900 111-22-33"),
+            ImportColumn.EMAIL to ("anna@example.com" to ""),
+            ImportColumn.BIRTHDAY to ("04.07.1990" to ""),
+            ImportColumn.GENDER to ("Жен" to "Жен"),
+            ImportColumn.DISCOUNT to ("10" to ""),
+            ImportColumn.CARD to ("A-0042" to ""),
+            ImportColumn.TAGS to ("VIP, окрашивание" to "новый"),
+            ImportColumn.NOTE to ("Любит тишину" to "Аллергия на аммиак"),
+            ImportColumn.VISIT_DATE to ("15.03.2026" to ""),
+            ImportColumn.SPEND to ("15000" to ""),
+            ImportColumn.VISITS to ("12" to "3"),
+        )
 
-        private val EXAMPLE_ROWS = listOf(
-            listOf("Анна Петрова", "+79001234567", "anna@example.com", "04.07.1990", "Любит тишину", "15.03.2026", "15000", "12"),
-            listOf("Ольга", "+79005556677", "", "", "Аллергия на аммиак", "", "", "3"),
+        val HEADERS: List<String> = COLUMNS.map { it.first.label }
+
+        private val EXAMPLE_ROWS: List<List<String>> = listOf(
+            COLUMNS.map { it.second.first },
+            COLUMNS.map { it.second.second },
         )
 
         private val HELP_LINES = listOf(

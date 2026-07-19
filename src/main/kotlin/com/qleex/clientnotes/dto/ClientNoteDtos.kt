@@ -1,5 +1,6 @@
 package com.qleex.clientnotes.dto
 
+import com.qleex.clientnotes.enums.ClientGender
 import com.qleex.clientnotes.enums.ClientRiskLevel
 import com.qleex.clientnotes.enums.ClientSegment
 import jakarta.validation.constraints.Max
@@ -21,6 +22,11 @@ data class ClientNoteDto(
     val formula: String?,
     val formulaUpdatedAt: Instant?,
     val updatedAt: Instant,
+    // V73 — client-card attributes an import can bring in from a competing CRM.
+    val gender: ClientGender? = null,
+    val discountPercent: Int? = null,
+    val cardNumber: String? = null,
+    val phoneExtra: String? = null,
 )
 
 data class UpsertClientNoteDto(
@@ -35,6 +41,11 @@ data class UpsertClientNoteDto(
     val clearInternalRating: Boolean? = false,
     val clearReferralSource: Boolean? = false,
     val clearFormula: Boolean? = false,
+    // V73 — client-card attributes carried by every competing CRM's export.
+    val gender: ClientGender? = null,
+    @field:Min(0) @field:Max(100) val discountPercent: Int? = null,
+    @field:Size(max = 64) val cardNumber: String? = null,
+    @field:Size(max = 20) val phoneExtra: String? = null,
 )
 
 data class TagDto(

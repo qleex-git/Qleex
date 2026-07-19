@@ -70,7 +70,7 @@ class ClientNoteControllerTest {
 
     @Test
     fun `PUT upserts note returns 200`() {
-        whenever(clientNoteService.upsertNote(any(), eq(clientId), any())).thenReturn(sampleNoteDto())
+        whenever(clientNoteService.upsertNote(any(), eq(clientId), any(), any())).thenReturn(sampleNoteDto())
 
         mockMvc.perform(
             put("/api/v1/app/masters/me/client-notes/$clientId")

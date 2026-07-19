@@ -44,7 +44,18 @@ class ClientNoteService(
     private val clock: Clock,
 ) {
     @Transactional
-    fun upsertNote(user: User, clientId: UUID, dto: UpsertClientNoteDto): ClientNoteDto {
+    fun upsertNote(
+        user: User,
+        clientId: UUID,
+        dto: UpsertClientNoteDto,
+        /**
+         * Import-only: write a field ONLY where the master has nothing yet. A re-import (phone book
+         * first, then the YCLIENTS export) must enrich the card, never overwrite a note the master
+         * typed themselves — the file is older than their own work. The wizard offers an explicit
+         * "перезаписывать" switch that turns this off.
+         */
+        fillEmptyOnly: Boolean = false,
+    ): ClientNoteDto {
         val master = masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Профиль мастера не найден")
 
@@ -72,7 +83,9 @@ class ClientNoteService(
         val hasAnyField = dto.note != null || dto.alert != null || dto.birthday != null ||
             dto.internalRating != null || dto.referralSource != null || dto.formula != null ||
             dto.clearAlert == true || dto.clearBirthday == true || dto.clearInternalRating == true ||
-            dto.clearReferralSource == true || dto.clearFormula == true
+            dto.clearReferralSource == true || dto.clearFormula == true ||
+            dto.gender != null || dto.discountPercent != null || dto.cardNumber != null ||
+            dto.phoneExtra != null
 
         if (!hasAnyField) {
             throw BusinessRuleException("Необходимо заполнить хотя бы одно поле")
@@ -80,16 +93,30 @@ class ClientNoteService(
 
         val existing = clientNoteRepository.findByMasterIdAndClientId(master.id!!, clientId)
         val note = if (existing != null) {
-            if (dto.note != null) existing.note = dto.note
-            if (dto.alert != null) existing.alert = dto.alert.ifEmpty { null }
+            // `fillEmptyOnly` guards each field independently: an import may add an email while
+            // leaving a hand-written note untouched.
+            fun keep(current: Any?) = fillEmptyOnly && current != null && current != ""
+
+            if (dto.note != null && !keep(existing.note.ifEmpty { null })) existing.note = dto.note
+            if (dto.alert != null && !keep(existing.alert)) existing.alert = dto.alert.ifEmpty { null }
             if (dto.clearAlert == true) existing.alert = null
-            if (dto.birthday != null) existing.birthday = dto.birthday
+            if (dto.gender != null && !keep(existing.gender)) existing.gender = dto.gender
+            if (dto.discountPercent != null && !keep(existing.discountPercent)) {
+                existing.discountPercent = dto.discountPercent.toShort()
+            }
+            if (dto.cardNumber != null && !keep(existing.cardNumber)) {
+                existing.cardNumber = dto.cardNumber.trim().ifEmpty { null }
+            }
+            if (dto.phoneExtra != null && !keep(existing.phoneExtra)) {
+                existing.phoneExtra = dto.phoneExtra.trim().ifEmpty { null }
+            }
+            if (dto.birthday != null && !keep(existing.birthday)) existing.birthday = dto.birthday
             if (dto.clearBirthday == true) existing.birthday = null
-            if (dto.internalRating != null) existing.internalRating = dto.internalRating.toShort()
+            if (dto.internalRating != null && !keep(existing.internalRating)) existing.internalRating = dto.internalRating.toShort()
             if (dto.clearInternalRating == true) existing.internalRating = null
-            if (dto.referralSource != null) existing.referralSource = dto.referralSource.trim().ifEmpty { null }
+            if (dto.referralSource != null && !keep(existing.referralSource)) existing.referralSource = dto.referralSource.trim().ifEmpty { null }
             if (dto.clearReferralSource == true) existing.referralSource = null
-            if (dto.formula != null) { existing.formula = dto.formula.trim().ifEmpty { null }; existing.formulaUpdatedAt = Instant.now(clock) }
+            if (dto.formula != null && !keep(existing.formula)) { existing.formula = dto.formula.trim().ifEmpty { null }; existing.formulaUpdatedAt = Instant.now(clock) }
             if (dto.clearFormula == true) { existing.formula = null; existing.formulaUpdatedAt = null }
             existing.updatedAt = Instant.now(clock)
             clientNoteRepository.save(existing)
@@ -107,6 +134,10 @@ class ClientNoteService(
                     referralSource = dto.referralSource?.trim()?.ifEmpty { null },
                     formula = dto.formula?.trim()?.ifEmpty { null },
                     formulaUpdatedAt = if (dto.formula != null) Instant.now(clock) else null,
+                    gender = dto.gender,
+                    discountPercent = dto.discountPercent?.toShort(),
+                    cardNumber = dto.cardNumber?.trim()?.ifEmpty { null },
+                    phoneExtra = dto.phoneExtra?.trim()?.ifEmpty { null },
                     createdAt = Instant.now(clock),
                     updatedAt = Instant.now(clock),
                 )
@@ -128,6 +159,10 @@ class ClientNoteService(
             referralSource = note.referralSource,
             formula = note.formula,
             formulaUpdatedAt = note.formulaUpdatedAt,
+            gender = note.gender,
+            discountPercent = note.discountPercent?.toInt(),
+            cardNumber = note.cardNumber,
+            phoneExtra = note.phoneExtra,
             updatedAt = note.updatedAt,
         )
     }
@@ -152,6 +187,10 @@ class ClientNoteService(
             referralSource = note?.referralSource,
             formula = note?.formula,
             formulaUpdatedAt = note?.formulaUpdatedAt,
+            gender = note?.gender,
+            discountPercent = note?.discountPercent?.toInt(),
+            cardNumber = note?.cardNumber,
+            phoneExtra = note?.phoneExtra,
             updatedAt = note?.updatedAt ?: Instant.now(clock),
         )
     }
@@ -183,6 +222,10 @@ class ClientNoteService(
                 referralSource = note.referralSource,
                 formula = note.formula,
                 formulaUpdatedAt = note.formulaUpdatedAt,
+                gender = note.gender,
+                discountPercent = note.discountPercent?.toInt(),
+                cardNumber = note.cardNumber,
+                phoneExtra = note.phoneExtra,
                 updatedAt = note.updatedAt,
             )
         }

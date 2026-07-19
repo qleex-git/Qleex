@@ -1,0 +1,34 @@
+package com.qleex.clientnotes.importing.dto
+
+/**
+ * What the import is allowed to WRITE — distinct from [ImportMapping], which only says how to READ
+ * the file. Sent with `/preview` and `/commit`; the defaults are the conservative choices the wizard
+ * starts from.
+ */
+data class ImportOptions(
+    /**
+     * Create the tags found in the file. OFF by default and surfaced as an explicit checkbox with the
+     * list of names: a mis-mapped free-text column would otherwise fill the master's tag list with
+     * garbage they then delete one by one.
+     */
+    val createTags: Boolean = false,
+
+    /**
+     * Enrich clients this master already has (the LINK_EXISTING rows) instead of only counting them.
+     * ON by default: importing a phone book and then a YCLIENTS export is the normal path, and the
+     * second file is expected to fill in the emails the first one lacked.
+     */
+    val updateExisting: Boolean = true,
+
+    /**
+     * Let file values replace data the master already has. OFF by default, because the file is
+     * almost always OLDER than what the master typed into Qleex — silently overwriting a note they
+     * wrote yesterday with a stale comment from their previous CRM is the worst outcome here.
+     * With this off, [updateExisting] fills only fields that are still empty.
+     */
+    val overwriteExisting: Boolean = false,
+) {
+    companion object {
+        val DEFAULT = ImportOptions()
+    }
+}

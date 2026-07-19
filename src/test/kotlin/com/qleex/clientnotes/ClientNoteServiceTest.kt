@@ -4,6 +4,7 @@ import com.qleex.audit.AuditService
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.clientnotes.dto.UpsertClientNoteDto
 import com.qleex.clientnotes.entity.ClientNote
+import com.qleex.clientnotes.enums.ClientGender
 import com.qleex.clientnotes.entity.ClientTagAssignment
 import com.qleex.clientnotes.entity.MasterTag
 import com.qleex.common.exception.BusinessRuleException
@@ -24,6 +25,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.*
 
@@ -101,6 +103,65 @@ class ClientNoteServiceTest {
         assertEquals("Prefers short hair", result.note)
         assertNull(result.alert)
         verify(auditService).log(eq("CLIENT_NOTE_UPSERT"), eq(masterUserId), eq("CLIENT_NOTE"), any(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
+    }
+
+    /**
+     * Import semantics (Phase 2, decision 3): a re-import may FILL what the master has not written,
+     * but must never overwrite what they have. The file is almost always older than their own work —
+     * silently replacing yesterday's note with a stale comment from the previous CRM is the worst
+     * outcome this feature can produce.
+     */
+    @Test
+    fun `fillEmptyOnly keeps the master's own data and fills only the blanks`() {
+        val master = testMasterProfile()
+        val existing = ClientNote(
+            master = master, client = clientUser,
+            note = "Заметка мастера", alert = null, birthday = null,
+        )
+        setId(existing, noteId)
+
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
+        whenever(userRepository.existsById(clientId)).thenReturn(true)
+        whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientId)).thenReturn(true)
+        whenever(clientNoteRepository.findByMasterIdAndClientId(masterId, clientId)).thenReturn(existing)
+        whenever(clientNoteRepository.save(any<ClientNote>())).thenAnswer { it.arguments[0] }
+        whenever(clientTagAssignmentRepository.findAllByMasterIdAndClientId(masterId, clientId)).thenReturn(emptyList())
+
+        val result = service.upsertNote(
+            masterUser, clientId,
+            UpsertClientNoteDto(
+                note = "Старый комментарий из YCLIENTS",
+                birthday = LocalDate.of(1990, 7, 4),
+                gender = ClientGender.FEMALE,
+                discountPercent = 10,
+            ),
+            fillEmptyOnly = true,
+        )
+
+        assertEquals("Заметка мастера", result.note) // NOT overwritten
+        assertEquals(LocalDate.of(1990, 7, 4), result.birthday) // blank → filled
+        assertEquals(ClientGender.FEMALE, result.gender)
+        assertEquals(10, result.discountPercent)
+    }
+
+    @Test
+    fun `without fillEmptyOnly the file value replaces what is there (explicit overwrite)`() {
+        val master = testMasterProfile()
+        val existing = ClientNote(master = master, client = clientUser, note = "Заметка мастера")
+        setId(existing, noteId)
+
+        whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
+        whenever(userRepository.existsById(clientId)).thenReturn(true)
+        whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientId)).thenReturn(true)
+        whenever(clientNoteRepository.findByMasterIdAndClientId(masterId, clientId)).thenReturn(existing)
+        whenever(clientNoteRepository.save(any<ClientNote>())).thenAnswer { it.arguments[0] }
+        whenever(clientTagAssignmentRepository.findAllByMasterIdAndClientId(masterId, clientId)).thenReturn(emptyList())
+
+        val result = service.upsertNote(
+            masterUser, clientId, UpsertClientNoteDto(note = "Из файла"), fillEmptyOnly = false,
+        )
+
+        assertEquals("Из файла", result.note)
     }
 
     @Test

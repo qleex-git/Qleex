@@ -2,6 +2,7 @@ package com.qleex.clientnotes.importing
 
 import com.qleex.auth.sender.EmailNormalizer
 import com.qleex.auth.sender.PhoneNormalizer
+import com.qleex.clientnotes.enums.ClientGender
 import com.qleex.clientnotes.importing.dto.ImportMapping
 import com.qleex.clientnotes.importing.dto.ParsedClientRow
 import com.qleex.clientnotes.importing.enums.ImportColumn
@@ -159,16 +160,23 @@ class CsvClientParser {
             return v?.takeIf { it.isNotBlank() }
         }
 
-        val rawName = cell(ImportColumn.NAME)
+        // Name may arrive as one column or as Фамилия/Имя/Отчество (Арника, YCLIENTS with ФИО on).
+        val rawNameParts = ImportColumn.NAME_PARTS.mapNotNull { cell(it) }
         val rawPhone = cell(ImportColumn.PHONE)
+        val rawPhoneExtra = cell(ImportColumn.PHONE_EXTRA)
         val rawEmail = cell(ImportColumn.EMAIL)
         val rawBirthday = cell(ImportColumn.BIRTHDAY)
         val rawNote = cell(ImportColumn.NOTE)
         val rawVisitDate = cell(ImportColumn.VISIT_DATE)
         val rawSpend = cell(ImportColumn.SPEND)
         val rawVisits = cell(ImportColumn.VISITS)
-        if (rawName == null && rawPhone == null && rawEmail == null && rawBirthday == null && rawNote == null &&
-            rawVisitDate == null && rawSpend == null && rawVisits == null
+        val rawGender = cell(ImportColumn.GENDER)
+        val rawDiscount = cell(ImportColumn.DISCOUNT)
+        val rawCard = cell(ImportColumn.CARD)
+        val rawTags = cell(ImportColumn.TAGS)
+        if (rawNameParts.isEmpty() && rawPhone == null && rawPhoneExtra == null && rawEmail == null &&
+            rawBirthday == null && rawNote == null && rawVisitDate == null && rawSpend == null &&
+            rawVisits == null && rawGender == null && rawDiscount == null && rawCard == null && rawTags == null
         ) {
             return null
         }
@@ -176,7 +184,9 @@ class CsvClientParser {
         val issues = mutableListOf<String>()
         var degraded = false
 
-        val name = TextNormalizer.normalizeOrNull(rawName, 200)
+        // Official RU order (Фамилия Имя Отчество) — it is what the source files use and what sorts
+        // correctly in a client list.
+        val name = TextNormalizer.normalizeOrNull(rawNameParts.joinToString(" ").trim(), 200)
 
         var phoneE164: String? = null
         if (rawPhone != null) {
@@ -201,7 +211,13 @@ class CsvClientParser {
         val birthday = rawBirthday?.let { parseDate(it) }
         if (rawBirthday != null && birthday == null) {
             degraded = true
-            issues.add("Дата рождения «$rawBirthday» не распознана")
+            // Google exports year-less birthdays as `--MM-DD` and YCLIENTS accepts `ДД-ММ`. We refuse
+            // to invent a year: a fabricated 1900 would show up in the master's CRM as fact. Say
+            // exactly what happened so they can fill it in, instead of a generic "не распознана".
+            issues.add(
+                if (isYearlessDate(rawBirthday)) "Дата рождения «$rawBirthday» без года — не импортирована"
+                else "Дата рождения «$rawBirthday» не распознана",
+            )
         }
 
         val note = TextNormalizer.normalizeOrNull(rawNote, 2000)
@@ -215,6 +231,34 @@ class CsvClientParser {
         val spendKopecks = rawSpend?.let { parseSpendKopecks(it) }
         val visitCount = rawVisits?.filter { it.isDigit() }?.toIntOrNull()?.takeIf { it in 1..1_000_000 }
 
+        // A second phone is a CRM attribute, not an identity — a bad one is dropped quietly-but-noted
+        // and never blocks the row (the primary phone is what dedup and login care about).
+        var phoneExtra: String? = null
+        if (rawPhoneExtra != null) {
+            phoneExtra = try {
+                PhoneNormalizer.normalize(rawPhoneExtra)
+            } catch (_: BusinessRuleException) {
+                degraded = true
+                issues.add("Дополнительный телефон «$rawPhoneExtra» не распознан")
+                null
+            }
+        }
+
+        val gender = ClientGender.parse(rawGender)
+        if (rawGender != null && gender == null) {
+            degraded = true
+            issues.add("Пол «$rawGender» не распознан")
+        }
+
+        val discount = rawDiscount?.let { parseDiscountPercent(it) }
+        if (rawDiscount != null && discount == null) {
+            degraded = true
+            issues.add("Скидка «$rawDiscount» не распознана (ожидается 0–100)")
+        }
+
+        val cardNumber = TextNormalizer.normalizeOrNull(rawCard, MAX_CARD_LEN)
+        val tags = parseTags(rawTags)
+
         val usable = !name.isNullOrBlank() || phoneE164 != null
         if (!usable) issues.add("Нет имени и телефона — строка будет пропущена")
 
@@ -222,8 +266,27 @@ class CsvClientParser {
             rowNumber = rowNum, name = name, phoneRaw = rawPhone?.take(40), phoneE164 = phoneE164,
             email = email, birthday = birthday, note = note,
             lastVisitAt = lastVisitAt, spendKopecks = spendKopecks, visitCount = visitCount,
+            phoneExtraE164 = phoneExtra, gender = gender, discountPercent = discount,
+            cardNumber = cardNumber, tags = tags,
             degraded = degraded, issues = issues.toList(),
         )
+    }
+
+    /** «15», «15%», «15 %» → 15. Anything outside 0..100 is a mis-mapped column, not a discount. */
+    private fun parseDiscountPercent(raw: String): Int? =
+        raw.filter { it.isDigit() }.toIntOrNull()?.takeIf { it in 0..100 }
+
+    /**
+     * Category/tag cells hold a list in one cell; vendors disagree on the separator, so accept all the
+     * common ones. Bounded per row — a mis-mapped free-text column must not mint 500 tags.
+     */
+    private fun parseTags(raw: String?): List<String> {
+        if (raw == null) return emptyList()
+        return raw.split(',', ';', '|', '/')
+            .mapNotNull { TextNormalizer.normalizeOrNull(it.trim(), MAX_TAG_LEN) }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+            .take(MAX_TAGS_PER_ROW)
     }
 
     private fun csvFormat(delimiter: Char): CSVFormat =
@@ -329,6 +392,9 @@ class CsvClientParser {
         return count
     }
 
+    /** `--07-04` (Google), `04-07` / `04.07` (YCLIENTS) — a real date the file just has no year for. */
+    private fun isYearlessDate(raw: String): Boolean = YEARLESS_DATE.matches(raw.trim())
+
     private fun parseDate(raw: String): LocalDate? {
         val t = raw.trim()
         for (f in DATE_FORMATS) {
@@ -352,6 +418,9 @@ class CsvClientParser {
         const val MAX_FILE_BYTES = 10 * 1024 * 1024 // 10 MB — also bounds the row-scan cost
         const val MAX_ROWS = 10_000 // parity with DIKIDI's import cap; leaves room for per-visit history
         const val MAX_COLS = 64
+        const val MAX_CARD_LEN = 64 // matches the client_notes.card_number CHECK
+        const val MAX_TAG_LEN = 40
+        const val MAX_TAGS_PER_ROW = 10 // mirrors MasterTagService.MAX_TAGS_PER_CLIENT
 
         // Floor matches the header-detection window; the ceiling bounds the scan on a huge file.
         private const val DELIMITER_SNIFF_LINES = HeaderMatcher.SCAN_ROWS
@@ -360,8 +429,13 @@ class CsvClientParser {
         private val WS = Regex("\\s+")
         private val WINDOWS_1251: Charset = Charset.forName("windows-1251")
 
+        // `--MM-DD` (Google Contacts) and `ДД-ММ` / `ДД.ММ` (YCLIENTS): a genuine date with no year.
+        private val YEARLESS_DATE = Regex("^(--)?\\d{1,2}[-./]\\d{1,2}$")
+
         // Арника ships «День рождения» as ДД.ММ.ГГГГ and «Дата последнего визита» as ГГГГ.ММ.ДД in the
-        // SAME file, so the whole set is tried per cell rather than pinned per file.
+        // SAME file, so the whole set is tried per cell rather than pinned per file. Day-first is tried
+        // before any month-first reading — this market writes ДД.ММ, and a silent US reading would turn
+        // 03.04 into March 4th for a whole base.
         private val DATE_FORMATS = listOf(
             "dd.MM.yyyy", "yyyy-MM-dd", "dd/MM/yyyy", "d.M.yyyy", "dd-MM-yyyy", "yyyy.MM.dd", "yyyy/MM/dd",
         ).map { DateTimeFormatter.ofPattern(it) }

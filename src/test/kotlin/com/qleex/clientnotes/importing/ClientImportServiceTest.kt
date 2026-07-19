@@ -55,6 +55,7 @@ class ClientImportServiceTest {
     @Mock lateinit var userRepository: UserRepository
     @Mock lateinit var auditService: AuditService
     @Mock lateinit var redisTemplate: StringRedisTemplate
+    @Mock lateinit var importTagWriter: ImportTagWriter
     @Mock lateinit var valueOps: ValueOperations<String, String>
     private val objectMapper = tools.jackson.databind.json.JsonMapper.builder().build()
 
@@ -70,12 +71,16 @@ class ClientImportServiceTest {
     fun setUp() {
         val master = MasterTestFixtures.masterProfile(user = masterUser, timezone = "Europe/Moscow", id = masterId)
         whenever(masterProfileRepository.findByUserId(masterUserId)).thenReturn(master)
+        // No tag column in these fixtures — the writer resolves to "nothing to create, nothing known".
+        whenever(importTagWriter.resolve(any(), any(), any()))
+            .thenReturn(ImportTagWriter.ResolvedTags(emptyMap(), 0))
+        whenever(importTagWriter.newTagNames(any(), any())).thenReturn(emptyList())
     }
 
     private fun service(enabled: Boolean = true) = ClientImportService(
         parser, importDedupRepository, masterProfileRepository, ImportProperties(enabled = enabled),
         registrationService, stubClientFactory, importBatchRepository, importedVisitRepository, clientNoteService,
-        userRepository, auditService, objectMapper, redisTemplate,
+        userRepository, auditService, objectMapper, redisTemplate, importTagWriter,
     )
 
     // ───────────────────────── preview ─────────────────────────
@@ -238,7 +243,9 @@ class ClientImportServiceTest {
         val result = service().commit(masterUser, csv, "hist-key", true)
 
         assertEquals(1, result.created)
-        verify(clientNoteService).upsertNote(any(), any(), any()) // note/birthday attached
+        // note/birthday attached. fillEmptyOnly=false: the client was just created by this import,
+        // so there is no earlier master-authored data to protect.
+        verify(clientNoteService).upsertNote(any(), any(), any(), eq(false))
         verify(importedVisitRepository).save(
             argThat<ImportedVisit> { serviceName.contains("история") && priceKopecks == 1_500_000L },
         )

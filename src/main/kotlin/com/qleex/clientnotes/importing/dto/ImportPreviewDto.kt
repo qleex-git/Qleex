@@ -31,4 +31,10 @@ data class ImportPreviewDto(
     /** Which sheet / header row the preview actually used — echoed so the UI can show and correct it. */
     val sheetIndex: Int = 0,
     val headerRow: Int = 0,
+    /**
+     * Category/tag names found in the file that this master does not have yet. Shown with an opt-in
+     * checkbox: creating them silently would let a mis-mapped free-text column bury the master's tag
+     * list in garbage.
+     */
+    val newTags: List<String> = emptyList(),
 )

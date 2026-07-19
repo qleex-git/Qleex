@@ -1,5 +1,6 @@
 package com.qleex.clientnotes.importing
 
+import com.qleex.clientnotes.enums.ClientGender
 import com.qleex.clientnotes.importing.dto.ImportMapping
 import com.qleex.clientnotes.importing.enums.ImportColumn
 import com.qleex.common.exception.BusinessRuleException
@@ -315,6 +316,96 @@ class CsvClientParserTest {
         )
         assertTrue(res.mappedColumns.contains("NOTE"), "unheadered column must still be mappable")
         assertEquals("важная заметка", res.rows[0].note)
+    }
+
+    // ───────────────── Phase 2: the rest of the client card ─────────────────
+
+    @Test
+    fun `composes one name from Фамилия Имя Отчество (Арника layout)`() {
+        val res = parse("Фамилия;Имя;Отчество;Телефон\nСмирнова;Ольга;Сергеевна;+79001112233")
+        assertEquals("Смирнова Ольга Сергеевна", res.rows[0].name)
+    }
+
+    @Test
+    fun `a surname alone still identifies a client`() {
+        // Арника rows can carry only Фамилия; that person is recognisable to the master.
+        val res = parse("Фамилия;Комментарий\nСмирнова;тест")
+        assertTrue(res.rows[0].usable)
+        assertEquals("Смирнова", res.rows[0].name)
+    }
+
+    @Test
+    fun `parses gender, discount, card and a second phone`() {
+        val res = parse(
+            "Имя;Телефон;Пол;Скидка;№ Карты;Дополнительный телефон\n" +
+                "Ольга;+79001112233;Жен;15%;A-0042;8 (900) 555-66-77",
+        )
+        val r = res.rows[0]
+        assertEquals(ClientGender.FEMALE, r.gender)
+        assertEquals(15, r.discountPercent)
+        assertEquals("A-0042", r.cardNumber)
+        assertEquals("+79005556677", r.phoneExtraE164)
+        assertFalse(r.degraded)
+    }
+
+    @Test
+    fun `parses the vendor gender spellings`() {
+        assertEquals(ClientGender.MALE, ClientGender.parse("М"))
+        assertEquals(ClientGender.MALE, ClientGender.parse("Муж"))
+        assertEquals(ClientGender.MALE, ClientGender.parse("male"))
+        assertEquals(ClientGender.MALE, ClientGender.parse("1"))
+        assertEquals(ClientGender.FEMALE, ClientGender.parse("Ж"))
+        assertEquals(ClientGender.FEMALE, ClientGender.parse("Female"))
+        assertEquals(ClientGender.FEMALE, ClientGender.parse("2"))
+        assertNull(ClientGender.parse("неизвестно"))
+        assertNull(ClientGender.parse(""))
+    }
+
+    @Test
+    fun `an out-of-range discount is refused, not clamped`() {
+        // A mis-mapped column (e.g. «Сумма») must not silently become a 100% discount.
+        val res = parse("Имя;Телефон;Скидка\nОльга;+79001112233;15000")
+        assertNull(res.rows[0].discountPercent)
+        assertTrue(res.rows[0].degraded)
+        assertTrue(res.rows[0].issues.any { it.contains("Скидка") })
+    }
+
+    @Test
+    fun `splits a tag cell on any of the vendor separators and caps it`() {
+        // Separators INSIDE the cell must differ from the file's own delimiter — a ';'-delimited
+        // file cannot carry an unquoted ';' in a value.
+        val res = parse("Имя;Телефон;Категории\nОльга;+79001112233;VIP, ногти|окрашивание/бровист")
+        assertEquals(listOf("VIP", "ногти", "окрашивание", "бровист"), res.rows[0].tags)
+    }
+
+    @Test
+    fun `a bad second phone degrades only that field`() {
+        val res = parse("Имя;Телефон;Дополнительный телефон\nОльга;+79001112233;не-номер")
+        assertEquals("+79001112233", res.rows[0].phoneE164) // primary intact
+        assertNull(res.rows[0].phoneExtraE164)
+        assertTrue(res.rows[0].degraded)
+        assertTrue(res.rows[0].usable)
+    }
+
+    @Test
+    fun `a year-less birthday is reported as such instead of being invented`() {
+        // Google exports `--MM-DD`; fabricating a year would show up in the CRM as fact.
+        val res = parse("Имя;Телефон;Дата рождения\nОльга;+79001112233;--07-04")
+        assertNull(res.rows[0].birthday)
+        assertTrue(res.rows[0].issues.any { it.contains("без года") }, "issues: ${res.rows[0].issues}")
+    }
+
+    @Test
+    fun `reads a Google Contacts export with paired Label-Value columns`() {
+        val res = parse(
+            "First Name,Last Name,Phone 1 - Label,Phone 1 - Value,Phone 2 - Label,Phone 2 - Value,E-mail 1 - Value,Notes\n" +
+                "Ольга,Смирнова,Mobile,+79001112233,Home,+74951234567,olga@example.com,любит чай",
+        )
+        val r = res.rows[0]
+        assertEquals("Смирнова Ольга", r.name)
+        assertEquals("+79001112233", r.phoneE164) // the FIRST pair wins, and the Label column is not it
+        assertEquals("olga@example.com", r.email)
+        assertEquals("любит чай", r.note)
     }
 
     @Test

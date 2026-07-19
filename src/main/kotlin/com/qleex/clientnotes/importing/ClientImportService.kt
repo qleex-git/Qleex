@@ -5,6 +5,7 @@ import com.qleex.auth.AccountContext
 import com.qleex.auth.registration.RegistrationService
 import com.qleex.clientnotes.StubClientFactory
 import com.qleex.clientnotes.importing.dto.ImportMapping
+import com.qleex.clientnotes.importing.dto.ImportOptions
 import com.qleex.clientnotes.importing.dto.ImportPreviewDto
 import com.qleex.clientnotes.importing.dto.ImportPreviewRowDto
 import com.qleex.clientnotes.importing.dto.ImportResultDto
@@ -20,6 +21,7 @@ import com.qleex.clientnotes.importing.repository.ImportDedupRepository
 import com.qleex.clientnotes.importing.repository.ImportedVisitRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
@@ -61,6 +63,7 @@ class ClientImportService(
     private val auditService: AuditService,
     private val objectMapper: ObjectMapper,
     private val redisTemplate: StringRedisTemplate,
+    private val importTagWriter: ImportTagWriter,
 ) {
 
     @PersistenceContext
@@ -129,6 +132,7 @@ class ClientImportService(
             rows = rows,
             sheetIndex = parsed.sheetIndex,
             headerRow = parsed.headerRow,
+            newTags = importTagWriter.newTagNames(masterId, parsed.rows.flatMap { it.tags }),
         )
     }
 
@@ -146,6 +150,7 @@ class ClientImportService(
         idempotencyKey: String,
         consentConfirmed: Boolean,
         mapping: ImportMapping? = null,
+        options: ImportOptions = ImportOptions.DEFAULT,
     ): ImportResultDto {
         if (!importProperties.enabled) throw BusinessRuleException("Импорт клиентов отключён")
         if (!consentConfirmed) {
@@ -172,9 +177,17 @@ class ClientImportService(
         val batch = importBatchRepository.save(ImportBatch(masterId = masterId, source = parsed.format))
         val batchId = requireNotNull(batch.id)
 
+        // Tags are resolved ONCE for the whole file (creating the missing ones only if the master
+        // ticked the box) — per-row creation would re-query for every repeated category name.
+        val master = masterProfileRepository.findByUserId(requireNotNull(masterUser.id))
+            ?: throw NotFoundException("Профиль мастера не найден")
+        val resolvedTags = importTagWriter.resolve(master, parsed.rows.flatMap { it.tags }, options.createTags)
+
         val seenInFile = HashSet<String>()
         var created = 0
         var linked = 0
+        var updated = 0
+        var tagsAssigned = 0
         var skippedExisting = 0
         var skippedDuplicate = 0
         var skippedEmpty = 0
@@ -185,7 +198,19 @@ class ClientImportService(
             when {
                 !r.usable -> skippedEmpty++
                 repeatedInFile -> skippedDuplicate++
-                phone != null && existing.containsKey(phone) -> linked++ // already this master's client
+                phone != null && existing.containsKey(phone) -> {
+                    // Already this master's client. Enrich rather than merely count: importing a
+                    // phone book and then a full CRM export is the normal path, and the second file
+                    // is expected to fill in what the first one lacked.
+                    linked++
+                    val clientId = requireNotNull(existing[phone])
+                    if (options.updateExisting &&
+                        applyCardFields(masterUser, clientId, r, fillEmptyOnly = !options.overwriteExisting)
+                    ) {
+                        updated++
+                    }
+                    tagsAssigned += assignRowTags(master, clientId, r, resolvedTags.byLowerName)
+                }
                 phone != null -> {
                     val (user, isNew) = registrationService.findOrCreateUser(AuthProvider.PHONE, phone, AccountContext.CLIENT)
                     if (!isNew) {
@@ -196,6 +221,7 @@ class ClientImportService(
                         user.importBatchId = batchId
                         userRepository.save(user)
                         attachHistory(masterUser, requireNotNull(user.id), r, masterId, batchId, parsed.format)
+                        tagsAssigned += assignRowTags(master, requireNotNull(user.id), r, resolvedTags.byLowerName)
                         created++
                     }
                 }
@@ -203,6 +229,7 @@ class ClientImportService(
                     // name-only row → cap-checked STUB tagged with this batch (usable ⇒ name non-null here)
                     val stub = stubClientFactory.createNameOnlyStub(masterId, requireNotNull(r.name), batchId)
                     attachHistory(masterUser, requireNotNull(stub.id), r, masterId, batchId, parsed.format)
+                    tagsAssigned += assignRowTags(master, requireNotNull(stub.id), r, resolvedTags.byLowerName)
                     created++
                 }
             }
@@ -220,11 +247,51 @@ class ClientImportService(
                     "skippedDuplicateInFile" to skippedDuplicate.toString(), "skippedEmpty" to skippedEmpty.toString(),
                     // 152-ФЗ поручение: who attested, for which exact file. The file is never stored.
                     "consentConfirmed" to "true", "fileSha256" to sha256Hex(bytes),
-                    "source" to parsed.format.name,
+                    "source" to parsed.format.name, "updated" to updated.toString(),
+                    "tagsCreated" to resolvedTags.created.toString(),
                 ),
             ),
         )
-        return ImportResultDto(batchId, created, linked, skippedExisting, skippedDuplicate, skippedEmpty)
+        return ImportResultDto(
+            batchId, created, linked, skippedExisting, skippedDuplicate, skippedEmpty,
+            updated = updated, tagsCreated = resolvedTags.created, tagsAssigned = tagsAssigned,
+        )
+    }
+
+    /**
+     * Write the client-card attributes a competing CRM exported (birthday, note, gender, discount,
+     * card, second phone). Returns true when there was anything to write at all.
+     *
+     * [fillEmptyOnly] is the default for an existing client: the file is almost always OLDER than
+     * what the master has typed into Qleex, so it may fill blanks but must not overwrite their work
+     * unless they explicitly asked for that.
+     */
+    private fun applyCardFields(masterUser: User, clientId: UUID, r: ParsedClientRow, fillEmptyOnly: Boolean): Boolean {
+        val dto = UpsertClientNoteDto(
+            note = r.note,
+            birthday = r.birthday,
+            gender = r.gender,
+            discountPercent = r.discountPercent,
+            cardNumber = r.cardNumber,
+            phoneExtra = r.phoneExtraE164,
+        )
+        val hasSomething = listOfNotNull(
+            dto.note, dto.birthday, dto.gender, dto.discountPercent, dto.cardNumber, dto.phoneExtra,
+        ).isNotEmpty()
+        if (!hasSomething) return false
+        clientNoteService.upsertNote(masterUser, clientId, dto, fillEmptyOnly = fillEmptyOnly)
+        return true
+    }
+
+    private fun assignRowTags(
+        master: MasterProfile,
+        clientId: UUID,
+        r: ParsedClientRow,
+        tags: Map<String, com.qleex.clientnotes.entity.MasterTag>,
+    ): Int {
+        if (r.tags.isEmpty() || tags.isEmpty()) return 0
+        val client = userRepository.findById(clientId).orElse(null) ?: return 0
+        return importTagWriter.assign(master, client, r.tags, tags)
     }
 
     private fun sha256Hex(bytes: ByteArray): String =

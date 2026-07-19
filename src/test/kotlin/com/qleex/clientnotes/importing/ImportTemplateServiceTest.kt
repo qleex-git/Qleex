@@ -30,7 +30,7 @@ class ImportTemplateServiceTest {
         assertEquals(2, res.totalRows)
         assertTrue(res.mappedColumns.containsAll(ImportColumn.entries.map { it.name }))
         val anna = res.rows[0]
-        assertEquals("Анна Петрова", anna.name)
+        assertEquals("Петрова Анна Сергеевна", anna.name) // Фамилия Имя Отчество, composed
         assertEquals("+79001234567", anna.phoneE164)
         assertEquals("anna@example.com", anna.email)
         assertEquals(12, anna.visitCount)
@@ -47,7 +47,7 @@ class ImportTemplateServiceTest {
 
         val res = xlsxParser.parse(bytes)
         assertEquals(2, res.totalRows)
-        assertEquals("Анна Петрова", res.rows[0].name)
+        assertEquals("Петрова Анна Сергеевна", res.rows[0].name)
         assertEquals("+79001234567", res.rows[0].phoneE164)
         // Sheet choice must land on «Клиенты», not on the prose «Инструкция» sheet.
         assertEquals(0, res.sheetIndex)

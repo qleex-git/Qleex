@@ -14,4 +14,8 @@ data class ImportResultDto(
     val skippedExistingAccount: Int, // phone belongs to an existing Qleex account NOT this master's client → not adopted
     val skippedDuplicateInFile: Int, // the same phone appeared earlier in the file
     val skippedEmpty: Int, // no usable identifier (no name and no valid phone)
+    // Phase 2 — what the import did BEYOND creating rows.
+    val updated: Int = 0, // existing clients whose card gained data from the file
+    val tagsCreated: Int = 0, // new master tags minted from the file's category column
+    val tagsAssigned: Int = 0,
 )

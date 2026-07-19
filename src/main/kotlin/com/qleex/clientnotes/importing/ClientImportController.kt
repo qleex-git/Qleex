@@ -2,6 +2,7 @@ package com.qleex.clientnotes.importing
 
 import com.qleex.clientnotes.importing.dto.ImportInspectDto
 import com.qleex.clientnotes.importing.dto.ImportMapping
+import com.qleex.clientnotes.importing.dto.ImportOptions
 import com.qleex.clientnotes.importing.dto.ImportPreviewDto
 import com.qleex.clientnotes.importing.dto.ImportResultDto
 import com.qleex.clientnotes.importing.dto.ImportRevertResultDto
@@ -86,11 +87,15 @@ class ClientImportController(
         @RequestParam("idempotencyKey") idempotencyKey: String,
         @RequestParam(name = "consentConfirmed", defaultValue = "false") consentConfirmed: Boolean,
         @RequestParam(name = "mapping", required = false) mapping: String?,
+        @RequestParam(name = "options", required = false) options: String?,
     ): ResponseEntity<ApiResponse<ImportResultDto>> {
         if (file.isEmpty) throw BusinessRuleException("Файл не выбран")
         return ResponseEntity.ok(
             ApiResponse.success(
-                clientImportService.commit(user, file.bytes, idempotencyKey, consentConfirmed, parseMapping(mapping)),
+                clientImportService.commit(
+                    user, file.bytes, idempotencyKey, consentConfirmed,
+                    parseMapping(mapping), parseOptions(options),
+                ),
             ),
         )
     }
@@ -152,6 +157,16 @@ class ClientImportController(
             throw BusinessRuleException("Некорректный номер колонки")
         }
         return mapping
+    }
+
+    /** Write-side switches (create tags / update existing / overwrite), also a JSON multipart field. */
+    private fun parseOptions(raw: String?): ImportOptions {
+        val json = raw?.takeIf { it.isNotBlank() } ?: return ImportOptions.DEFAULT
+        return try {
+            objectMapper.readValue(json, ImportOptions::class.java)
+        } catch (_: Exception) {
+            throw BusinessRuleException("Некорректные параметры импорта")
+        }
     }
 
     private companion object {

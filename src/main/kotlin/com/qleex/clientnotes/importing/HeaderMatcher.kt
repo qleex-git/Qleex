@@ -17,9 +17,22 @@ object HeaderMatcher {
 
     const val SCAN_ROWS = 20
 
-    /** Case- and punctuation-insensitive lookup of one header cell. */
-    fun match(header: String?): ImportColumn? =
-        header?.let { ALIASES[normalize(it)] }
+    /**
+     * Case- and punctuation-insensitive lookup of one header cell, with a fallback for Google
+     * Contacts' repeated `Phone 1 - Value` / `E-mail 2 - Value` pairs (a contact with three phones
+     * exports six columns). Only the FIRST such pair is worth mapping automatically — the caller
+     * keeps the first match per field — and the `- Label` halves carry no client data at all.
+     */
+    fun match(header: String?): ImportColumn? {
+        val h = header?.let { normalize(it) }?.takeIf { it.isNotEmpty() } ?: return null
+        ALIASES[h]?.let { return it }
+        GOOGLE_PAIR.matchEntire(h)?.let { m ->
+            // "label" halves are the TYPE of the value ("Mobile", "Home") — never the value itself.
+            if (m.groupValues[3] != "value") return null
+            return if (m.groupValues[1].startsWith("phone")) ImportColumn.PHONE else ImportColumn.EMAIL
+        }
+        return null
+    }
 
     fun normalize(h: String): String =
         h.lowercase().replace(PUNCT, " ").replace(WS, " ").trim()
@@ -64,6 +77,9 @@ object HeaderMatcher {
     private val PUNCT = Regex("[._:\\-]+")
     private val WS = Regex("\\s+")
     private const val MAX_CANDIDATES = 5
+
+    // Normalisation has already turned "E-mail 1 - Value" into "e mail 1 value".
+    private val GOOGLE_PAIR = Regex("^(phone|e ?mail|email) (\\d+) (value|label)$")
 
     /**
      * RU + EN header aliases. Sources: YCLIENTS / Altegio import docs, Арника's published
@@ -116,5 +132,38 @@ object HeaderMatcher {
             "визитов", "посещений", "кол во визитов", "количество визитов", "visits", "visit count",
             "число визитов", "визиты",
         ).forEach { put(it, ImportColumn.VISITS) }
+
+        // ── Phase 2: the rest of the client card every competing CRM exports ──────────────
+        listOf(
+            "фамилия", "last name", "family name", "surname", "фамилия клиента",
+        ).forEach { put(it, ImportColumn.LAST_NAME) }
+
+        listOf(
+            "отчество", "middle name", "patronymic",
+        ).forEach { put(it, ImportColumn.MIDDLE_NAME) }
+
+        listOf(
+            "дополнительный телефон", "доп телефон", "второй телефон", "additional phone",
+            "phone 2", "телефон 2", "доп тел", "другой телефон",
+        ).forEach { put(it, ImportColumn.PHONE_EXTRA) }
+
+        listOf(
+            "пол", "gender", "sex",
+        ).forEach { put(it, ImportColumn.GENDER) }
+
+        listOf(
+            "скидка", "discount", "скидка %", "персональная скидка", "скидка процент",
+        ).forEach { put(it, ImportColumn.DISCOUNT) }
+
+        listOf(
+            "карта", "card", "№ карты", "номер карты", "card number", "карта клиента",
+            "дисконтная карта",
+        ).forEach { put(it, ImportColumn.CARD) }
+
+        // Арника ships categories on a separate denormalised sheet; YCLIENTS/Fresha put them inline.
+        listOf(
+            "категория", "категории", "тег", "теги", "метки", "метка", "tags", "tag", "labels",
+            "label", "category", "categories", "группа", "группы",
+        ).forEach { put(it, ImportColumn.TAGS) }
     }
 }
