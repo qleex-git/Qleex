@@ -201,7 +201,7 @@ class ClientImportService(
         val batchId = requireNotNull(batch.id)
 
         if (options.mode == ImportMode.VISITS) {
-            return commitVisits(masterUser, masterId, batchId, parsed, bytes)
+            return commitVisits(masterUser, masterId, batchId, parsed, bytes, options)
         }
 
         // Tags are resolved ONCE for the whole file (creating the missing ones only if the master
@@ -215,11 +215,17 @@ class ClientImportService(
         var linked = 0
         var updated = 0
         var tagsAssigned = 0
+        var excluded = 0
         var skippedExisting = 0
         var skippedDuplicate = 0
         var skippedEmpty = 0
 
         for (r in parsed.rows) {
+            // Unticked in the preview → not imported, and not counted as anything else.
+            if (options.isExcluded(r.rowNumber)) {
+                excluded++
+                continue
+            }
             val phone = r.phoneE164
             val repeatedInFile = phone != null && !seenInFile.add(phone)
             when {
@@ -274,6 +280,7 @@ class ClientImportService(
                     "masterId" to masterId.toString(), "created" to created.toString(),
                     "linked" to linked.toString(), "skippedExistingAccount" to skippedExisting.toString(),
                     "skippedDuplicateInFile" to skippedDuplicate.toString(), "skippedEmpty" to skippedEmpty.toString(),
+                    "excludedByMaster" to excluded.toString(),
                     // 152-ФЗ поручение: who attested, for which exact file. The file is never stored.
                     "consentConfirmed" to "true", "fileSha256" to sha256Hex(bytes),
                     "source" to parsed.format.name, "updated" to updated.toString(),
@@ -284,7 +291,7 @@ class ClientImportService(
         return ImportResultDto(
             batchId, created, linked, skippedExisting, skippedDuplicate, skippedEmpty,
             updated = updated, tagsCreated = resolvedTags.created, tagsAssigned = tagsAssigned,
-            tagsSkippedByCap = resolvedTags.skippedByCap,
+            tagsSkippedByCap = resolvedTags.skippedByCap, excluded = excluded,
         )
     }
 
@@ -383,6 +390,7 @@ class ClientImportService(
         batchId: UUID,
         parsed: CsvParseResult,
         bytes: ByteArray,
+        options: ImportOptions,
     ): ImportResultDto {
         val phones = parsed.rows.mapNotNull { it.phoneE164 }.toSet()
         val existing = lookupExistingByPhone(masterId, phones)
@@ -391,6 +399,7 @@ class ClientImportService(
         var visitsCreated = 0
         var skippedDuplicate = 0
         var skippedNoClient = 0
+        var excludedVisits = 0
 
         // A CLIENTS import writes ONE aggregate row per client («Импортированная история», total
         // spend). Real per-visit rows describe that same history in detail, so keeping both would
@@ -407,6 +416,10 @@ class ClientImportService(
         }
 
         for (r in parsed.rows) {
+            if (options.isExcluded(r.rowNumber)) {
+                excludedVisits++
+                continue
+            }
             val clientId = r.phoneE164?.let { existing[it] }
             val startsAt = r.lastVisitAt?.atStartOfDay(ZoneOffset.UTC)?.toInstant()
             if (clientId == null || startsAt == null) {
@@ -447,7 +460,7 @@ class ClientImportService(
             batchId = batchId, created = 0, linked = 0, skippedExistingAccount = 0,
             skippedDuplicateInFile = skippedDuplicate, skippedEmpty = skippedNoClient,
             visitsCreated = visitsCreated, mode = ImportMode.VISITS,
-            aggregatesReplaced = aggregatesReplaced,
+            aggregatesReplaced = aggregatesReplaced, excluded = excludedVisits,
         )
     }
 

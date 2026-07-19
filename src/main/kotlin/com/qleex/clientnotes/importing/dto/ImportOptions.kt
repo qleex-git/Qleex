@@ -35,7 +35,20 @@ data class ImportOptions(
      * With this off, [updateExisting] fills only fields that are still empty.
      */
     val overwriteExisting: Boolean = false,
+
+    /**
+     * Row numbers the master unticked in the preview — they are NOT imported.
+     *
+     * This exists because a phone book is not a client base: it also holds the master's family,
+     * their dentist and a taxi dispatcher. YCLIENTS and Altegio solve the same problem with
+     * per-contact checkboxes, and Apple's review guidelines (5.1.1) push apps toward a picker rather
+     * than wholesale access. Enforced HERE, not only in the UI, so the excluded rows cannot be
+     * imported by a crafted request either.
+     */
+    val excludedRows: Set<Int> = emptySet(),
 ) {
+    fun isExcluded(rowNumber: Int): Boolean = rowNumber in excludedRows
+
     companion object {
         val DEFAULT = ImportOptions()
     }

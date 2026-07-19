@@ -428,6 +428,56 @@ class ClientImportServiceTest {
         )
     }
 
+    /**
+     * A phone book is not a client base — it also holds family, the dentist and a taxi dispatcher.
+     * The master unticks those in the preview, and the exclusion is enforced on the SERVER: a crafted
+     * request must not be able to import a row the master rejected.
+     */
+    @Test
+    fun `commit does not import rows the master unticked`() {
+        stubRedisAcquire(true)
+        whenever(importBatchRepository.save(any<ImportBatch>())).thenAnswer {
+            val b = it.arguments[0] as ImportBatch
+            ImportBatch(masterId = b.masterId, source = b.source, mode = b.mode, createdCount = b.createdCount, id = b.id ?: batchId)
+        }
+        whenever(importDedupRepository.findExistingClientPhones(eq(masterId), any())).thenReturn(emptyList())
+        whenever(registrationService.findOrCreateUser(any(), any(), any())).thenAnswer {
+            testUser(id = UUID.randomUUID(), role = Role.CLIENT) to true
+        }
+        whenever(userRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        val csv = "name,phone\nАнна,+79001110000\nСтоматолог,+79002220000\nБорис,+79003330000".toByteArray()
+        val result = service().commit(
+            masterUser, csv, "exclude-key", true, null,
+            ImportOptions(excludedRows = setOf(2)), // row 2 = «Стоматолог»
+        )
+
+        assertEquals(2, result.created)
+        assertEquals(1, result.excluded)
+        verify(registrationService, org.mockito.kotlin.times(2)).findOrCreateUser(any(), any(), any())
+        verify(registrationService, never()).findOrCreateUser(any(), eq("+79002220000"), any())
+    }
+
+    @Test
+    fun `VISITS commit also honours the excluded rows`() {
+        stubVisitsClient()
+        whenever(importedVisitRepository.findVisitKeys(eq(masterId), any())).thenReturn(emptyList())
+        stubRedisAcquire(true)
+        whenever(importBatchRepository.save(any<ImportBatch>())).thenAnswer {
+            val b = it.arguments[0] as ImportBatch
+            ImportBatch(masterId = b.masterId, source = b.source, mode = b.mode, createdCount = b.createdCount, id = b.id ?: batchId)
+        }
+        whenever(importedVisitRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        val result = service().commit(
+            masterUser, visitsCsv, "exclude-visits", true, null,
+            ImportOptions(mode = ImportMode.VISITS, excludedRows = setOf(1)),
+        )
+
+        assertEquals(1, result.visitsCreated) // row 1 dropped, row 2 kept, row 3 has no client
+        assertEquals(1, result.excluded)
+    }
+
     @Test
     fun `commit is idempotent — a second submit with the same key is rejected, no batch created`() {
         stubRedisAcquire(false) // key already held → this is the re-submit

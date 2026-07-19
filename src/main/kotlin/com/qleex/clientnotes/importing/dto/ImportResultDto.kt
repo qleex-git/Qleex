@@ -29,4 +29,6 @@ data class ImportResultDto(
      */
     val aggregatesReplaced: Int = 0,
     val mode: ImportMode = ImportMode.CLIENTS,
+    /** Rows the master unticked in the preview — deliberately not imported. */
+    val excluded: Int = 0,
 )
