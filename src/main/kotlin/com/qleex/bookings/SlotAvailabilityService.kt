@@ -57,12 +57,20 @@ class SlotAvailabilityService(
     private val salonMasterTimeBlockRepository: SalonMasterTimeBlockRepository,
     private val recurringBreakExpander: RecurringBreakExpander,
     private val clock: Clock,
+    // Trailing-default (Spring injects the @Component; positional test constructions ending at clock
+    // stay valid). Shared public-visibility predicate — a banned / suspended / non-APPROVED / paused
+    // master must 404 on /slots exactly as they vanish from the catalog list + detail.
+    private val masterVisibilityPolicy: com.qleex.masters.MasterVisibilityPolicy =
+        com.qleex.masters.MasterVisibilityPolicy(com.qleex.masters.MasterCatalogProperties()),
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
     fun getAvailableSlots(masterId: UUID, date: LocalDate, serviceIds: List<UUID>, variantId: UUID? = null): List<SlotDto> {
         val master = masterProfileRepository.findById(masterId)
             .orElseThrow { NotFoundException("Master not found") }
+        // Public visibility gate: don't leak slots for a master hidden from the catalog
+        // (self-deactivated, banned/suspended account, non-APPROVED/PAUSED profile).
+        if (!masterVisibilityPolicy.isPubliclyVisible(master)) throw NotFoundException("Мастер не найден")
 
         // master was loaded by findById(masterId), so master.id == masterId — use
         // the lookup key directly instead of a force-unwrap on the entity.

@@ -587,6 +587,27 @@ class AdminController(
     ): ResponseEntity<ApiResponse<com.qleex.admin.dto.AdminMasterModerationDto>> =
         ResponseEntity.ok(ApiResponse.success(adminMasterModerationService.unblock(masterId, dto.reason, actor, request)))
 
+    /** Soft-hide a master from the catalog WITH a reason, WITHOUT cancelling their bookings (softer than block). */
+    @PostMapping("/masters/{masterId}/pause")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_MASTERS')")
+    fun pauseMaster(
+        @PathVariable masterId: UUID,
+        @Valid @RequestBody dto: com.qleex.admin.dto.ModerateMasterDto,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<com.qleex.admin.dto.AdminMasterModerationDto>> =
+        ResponseEntity.ok(ApiResponse.success(adminMasterModerationService.pause(masterId, dto, actor, request)))
+
+    /** Reverse a pause — the master returns to the public catalog (PAUSED → APPROVED). */
+    @PostMapping("/masters/{masterId}/unpause")
+    @PreAuthorize("hasAuthority('PERM_MODERATE_MASTERS')")
+    fun unpauseMaster(
+        @PathVariable masterId: UUID,
+        @AuthenticationPrincipal actor: User,
+        request: HttpServletRequest,
+    ): ResponseEntity<ApiResponse<com.qleex.admin.dto.AdminMasterModerationDto>> =
+        ResponseEntity.ok(ApiResponse.success(adminMasterModerationService.unpause(masterId, actor, request)))
+
     // --- Service Categories ---
 
     @GetMapping("/services/uncategorized")

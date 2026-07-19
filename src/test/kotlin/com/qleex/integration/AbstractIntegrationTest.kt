@@ -153,7 +153,16 @@ abstract class AbstractIntegrationTest {
             ),
         )
 
-        val masterProfile = masterProfileRepository.findByUserId(masterUser.id!!)!!
+        // Moderation is ON by default in the integration profile, so createProfile lands the
+        // master in DRAFT (off the queue, not public). A bookable master in prod is APPROVED —
+        // and every public read path (catalog/detail/slots/next-slot/availability) now gates on
+        // MasterVisibilityPolicy (APPROVED + ACTIVE account). Approve the master here so slot /
+        // booking integration tests exercise a realistically-visible master rather than a
+        // draft that (correctly) 404s on every public surface.
+        val masterProfile = masterProfileRepository.findByUserId(masterUser.id!!)!!.apply {
+            moderationStatus = com.qleex.masters.enums.MasterModerationStatus.APPROVED
+        }
+        masterProfileRepository.save(masterProfile)
 
         return MasterSetup(
             masterUser = masterUser,

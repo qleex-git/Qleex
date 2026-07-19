@@ -411,6 +411,20 @@ class WalkInBookingServiceTest {
     }
 
     @Test
+    fun `BLOCKED master can still create a walk-in (offline access is never moderation-gated)`() {
+        master.moderationStatus = com.qleex.masters.enums.MasterModerationStatus.BLOCKED
+        val existing = testUser(id = clientId, role = Role.CLIENT)
+        whenever(userRepository.findById(clientId)).thenReturn(Optional.of(existing))
+        whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientId)).thenReturn(true)
+
+        service.createWalkIn(masterUser, dto(clientId = clientId))
+
+        verify(bookingRepository).saveAndFlush(argThat<Booking> {
+            status == BookingStatus.CONFIRMED && source == BookingSource.WALK_IN && client.id == clientId
+        })
+    }
+
+    @Test
     fun `slot overlap surfaces as a 409 business rule`() {
         val existing = testUser(id = clientId, role = Role.CLIENT)
         whenever(userRepository.findById(clientId)).thenReturn(Optional.of(existing))

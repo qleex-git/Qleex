@@ -387,4 +387,81 @@ class AdminUserCommandServiceTest {
         verify(userRepository).updateRole(eq(userId), eq(Role.ADMIN))
         verify(staffRoleGrantRequestRepository, never()).save(any())
     }
+
+    // ── ban/suspend cancels future bookings (Phase 2) ──────────────────────────
+
+    private fun serviceWithBookings(
+        bookingLifecycle: com.qleex.bookings.BookingLifecycleCommandService,
+        bookingRepo: com.qleex.bookings.repository.BookingRepository,
+    ) = AdminUserCommandService(
+        userRepository, identityRepository, refreshTokenRepository, masterRepository, adminAuditService, lifecycleEmailService,
+        notificationService, staffRoleGrantRequestRepository, staffAuthProperties, restrictionService,
+        com.qleex.common.config.AppUrlProperties(adminBaseUrl = "https://admin.qleex.com"), clock,
+        bookingLifecycle, bookingRepo,
+    )
+
+    @Test
+    fun `banning a master cancels their future bookings`() {
+        val bookingLifecycle: com.qleex.bookings.BookingLifecycleCommandService = mock()
+        val bookingRepo: com.qleex.bookings.repository.BookingRepository = mock()
+        val svc = serviceWithBookings(bookingLifecycle, bookingRepo)
+        mockMaster() // wires userRepository.findById + masterRepository.findByUserId(masterId owner)
+        val b1 = UUID.randomUUID()
+        val b2 = UUID.randomUUID()
+        whenever(bookingRepo.findFutureNonTerminalBookingIdsByMaster(eq(masterId), any(), any()))
+            .thenReturn(listOf(b1, b2))
+        whenever(bookingRepo.findFutureNonTerminalBookingIdsByClient(eq(userId), any(), any()))
+            .thenReturn(emptyList())
+
+        svc.changeStatus(
+            userId,
+            com.qleex.admin.dto.ChangeStatusDto(status = com.qleex.users.enums.UserStatus.BANNED, reason = "fraudulent activity"),
+            actor, request,
+        )
+
+        verify(bookingLifecycle).adminCancelBookingInNewTx(eq(b1), any(), eq(actor))
+        verify(bookingLifecycle).adminCancelBookingInNewTx(eq(b2), any(), eq(actor))
+    }
+
+    @Test
+    fun `suspending a client cancels their future bookings (no master-side lookup)`() {
+        val bookingLifecycle: com.qleex.bookings.BookingLifecycleCommandService = mock()
+        val bookingRepo: com.qleex.bookings.repository.BookingRepository = mock()
+        val svc = serviceWithBookings(bookingLifecycle, bookingRepo)
+        val clientUser = testUser(id = userId, role = Role.CLIENT)
+        whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(clientUser))
+        whenever(masterRepository.findByUserId(eq(userId))).thenReturn(null) // not a master
+        whenever(identityRepository.findAllByUserId(eq(userId))).thenReturn(emptyList())
+        val b1 = UUID.randomUUID()
+        whenever(bookingRepo.findFutureNonTerminalBookingIdsByClient(eq(userId), any(), any()))
+            .thenReturn(listOf(b1))
+
+        svc.changeStatus(
+            userId,
+            com.qleex.admin.dto.ChangeStatusDto(status = com.qleex.users.enums.UserStatus.SUSPENDED, reason = "spam and abuse"),
+            actor, request,
+        )
+
+        verify(bookingRepo, never()).findFutureNonTerminalBookingIdsByMaster(any(), any(), any())
+        verify(bookingLifecycle).adminCancelBookingInNewTx(eq(b1), any(), eq(actor))
+    }
+
+    @Test
+    fun `reactivating a user does not cancel any bookings`() {
+        val bookingLifecycle: com.qleex.bookings.BookingLifecycleCommandService = mock()
+        val bookingRepo: com.qleex.bookings.repository.BookingRepository = mock()
+        val svc = serviceWithBookings(bookingLifecycle, bookingRepo)
+        val suspended = testUser(id = userId, role = Role.MASTER, status = com.qleex.users.enums.UserStatus.SUSPENDED)
+        whenever(userRepository.findById(eq(userId))).thenReturn(Optional.of(suspended))
+        whenever(masterRepository.findByUserId(eq(userId))).thenReturn(null)
+        whenever(identityRepository.findAllByUserId(eq(userId))).thenReturn(emptyList())
+
+        svc.changeStatus(
+            userId,
+            com.qleex.admin.dto.ChangeStatusDto(status = com.qleex.users.enums.UserStatus.ACTIVE, reason = "appeal upheld"),
+            actor, request,
+        )
+
+        verify(bookingLifecycle, never()).adminCancelBookingInNewTx(any(), any(), any())
+    }
 }

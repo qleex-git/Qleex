@@ -263,4 +263,28 @@ class SlotAvailabilityServiceTest {
         }
         assertEquals("Выбранное время вне рабочих часов мастера", ex.message)
     }
+
+    // ── public-visibility gate (Phase 1) ──────────────────────────────────────
+
+    @Test
+    fun `getAvailableSlots 404s a PAUSED master`() {
+        val master = testMasterProfile().apply {
+            moderationStatus = com.qleex.masters.enums.MasterModerationStatus.PAUSED
+        }
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        assertThrows(com.qleex.common.exception.NotFoundException::class.java) {
+            slotAvailabilityService.getAvailableSlots(masterId, LocalDate.of(2025, 6, 2), listOf(serviceId))
+        }
+    }
+
+    @Test
+    fun `getAvailableSlots 404s a master whose account is BANNED`() {
+        val banned = testUser(id = masterUserId, role = Role.MASTER, status = com.qleex.users.enums.UserStatus.BANNED)
+        val master = MasterProfile(user = banned, displayName = "M", city = "Moscow", timezone = "UTC")
+        setId(master, masterId)
+        whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
+        assertThrows(com.qleex.common.exception.NotFoundException::class.java) {
+            slotAvailabilityService.getAvailableSlots(masterId, LocalDate.of(2025, 6, 2), listOf(serviceId))
+        }
+    }
 }

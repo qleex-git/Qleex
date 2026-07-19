@@ -311,4 +311,63 @@ class AdminMasterModerationServiceTest {
         service.approve(masterId, actor, request)
         assertEquals(MasterModerationStatus.APPROVED, m.moderationStatus)
     }
+
+    // ── pause / unpause (Phase 4) ──────────────────────────────────────────────
+
+    @Test
+    fun `pause transitions APPROVED to PAUSED with reason and does NOT cancel bookings`() {
+        val m = master(MasterModerationStatus.APPROVED)
+        whenever(masterRepository.findByIdForUpdate(masterId)).thenReturn(Optional.of(m))
+        whenever(masterRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        val dto = service.pause(
+            masterId,
+            ModerateMasterDto(ModerationRejectionCategory.OTHER, "мастер перегружен"),
+            actor, request,
+        )
+
+        assertEquals(MasterModerationStatus.PAUSED, m.moderationStatus)
+        assertEquals("PAUSED", dto.moderationStatus)
+        assertEquals("мастер перегружен", m.moderationReasonNote)
+        // A pause must NOT touch bookings (softer than block).
+        verify(bookingRepository, never()).findFutureNonTerminalBookingIdsByMaster(any(), any(), any())
+        verify(bookingLifecycleCommandService, never()).adminCancelBookingInNewTx(any(), any(), any())
+        verify(notificationService).notifyMasterProfilePaused(12345L, "мастер перегружен")
+    }
+
+    @Test
+    fun `pause on a non-APPROVED profile is a 409`() {
+        val m = master(MasterModerationStatus.PENDING)
+        whenever(masterRepository.findByIdForUpdate(masterId)).thenReturn(Optional.of(m))
+        assertThrows(BusinessRuleException::class.java) {
+            service.pause(masterId, ModerateMasterDto(ModerationRejectionCategory.OTHER, "note"), actor, request)
+        }
+        verify(masterRepository, never()).save(any())
+    }
+
+    @Test
+    fun `unpause transitions PAUSED to APPROVED clearing reason and notifying`() {
+        val m = master(MasterModerationStatus.PAUSED).apply {
+            moderationReasonCategory = ModerationRejectionCategory.OTHER
+            moderationReasonNote = "paused note"
+        }
+        whenever(masterRepository.findByIdForUpdate(masterId)).thenReturn(Optional.of(m))
+        whenever(masterRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        val dto = service.unpause(masterId, actor, request)
+
+        assertEquals(MasterModerationStatus.APPROVED, m.moderationStatus)
+        assertNull(m.moderationReasonNote)
+        assertNull(m.moderationReasonCategory)
+        assertEquals("APPROVED", dto.moderationStatus)
+        verify(notificationService).notifyMasterProfileUnpaused(12345L)
+    }
+
+    @Test
+    fun `unpause on a non-PAUSED profile is a 409`() {
+        val m = master(MasterModerationStatus.APPROVED)
+        whenever(masterRepository.findByIdForUpdate(masterId)).thenReturn(Optional.of(m))
+        assertThrows(BusinessRuleException::class.java) { service.unpause(masterId, actor, request) }
+        verify(masterRepository, never()).save(any())
+    }
 }

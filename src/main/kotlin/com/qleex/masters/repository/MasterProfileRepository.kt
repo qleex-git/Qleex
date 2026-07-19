@@ -92,6 +92,15 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
         moderationStatus: com.qleex.masters.enums.MasterModerationStatus,
     ): List<MasterProfile>
 
+    // Account-status-aware public city count (matches MasterVisibilityPolicy /
+    // searchMasters: a banned / suspended / pending-deletion / deleted account is
+    // NOT counted). `User_Status` navigates the user association explicitly.
+    fun countByIsActiveTrueAndCityIgnoreCaseAndModerationStatusAndUser_Status(
+        city: String,
+        moderationStatus: com.qleex.masters.enums.MasterModerationStatus,
+        userStatus: com.qleex.users.enums.UserStatus,
+    ): Long
+
     /**
      * V42 — masters whose ИНН has been declared (column not null) but never
      * verified, and either (a) never attempted, or (b) attempted but next
@@ -309,6 +318,12 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
               ELSE 3
             END AS "matchTier"
         FROM master_profiles mp
+        -- A banned / suspended / pending-deletion / deleted account MUST vanish from
+        -- the public catalog. The detail read (isMasterPubliclyVisible) already gates
+        -- on user.status; the list must agree or the two disagree (list shows the
+        -- master, the detail page 404s). INNER JOIN so a row with no live user is
+        -- excluded outright. NOTE keep this comment free of quote and qmark chars.
+        JOIN users u ON u.id = mp.user_id
         LEFT JOIN salons s ON s.id = mp.salon_id
         -- booking_count is a rolling 30-day window; V35 denorm covers
         -- avg/count of all reviews but not this. Keep the LATERAL.
@@ -323,9 +338,13 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
               AND bk.created_at > NOW() - INTERVAL '30 days'
         ) b ON true
         WHERE mp.is_active = true
+          -- Account-level gate: only an ACTIVE user surfaces. Ban / suspend /
+          -- pending-deletion / deleted all remove the master from the catalog,
+          -- matching isMasterPubliclyVisible on the detail path.
+          AND u.status = 'ACTIVE'
           -- V23 — only APPROVED profiles are publicly visible. PENDING/REJECTED/
-          -- BLOCKED never leak into the catalog. Hardcoded (not flag-gated): the
-          -- visibility rule is independent of the create-time moderation flag.
+          -- BLOCKED/PAUSED never leak into the catalog. Hardcoded (not flag-gated):
+          -- the visibility rule is independent of the create-time moderation flag.
           AND mp.moderation_status = 'APPROVED'
           -- V41 — masters without a declared tax status are hidden from the public
           -- catalog ONLY when the policy requires it (ЗоЗПП ст.10 — клиент должен
@@ -521,6 +540,20 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     fun countByIsActiveTrueAndTaxStatusNotAndModerationStatus(
         taxStatus: com.qleex.masters.enums.TaxStatus,
         moderationStatus: com.qleex.masters.enums.MasterModerationStatus,
+    ): Long
+
+    // Account-status-aware gauge counts (Phase 5): a banned/suspended/pending-deletion/
+    // deleted owner is NOT counted, matching MasterVisibilityPolicy + searchMasters, so
+    // the public-catalog gauge tracks actually-visible masters. `User_Status` navigates
+    // the user association explicitly.
+    fun countByIsActiveTrueAndModerationStatusAndUser_Status(
+        moderationStatus: com.qleex.masters.enums.MasterModerationStatus,
+        userStatus: com.qleex.users.enums.UserStatus,
+    ): Long
+    fun countByIsActiveTrueAndTaxStatusNotAndModerationStatusAndUser_Status(
+        taxStatus: com.qleex.masters.enums.TaxStatus,
+        moderationStatus: com.qleex.masters.enums.MasterModerationStatus,
+        userStatus: com.qleex.users.enums.UserStatus,
     ): Long
 
     // ── V23 master-profile moderation ────────────────────────────────────────

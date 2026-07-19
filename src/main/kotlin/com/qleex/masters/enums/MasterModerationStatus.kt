@@ -19,6 +19,13 @@ package com.qleex.masters.enums
  *   REJECTED edit+save        -> PENDING   (auto-resubmit)
  *   any      block            -> BLOCKED   (cancels future bookings; reversible via unblock)
  *   BLOCKED  unblock          -> APPROVED  (cancelled bookings are NOT restored)
+ *   APPROVED pause            -> PAUSED    (soft hide: reason shown to master, existing
+ *                                           bookings SURVIVE, no new bookings accepted)
+ *   PAUSED   unpause          -> APPROVED  (back in the feed)
+ *
+ * [PAUSED] is the softer sibling of [BLOCKED]: both hide the master from every public
+ * surface (only APPROVED is visible), but PAUSED does NOT cancel existing bookings and is
+ * meant for a temporary, benign hide with a reason visible to the master. Added by V72.
  */
 enum class MasterModerationStatus {
     DRAFT,
@@ -26,4 +33,5 @@ enum class MasterModerationStatus {
     APPROVED,
     REJECTED,
     BLOCKED,
+    PAUSED,
 }

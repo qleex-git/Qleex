@@ -41,7 +41,21 @@ import java.util.*
 
 @WebMvcTest(AdminController::class)
 @AutoConfigureMockMvc(addFilters = false)
+// AppUrlProperties became an AdminController constructor dep in commit 79aee431
+// (audit-export download URL) but was never registered here, so the @WebMvcTest
+// context failed to load. Enable it as a @ConfigurationProperties bean and bind
+// https URLs via @TestPropertySource — its @PostConstruct validate() enforces
+// https:// (this test activates no profile, so prod rules apply), and this gives
+// a working adminUrl(...) for the audit-download assertion.
 @Import(TestSecurityArgumentResolver::class)
+@org.springframework.boot.context.properties.EnableConfigurationProperties(com.qleex.common.config.AppUrlProperties::class)
+@org.springframework.test.context.TestPropertySource(
+    properties = [
+        "app.urls.admin-base-url=https://admin.qleex.com",
+        "app.urls.client-base-url=https://qleex.com",
+        "app.urls.master-base-url=https://master.qleex.com",
+    ],
+)
 class AdminControllerTest {
 
     @Autowired lateinit var mockMvc: MockMvc

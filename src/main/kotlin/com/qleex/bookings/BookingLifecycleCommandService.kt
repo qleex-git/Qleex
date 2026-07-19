@@ -4,6 +4,8 @@ import com.qleex.admin.dto.AdminBookingActionResult
 import com.qleex.audit.AuditService
 import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.CancelBookingDto
+import com.qleex.bookings.entity.Booking
+import com.qleex.bookings.enums.BookingSource
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.enums.CancelledBy
 import com.qleex.bookings.policy.BookingLifecyclePolicy
@@ -65,11 +67,30 @@ class BookingLifecycleCommandService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    /**
+     * Moderation access gate for a MASTER acting on their own booking. A master whose
+     * profile is [com.qleex.masters.enums.MasterModerationStatus.BLOCKED] loses access to
+     * their ONLINE bookings (every [BookingSource] except [BookingSource.WALK_IN]) but keeps
+     * full control over OFFLINE walk-ins. `booking.master` is the acting master's own profile
+     * (ownership is verified by every caller before this runs), so we read its moderation
+     * status directly. Throws [NotFoundException] — a blocked master must not even see the
+     * online booking. Only BLOCKED triggers this; PAUSED/REJECTED/PENDING/DRAFT/APPROVED are
+     * unaffected.
+     */
+    private fun assertMasterNotBarredFromBooking(booking: Booking) {
+        if (booking.master.moderationStatus == com.qleex.masters.enums.MasterModerationStatus.BLOCKED &&
+            booking.source != BookingSource.WALK_IN
+        ) {
+            throw NotFoundException("Бронь недоступна")
+        }
+    }
+
     @Transactional
     fun confirmBooking(masterUser: User, bookingId: UUID): BookingDto {
         val booking = bookingRepository.findByIdForUpdate(bookingId)
             .orElseThrow { NotFoundException("Запись не найдена") }
         if (booking.master.user.id != masterUser.id) throw NotFoundException("Запись не найдена")
+        assertMasterNotBarredFromBooking(booking)
 
         val result = bookingLifecyclePolicy.validateTransition(booking.status, BookingStatus.CONFIRMED, TransitionActor.MASTER)
         when (result) {
@@ -104,6 +125,10 @@ class BookingLifecycleCommandService(
             booking.master.user.id == requestingUser.id -> CancelledBy.MASTER
             else -> throw AccessDeniedException("У вас нет прав для отмены этой записи")
         }
+
+        // Moderation gate applies only to the MASTER cancel path — a BLOCKED master loses
+        // access to online bookings; clients are unaffected.
+        if (cancelledBy == CancelledBy.MASTER) assertMasterNotBarredFromBooking(booking)
 
         val actor = when (cancelledBy) {
             CancelledBy.CLIENT -> TransitionActor.CLIENT
@@ -143,6 +168,7 @@ class BookingLifecycleCommandService(
         val booking = bookingRepository.findByIdForUpdate(bookingId)
             .orElseThrow { NotFoundException("Запись не найдена") }
         if (booking.master.user.id != masterUser.id) throw NotFoundException("Запись не найдена")
+        assertMasterNotBarredFromBooking(booking)
 
         val result = bookingLifecyclePolicy.validateTransition(booking.status, BookingStatus.COMPLETED, TransitionActor.MASTER)
         when (result) {
@@ -170,6 +196,7 @@ class BookingLifecycleCommandService(
         val booking = bookingRepository.findByIdForUpdate(bookingId)
             .orElseThrow { NotFoundException("Запись не найдена") }
         if (booking.master.user.id != masterUser.id) throw NotFoundException("Запись не найдена")
+        assertMasterNotBarredFromBooking(booking)
 
         val result = bookingLifecyclePolicy.validateTransition(booking.status, BookingStatus.NO_SHOW, TransitionActor.MASTER)
         when (result) {

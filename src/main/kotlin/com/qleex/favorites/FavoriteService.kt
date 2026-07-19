@@ -12,7 +12,6 @@ import com.qleex.favorites.entity.Favorite
 import com.qleex.masters.dto.MasterProfileSummaryDto
 import com.qleex.masters.dto.MasterServiceDto
 import com.qleex.masters.entity.MasterProfile
-import com.qleex.masters.enums.MasterModerationStatus
 import com.qleex.masters.repository.MasterPortfolioPhotoRepository
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.masters.repository.MasterServiceRepository
@@ -33,6 +32,11 @@ class FavoriteService(
     private val bookingRepository: BookingRepository,
     private val auditService: AuditService,
     private val outboxService: OutboxService,
+    // Trailing-default (Spring injects the @Component; positional test constructions stay valid).
+    // Same public-visibility gate the catalog uses — a favorited master who was since banned /
+    // suspended / paused / un-approved must drop out of the favorites view.
+    private val masterVisibilityPolicy: com.qleex.masters.MasterVisibilityPolicy =
+        com.qleex.masters.MasterVisibilityPolicy(com.qleex.masters.MasterCatalogProperties()),
 ) {
     companion object {
         const val MAX_FAVORITES = 100
@@ -109,12 +113,12 @@ class FavoriteService(
             .mapValues { (_, services) -> services.map { MasterServiceDto.from(it) } }
         val portfolioByMaster = portfolioPreviewsFor(masterIds)
 
-        // Hide masters that are no longer publicly visible (BLOCKED / reverted
-        // to PENDING after the favorite was added) — same APPROVED gate the
-        // catalog enforces. The Favorite row stays; it just drops out of view.
+        // Hide masters that are no longer publicly visible (BLOCKED / PAUSED / reverted
+        // to PENDING, or a banned/suspended owning account) after the favorite was added —
+        // same gate the catalog enforces. The Favorite row stays; it just drops out of view.
         return favorites.mapNotNull { fav ->
             val profile = profiles[fav.master.id!!]
-                ?.takeIf { it.moderationStatus == MasterModerationStatus.APPROVED }
+                ?.takeIf { masterVisibilityPolicy.isPubliclyVisible(it) }
                 ?: return@mapNotNull null
             MasterProfileSummaryDto.from(
                 profile,
@@ -171,10 +175,10 @@ class FavoriteService(
 
         return favorites.mapNotNull { fav ->
             val mid = fav.master.id!!
-            // Same APPROVED gate as getFavoriteMasters — don't surface
-            // BLOCKED/PENDING masters in the enriched favorites list.
+            // Same visibility gate as getFavoriteMasters — don't surface
+            // BLOCKED/PAUSED/PENDING or banned-account masters in the enriched list.
             val profile = profiles[mid]
-                ?.takeIf { it.moderationStatus == MasterModerationStatus.APPROVED }
+                ?.takeIf { masterVisibilityPolicy.isPubliclyVisible(it) }
                 ?: return@mapNotNull null
             val lastBooking = lastBookingByMaster[mid]
             val lastServiceId = lastBooking?.service?.id

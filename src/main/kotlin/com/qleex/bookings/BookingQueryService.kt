@@ -83,7 +83,15 @@ class BookingQueryService(
                 user.id!!, PageRequest.of(0, LEGACY_LIMIT),
             ).content
         }
-        val bookings = if (from != null || status == null) allBookings else allBookings.filter { it.status == status }
+        // Moderation gate: a BLOCKED master keeps OFFLINE walk-ins but loses access to every
+        // online booking. Post-filter is safe here — the legacy list is already capped at
+        // LEGACY_LIMIT and returns a plain List (no page counts to keep consistent).
+        val visible = if (isMaster && master?.moderationStatus == com.qleex.masters.enums.MasterModerationStatus.BLOCKED) {
+            allBookings.filter { it.source == com.qleex.bookings.enums.BookingSource.WALK_IN }
+        } else {
+            allBookings
+        }
+        val bookings = if (from != null || status == null) visible else visible.filter { it.status == status }
         return enrichBookingList(bookings, user, master, isMaster)
     }
 
@@ -95,7 +103,15 @@ class BookingQueryService(
         val bookingsPage = when {
             isMaster -> {
                 master ?: return PagedResponse(emptyList(), page, size, 0, 0, false)
-                bookingRepository.findAllFiltered(status, null, master.id!!, null, null, pageable)
+                // Moderation gate: a BLOCKED master sees ONLY OFFLINE walk-ins. Push the
+                // source predicate into the query so page counts stay correct.
+                if (master.moderationStatus == com.qleex.masters.enums.MasterModerationStatus.BLOCKED) {
+                    bookingRepository.findAllFilteredBySource(
+                        status, null, master.id!!, com.qleex.bookings.enums.BookingSource.WALK_IN, pageable,
+                    )
+                } else {
+                    bookingRepository.findAllFiltered(status, null, master.id!!, null, null, pageable)
+                }
             }
             else -> bookingRepository.findAllFiltered(status, user.id!!, null, null, null, pageable)
         }

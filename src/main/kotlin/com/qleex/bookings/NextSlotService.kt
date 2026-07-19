@@ -32,6 +32,12 @@ class NextSlotService(
     private val timeBlockRepository: MasterTimeBlockRepository,
     private val recurringBreakExpander: RecurringBreakExpander,
     private val clock: Clock,
+    // Trailing-default (Spring injects the @Component; positional test constructions ending at clock
+    // stay valid). Same public-visibility gate as /slots — the single-master public next-slot path
+    // must 404 a hidden master. findNextSlotBatch is internal (already-filtered candidates) so it is
+    // deliberately NOT gated here.
+    private val masterVisibilityPolicy: com.qleex.masters.MasterVisibilityPolicy =
+        com.qleex.masters.MasterVisibilityPolicy(com.qleex.masters.MasterCatalogProperties()),
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -42,6 +48,7 @@ class NextSlotService(
     fun findNextSlot(masterId: UUID, serviceId: UUID?): SlotDto? {
         val master = masterProfileRepository.findById(masterId)
             .orElseThrow { NotFoundException("Master not found") }
+        if (!masterVisibilityPolicy.isPubliclyVisible(master)) throw NotFoundException("Мастер не найден")
 
         val services = masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)
         if (services.isEmpty()) return null

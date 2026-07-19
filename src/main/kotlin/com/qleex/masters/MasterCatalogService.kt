@@ -22,7 +22,6 @@ import com.qleex.masters.repository.MasterSearchProjection
 import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.masters.repository.MasterSlugHistoryRepository
 import com.qleex.masters.repository.ServiceVariantRepository
-import com.qleex.users.enums.UserStatus
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.cache.annotation.Cacheable
@@ -58,6 +57,9 @@ class MasterCatalogService(
     private val meterRegistry: MeterRegistry,
     private val catalogProperties: MasterCatalogProperties,
     private val clock: Clock,
+    // Trailing-default (Spring injects the @Component; positional test constructions ending at clock
+    // stay valid). The single visibility predicate shared by detail / slots / next-slot / availability.
+    private val masterVisibilityPolicy: MasterVisibilityPolicy = MasterVisibilityPolicy(catalogProperties),
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -80,13 +82,15 @@ class MasterCatalogService(
         try {
             catalogCount.set(
                 if (catalogProperties.requireTaxDeclaration) {
-                    masterProfileRepository.countByIsActiveTrueAndTaxStatusNotAndModerationStatus(
+                    masterProfileRepository.countByIsActiveTrueAndTaxStatusNotAndModerationStatusAndUser_Status(
                         com.qleex.masters.enums.TaxStatus.NOT_SET,
                         com.qleex.masters.enums.MasterModerationStatus.APPROVED,
+                        com.qleex.users.enums.UserStatus.ACTIVE,
                     )
                 } else {
-                    masterProfileRepository.countByIsActiveTrueAndModerationStatus(
+                    masterProfileRepository.countByIsActiveTrueAndModerationStatusAndUser_Status(
                         com.qleex.masters.enums.MasterModerationStatus.APPROVED,
+                        com.qleex.users.enums.UserStatus.ACTIVE,
                     )
                 },
             )
@@ -96,9 +100,10 @@ class MasterCatalogService(
     }
 
     fun countActiveMastersInCity(cityName: String): Long =
-        masterProfileRepository.countByIsActiveTrueAndCityIgnoreCaseAndModerationStatus(
+        masterProfileRepository.countByIsActiveTrueAndCityIgnoreCaseAndModerationStatusAndUser_Status(
             cityName,
             com.qleex.masters.enums.MasterModerationStatus.APPROVED,
+            com.qleex.users.enums.UserStatus.ACTIVE,
         )
 
     /**
@@ -528,14 +533,9 @@ class MasterCatalogService(
         throw NotFoundException("Мастер не найден")
     }
 
-    // Single visibility predicate for detail / slots / slug — must agree with the
-    // list query (searchMasters) and the sitemap, all reading catalogProperties.
+    // Single visibility predicate for detail / slots / slug — delegates to the
+    // shared [MasterVisibilityPolicy] so list (searchMasters SQL), slots, next-slot,
+    // availability, QR, favorites and the sitemap all agree.
     private fun isMasterPubliclyVisible(profile: MasterProfile): Boolean =
-        profile.isActive &&
-            profile.user.status == UserStatus.ACTIVE &&
-            // V23 — only APPROVED profiles are publicly visible (hard-required,
-            // independent of the create-time moderation flag).
-            profile.moderationStatus == com.qleex.masters.enums.MasterModerationStatus.APPROVED &&
-            (!catalogProperties.requireTaxDeclaration ||
-                profile.taxStatus != com.qleex.masters.enums.TaxStatus.NOT_SET)
+        masterVisibilityPolicy.isPubliclyVisible(profile)
 }

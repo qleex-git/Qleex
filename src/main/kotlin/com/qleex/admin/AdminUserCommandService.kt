@@ -42,6 +42,12 @@ class AdminUserCommandService(
     private val restrictionService: com.qleex.trust.RestrictionService,
     private val appUrlProperties: com.qleex.common.config.AppUrlProperties,
     private val clock: Clock,
+    // Trailing-defaults (Spring injects the beans; positional test constructions ending at clock
+    // stay valid). Used to cancel a banned/suspended user's future bookings (mirrors the
+    // profile-BLOCK path). Nullable so cancellation is skipped in older unit constructions that
+    // don't exercise it — Spring always injects both in prod.
+    private val bookingLifecycleCommandService: com.qleex.bookings.BookingLifecycleCommandService? = null,
+    private val bookingRepository: com.qleex.bookings.repository.BookingRepository? = null,
 ) {
     private val log = LoggerFactory.getLogger(AdminUserCommandService::class.java)
 
@@ -223,6 +229,19 @@ class AdminUserCommandService(
         val identities = identityRepository.findAllByUserId(id)
         val master = masterRepository.findByUserId(id)
 
+        // Trust & safety: a ban/suspend must also void the user's future commitments so
+        // counterparties aren't left expecting a no-longer-available person. Mirrors the
+        // profile-BLOCK path — each cancel runs in its OWN transaction (REQUIRES_NEW) so one
+        // failure can't roll back the status change or the remaining cancellations, and the
+        // standard BookingCancelled notification reaches the counterparty. Handles BOTH sides
+        // (a user can be master AND client). Reactivation (→ACTIVE) does NOT restore cancelled
+        // bookings (mirrors unblock — the master/client rebuilds their own schedule).
+        if (dto.status == com.qleex.users.enums.UserStatus.BANNED ||
+            dto.status == com.qleex.users.enums.UserStatus.SUSPENDED
+        ) {
+            cancelFutureBookingsOnRestriction(userId = id, masterProfileId = master?.id, actor = actor)
+        }
+
         // Best-effort master notification on freeze / ban / restore — never rolls back the status change.
         // SUSPENDED = reversible freeze; BANNED = blocked (distinct copy, not "temporary"); ACTIVE-from-
         // restricted = reactivation.
@@ -372,6 +391,37 @@ class AdminUserCommandService(
             reason = cleanReason, newValue = count.toString(),
         )
         return count
+    }
+
+    /**
+     * Cancel a restricted user's future non-terminal bookings on BOTH axes (as master and
+     * as client), de-duplicated. Each cancel goes through the REQUIRES_NEW admin-cancel path
+     * (independent tx + standard BookingCancelled notification to the counterparty). Skipped
+     * entirely when the optional booking deps aren't wired (older unit constructions).
+     */
+    private fun cancelFutureBookingsOnRestriction(userId: UUID, masterProfileId: UUID?, actor: User) {
+        val cancelSvc = bookingLifecycleCommandService ?: return
+        val bookingRepo = bookingRepository ?: return
+        val now = Instant.now(clock)
+        val statuses = listOf(
+            com.qleex.bookings.enums.BookingStatus.PENDING,
+            com.qleex.bookings.enums.BookingStatus.CONFIRMED,
+        )
+        // LinkedHashSet: a user who is both master and client on the SAME booking (edge case)
+        // must be cancelled once, not twice.
+        val bookingIds = LinkedHashSet<UUID>()
+        if (masterProfileId != null) {
+            bookingIds.addAll(bookingRepo.findFutureNonTerminalBookingIdsByMaster(masterProfileId, now, statuses))
+        }
+        bookingIds.addAll(bookingRepo.findFutureNonTerminalBookingIdsByClient(userId, now, statuses))
+        bookingIds.forEach { bookingId ->
+            try {
+                cancelSvc.adminCancelBookingInNewTx(bookingId, "Аккаунт пользователя ограничен", actor)
+            } catch (e: Exception) {
+                // One cancel failing must not abort the status change or the rest of the loop.
+                log.warn("changeStatus: failed to cancel booking {} for restricted user {}: {}", bookingId, userId, e.message)
+            }
+        }
     }
 
     private fun assertCanManageTarget(actor: User, target: User) {

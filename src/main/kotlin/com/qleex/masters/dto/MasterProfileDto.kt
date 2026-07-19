@@ -99,6 +99,19 @@ data class MasterProfileDto(
     val moderationReasonCategory: String? = null,
     /** V23 — moderator note shown to the master (null unless REJECTED/BLOCKED). Master-view only. */
     val moderationReasonNote: String? = null,
+    /**
+     * Account-level status ("ACTIVE" | "SUSPENDED" | "BANNED" | …) — the OWNING
+     * user's status, distinct from [moderationStatus] (the profile axis). Drives an
+     * "account suspended/banned" banner in the master cabinet, separate from the
+     * profile "under review/rejected" banner. NULL on the public (generalized) view.
+     */
+    val accountStatus: String? = null,
+    /**
+     * Reason behind an active SUSPEND/BAN restriction (from RestrictionService),
+     * shown to the master alongside [accountStatus]. NULL unless the account is
+     * SUSPENDED/BANNED, and always NULL on the public (generalized) view.
+     */
+    val accountRestrictionReason: String? = null,
 ) {
     companion object {
         /**
@@ -124,6 +137,7 @@ data class MasterProfileDto(
             onVacation: Boolean = false,
             favoritesCount: Int = 0,
             locationOverride: MasterLocationView? = null,
+            accountRestrictionReason: String? = null,
         ) = MasterProfileDto(
             id = profile.id!!,
             userId = profile.user.id!!,
@@ -189,6 +203,10 @@ data class MasterProfileDto(
             moderationReasonCategory =
                 if (locationOverride != null) null else profile.moderationReasonCategory?.name,
             moderationReasonNote = if (locationOverride != null) null else profile.moderationReasonNote,
+            // Account-level status/reason are master-view-only (like moderation state) —
+            // null on the public generalized path so an account restriction never leaks.
+            accountStatus = if (locationOverride != null) null else profile.user.status.name,
+            accountRestrictionReason = if (locationOverride != null) null else accountRestrictionReason,
         )
 
         /**

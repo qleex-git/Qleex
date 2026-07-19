@@ -323,6 +323,74 @@ class AdminMasterModerationService(
         return AdminMasterModerationDto.from(master)
     }
 
+    /**
+     * APPROVED → PAUSED — a soft hide: the master vanishes from every public surface
+     * (only APPROVED is visible) WITH a reason shown to them, but existing bookings are
+     * NOT cancelled and the account is untouched (softer than [block]). Row-locked; 409
+     * on any non-APPROVED source state. Reversible via [unpause].
+     */
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug", "any-master-slots"], allEntries = true)
+    fun pause(masterId: UUID, dto: ModerateMasterDto, actor: User, request: HttpServletRequest): AdminMasterModerationDto {
+        val note = dto.note.trim()
+        if (note.isBlank()) throw BusinessRuleException("Комментарий модератора обязателен")
+        val master = masterRepository.findByIdForUpdate(masterId)
+            .orElseThrow { NotFoundException("Master profile not found") }
+        if (master.moderationStatus != MasterModerationStatus.APPROVED) {
+            throw BusinessRuleException("Профиль можно поставить на паузу только из статуса APPROVED (текущий: ${master.moderationStatus.name})")
+        }
+        val old = master.moderationStatus.name
+        master.moderationStatus = MasterModerationStatus.PAUSED
+        master.moderationReasonCategory = dto.category
+        master.moderationReasonNote = note
+        master.moderatedAt = clock.instant()
+        master.moderatedBy = actor.id
+        master.updatedAt = clock.instant()
+        masterRepository.save(master)
+
+        // Deliberately NO booking cancellation — a pause is a soft hide, existing bookings survive.
+        adminAuditService.logDangerousAction(
+            action = "PAUSE_MASTER_PROFILE", actor = actor, request = request,
+            entityType = "MASTER_PROFILE", entityId = masterId.toString(),
+            reason = "${dto.category.name}: $note", oldValue = old, newValue = master.moderationStatus.name,
+        )
+        notifyBestEffort {
+            notificationService.notifyMasterProfilePaused(master.user.telegramMasterChatId, note)
+        }
+        return AdminMasterModerationDto.from(master)
+    }
+
+    /**
+     * PAUSED → APPROVED — reverses a pause, restoring the master to the public catalogue
+     * and clearing the moderation reason. Row-locked; 409 if the profile is not PAUSED.
+     * (No bookings were cancelled on pause, so there is nothing to restore.)
+     */
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug", "any-master-slots"], allEntries = true)
+    fun unpause(masterId: UUID, actor: User, request: HttpServletRequest): AdminMasterModerationDto {
+        val master = masterRepository.findByIdForUpdate(masterId)
+            .orElseThrow { NotFoundException("Master profile not found") }
+        if (master.moderationStatus != MasterModerationStatus.PAUSED) {
+            throw BusinessRuleException("Профиль не на паузе (текущий статус: ${master.moderationStatus.name})")
+        }
+        val old = master.moderationStatus.name
+        master.moderationStatus = MasterModerationStatus.APPROVED
+        master.moderationReasonCategory = null
+        master.moderationReasonNote = null
+        master.moderatedAt = clock.instant()
+        master.moderatedBy = actor.id
+        master.updatedAt = clock.instant()
+        masterRepository.save(master)
+
+        adminAuditService.logDangerousAction(
+            action = "UNPAUSE_MASTER_PROFILE", actor = actor, request = request,
+            entityType = "MASTER_PROFILE", entityId = masterId.toString(),
+            reason = "unpaused", oldValue = old, newValue = master.moderationStatus.name,
+        )
+        notifyBestEffort { notificationService.notifyMasterProfileUnpaused(master.user.telegramMasterChatId) }
+        return AdminMasterModerationDto.from(master)
+    }
+
     /** A notification failure must never roll back the moderation transaction. */
     private inline fun notifyBestEffort(block: () -> Unit) {
         try {

@@ -588,6 +588,34 @@ class NotificationService(
         log.debug("Notified master (chatId={}) about profile unblock", masterChatId)
     }
 
+    /** Profile PAUSED (soft hide by admin, reason shown). Existing bookings survive; no new ones. */
+    fun notifyMasterProfilePaused(masterChatId: Long?, reason: String) {
+        val text = """
+            ⏸ <b>Профиль скрыт из каталога</b>
+
+            Причина: ${e(reason)}
+
+            Пока действует пауза, новые клиенты не видят профиль и не могут записаться. Уже существующие записи сохранены. Если вы считаете, что это ошибка — свяжитесь с поддержкой.
+
+            ${cta("Связаться с поддержкой", deepLinkBuilder.masterHelp())}
+        """.trimIndent()
+        sendToMaster(masterChatId, text)
+        log.debug("Notified master (chatId={}) about profile pause", masterChatId)
+    }
+
+    /** Profile UNPAUSED (admin reverted a soft hide) — back in the catalog. */
+    fun notifyMasterProfileUnpaused(masterChatId: Long?) {
+        val text = """
+            ✅ <b>Профиль снова в каталоге</b>
+
+            Пауза снята — профиль снова виден клиентам, можно принимать записи.
+
+            ${cta("Открыть профиль", deepLinkBuilder.masterProfileHome())}
+        """.trimIndent()
+        sendToMaster(masterChatId, text)
+        log.debug("Notified master (chatId={}) about profile unpause", masterChatId)
+    }
+
     /** Account frozen (status → SUSPENDED): profile hidden, no new bookings, reversible. */
     fun notifyMasterProfileSuspended(masterChatId: Long?, reason: String) {
         val text = """

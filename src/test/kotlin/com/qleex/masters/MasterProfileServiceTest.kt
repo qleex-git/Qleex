@@ -2527,30 +2527,33 @@ class MasterProfileServiceTest {
     }
 
     @Test
-    fun `countActiveMastersInCity counts only APPROVED masters (negative visibility - count)`() {
+    fun `countActiveMastersInCity counts only APPROVED masters with ACTIVE accounts (negative visibility - count)`() {
         whenever(
-            masterProfileRepository.countByIsActiveTrueAndCityIgnoreCaseAndModerationStatus(
+            masterProfileRepository.countByIsActiveTrueAndCityIgnoreCaseAndModerationStatusAndUser_Status(
                 eq("Moscow"),
                 eq(com.qleex.masters.enums.MasterModerationStatus.APPROVED),
+                eq(com.qleex.users.enums.UserStatus.ACTIVE),
             ),
         ).thenReturn(7L)
 
         val count = catalogService.countActiveMastersInCity("Moscow")
 
         assertEquals(7L, count)
-        // The public count MUST gate on APPROVED — a PENDING/REJECTED/BLOCKED
-        // master must never inflate the public city count.
-        verify(masterProfileRepository).countByIsActiveTrueAndCityIgnoreCaseAndModerationStatus(
+        // The public count MUST gate on APPROVED + ACTIVE account — a PENDING/REJECTED/
+        // BLOCKED/PAUSED master or a banned/suspended account must never inflate the count.
+        verify(masterProfileRepository).countByIsActiveTrueAndCityIgnoreCaseAndModerationStatusAndUser_Status(
             eq("Moscow"),
             eq(com.qleex.masters.enums.MasterModerationStatus.APPROVED),
+            eq(com.qleex.users.enums.UserStatus.ACTIVE),
         )
     }
 
     @Test
-    fun `refreshCatalogCount gauge counts only APPROVED masters (negative visibility - list)`() {
+    fun `refreshCatalogCount gauge counts only APPROVED masters with ACTIVE accounts (negative visibility - list)`() {
         whenever(
-            masterProfileRepository.countByIsActiveTrueAndModerationStatus(
+            masterProfileRepository.countByIsActiveTrueAndModerationStatusAndUser_Status(
                 eq(com.qleex.masters.enums.MasterModerationStatus.APPROVED),
+                eq(com.qleex.users.enums.UserStatus.ACTIVE),
             ),
         ).thenReturn(3L)
 
@@ -2558,8 +2561,9 @@ class MasterProfileServiceTest {
         // so this hits the plain APPROVED-only count branch.
         catalogService.refreshCatalogCount()
 
-        verify(masterProfileRepository).countByIsActiveTrueAndModerationStatus(
+        verify(masterProfileRepository).countByIsActiveTrueAndModerationStatusAndUser_Status(
             eq(com.qleex.masters.enums.MasterModerationStatus.APPROVED),
+            eq(com.qleex.users.enums.UserStatus.ACTIVE),
         )
     }
 
@@ -2596,5 +2600,59 @@ class MasterProfileServiceTest {
         assertNull(publicDto.moderationStatus)
         assertNull(publicDto.moderationReasonCategory)
         assertNull(publicDto.moderationReasonNote)
+    }
+
+    @Test
+    fun `getMyProfile exposes account status and restriction reason for a suspended master`() {
+        val restrictionService: com.qleex.trust.RestrictionService = mock()
+        val svc = MasterProfileService(
+            masterProfileRepository, masterServiceRepository, masterScheduleRepository, masterPortfolioPhotoRepository,
+            serviceVariantRepository, reviewRepository, slugService, slugHistoryRepository, bookingRepository,
+            userAuthIdentityRepository, userRepository, intakeFormRepository, bookingOutcomeAggregator,
+            mock<com.qleex.salons.repository.SalonRepository>(),
+            com.qleex.common.config.CommissionProperties(promoDays = 90),
+            com.qleex.masters.MasterModerationFeatureFlag(com.qleex.masters.MasterModerationProperties(enabled = false)),
+            addressGeocodingService, fixedClock,
+            com.qleex.masters.MasterVisibilityPolicy(MasterCatalogProperties()),
+            restrictionService,
+        )
+        val suspended = testUser(id = userId, role = Role.MASTER, status = com.qleex.users.enums.UserStatus.SUSPENDED)
+        val profile = testMasterProfile(suspended)
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(
+            restrictionService.activeRestrictionReason(
+                eq(userId), eq(com.qleex.users.enums.UserStatus.SUSPENDED),
+            ),
+        ).thenReturn("spam reports")
+
+        val dto = svc.getMyProfile(suspended)
+
+        assertEquals("SUSPENDED", dto.accountStatus)
+        assertEquals("spam reports", dto.accountRestrictionReason)
+    }
+
+    @Test
+    fun `getMyProfile surfaces PAUSED moderation status and reason to the master`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user).apply {
+            moderationStatus = com.qleex.masters.enums.MasterModerationStatus.PAUSED
+            moderationReasonNote = "temporary hide"
+        }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+
+        val dto = service.getMyProfile(user)
+
+        assertEquals("PAUSED", dto.moderationStatus)
+        assertEquals("temporary hide", dto.moderationReasonNote)
     }
 }

@@ -20,11 +20,16 @@ class MasterAvailabilityQueryService(
     private val masterScheduleRepository: MasterScheduleRepository,
     private val masterScheduleExceptionRepository: MasterScheduleExceptionRepository,
     private val bookingRepository: BookingRepository,
+    // Trailing-default (Spring injects the @Component; positional test constructions stay valid).
+    // The /availability day-grid is a public read path — a hidden master must 404 like /slots.
+    private val masterVisibilityPolicy: MasterVisibilityPolicy =
+        MasterVisibilityPolicy(MasterCatalogProperties()),
 ) {
 
     fun getPublicAvailability(masterId: UUID, from: LocalDate, to: LocalDate): List<DayAvailabilityDto> {
         val master = masterProfileRepository.findById(masterId)
             .orElseThrow { NotFoundException("Master not found") }
+        if (!masterVisibilityPolicy.isPubliclyVisible(master)) throw NotFoundException("Мастер не найден")
 
         val maxDays = 90L
         if (java.time.temporal.ChronoUnit.DAYS.between(from, to) > maxDays) {

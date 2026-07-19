@@ -76,6 +76,30 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
         pageable: Pageable,
     ): Page<Booking>
 
+    /**
+     * Same as [findAllFiltered] but pinned to a single [BookingSource]. Used by the
+     * moderation gate: a BLOCKED master's paged booking list must show ONLY
+     * `WALK_IN` (offline) bookings and hide every online source. Filtering in the
+     * query (not post-filtering the mapped page) keeps `totalElements` / page counts
+     * correct so pagination doesn't return short/empty pages.
+     */
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "salonMaster"], type = EntityGraph.EntityGraphType.LOAD)
+    @Query("""
+        SELECT b FROM Booking b
+        WHERE (:status IS NULL OR b.status = :status)
+          AND (:clientId IS NULL OR b.client.id = :clientId)
+          AND (:masterId IS NULL OR b.master.id = :masterId)
+          AND b.source = :source
+        ORDER BY b.startsAt DESC
+    """)
+    fun findAllFilteredBySource(
+        @Param("status") status: BookingStatus?,
+        @Param("clientId") clientId: UUID?,
+        @Param("masterId") masterId: UUID?,
+        @Param("source") source: BookingSource,
+        pageable: Pageable,
+    ): Page<Booking>
+
     fun findAllByClientIdOrderByStartsAtDesc(clientId: UUID): List<Booking>
 
     // See findAllFiltered — same @EntityGraph rationale (legacy getMyBookings path,
@@ -164,6 +188,27 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
     )
     fun findFutureNonTerminalBookingIdsByMaster(
         @Param("masterId") masterId: UUID,
+        @Param("now") now: Instant,
+        @Param("statuses") statuses: List<BookingStatus>,
+    ): List<UUID>
+
+    /**
+     * Client-side twin of [findFutureNonTerminalBookingIdsByMaster]: a CLIENT's future
+     * non-terminal bookings (PENDING/CONFIRMED, starting now-or-later). Used when an admin
+     * bans/suspends a client to cancel each one (masters get the standard cancellation
+     * notification). Returns just the ids so each cancel runs under its own lock + tx.
+     */
+    @Query(
+        """
+        SELECT b.id FROM Booking b
+        WHERE b.client.id = :clientId
+          AND b.status IN :statuses
+          AND b.startsAt >= :now
+        ORDER BY b.startsAt ASC
+        """,
+    )
+    fun findFutureNonTerminalBookingIdsByClient(
+        @Param("clientId") clientId: UUID,
         @Param("now") now: Instant,
         @Param("statuses") statuses: List<BookingStatus>,
     ): List<UUID>

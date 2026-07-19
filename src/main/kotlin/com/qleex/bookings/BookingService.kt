@@ -117,6 +117,15 @@ class BookingService(
     fun createBooking(client: User, dto: CreateBookingDto, clientIp: String? = null, userAgent: String? = null): BookingDto {
         val clientId = requireNotNull(client.id) { "User must be persisted before creating a booking" }
 
+        // Client-account gate: only an ACTIVE client may create a NEW booking. JwtAuthFilter
+        // already rejects SUSPENDED / BANNED / DELETED at the edge; this ALSO covers
+        // PENDING_DELETION — a client in the 30-day deletion grace window keeps read access but
+        // must NOT take on new commitments (they, and the master, would be left with a booking
+        // that evaporates on finalisation). Defense-in-depth for the edge-blocked statuses too.
+        if (client.status != com.qleex.users.enums.UserStatus.ACTIVE) {
+            throw BusinessRuleException("Запись недоступна: ваш аккаунт неактивен")
+        }
+
         // Email-required guard (PR-6). No-op when app.email.required-for-booking.enabled=false
         // (PR-6 ship default) — pays one cohort-gate hash check on cohort=0 cases.
         // When in-cohort and email missing or suppressed, throws BusinessRuleException with
@@ -142,12 +151,15 @@ class BookingService(
         if (master.user.status != com.qleex.users.enums.UserStatus.ACTIVE) {
             throw BusinessRuleException("Мастер недоступен для записи")
         }
-        // A BLOCKED (banned) or REJECTED (profile failed review) master must NOT receive new bookings,
-        // even by direct id — a link bookmarked while they were live could still reach here. NotFound,
-        // to match their catalog invisibility. DRAFT / PENDING are legitimate masters mid-setup / review
-        // (their id isn't leaked by any public surface) and stay bookable by direct link.
+        // A BLOCKED (banned), REJECTED (profile failed review) or PAUSED (admin soft-hide) master
+        // must NOT receive new bookings, even by direct id — a link bookmarked while they were live
+        // could still reach here. NotFound, to match their catalog invisibility. PAUSED keeps its
+        // EXISTING bookings (they are not cancelled on pause) but takes no NEW ones. DRAFT / PENDING
+        // are legitimate masters mid-setup / review (their id isn't leaked by any public surface) and
+        // stay bookable by direct link.
         if (master.moderationStatus == com.qleex.masters.enums.MasterModerationStatus.BLOCKED ||
-            master.moderationStatus == com.qleex.masters.enums.MasterModerationStatus.REJECTED
+            master.moderationStatus == com.qleex.masters.enums.MasterModerationStatus.REJECTED ||
+            master.moderationStatus == com.qleex.masters.enums.MasterModerationStatus.PAUSED
         ) {
             throw NotFoundException("Мастер не найден")
         }

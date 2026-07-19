@@ -75,6 +75,13 @@ class MasterProfileService(
     private val moderationFlag: MasterModerationFeatureFlag,
     private val addressGeocodingService: com.qleex.location.AddressGeocodingService,
     private val clock: Clock,
+    // Trailing-defaults (Spring injects the beans; positional test constructions ending at clock
+    // stay valid — a Kotlin default is only used when no matching bean exists).
+    // Shared public-visibility gate for the QR (getMasterProfileEntity) public read path.
+    private val masterVisibilityPolicy: MasterVisibilityPolicy = MasterVisibilityPolicy(MasterCatalogProperties()),
+    // Account-level restriction reason surfaced to the master on their own /me (Phase 3). Nullable so
+    // older positional test constructions compile; Spring always injects the @Service in prod.
+    private val restrictionService: com.qleex.trust.RestrictionService? = null,
 ) {
     companion object {
         val SLUG_CHANGE_COOLDOWN: Duration = Duration.ofDays(7)
@@ -268,9 +275,11 @@ class MasterProfileService(
             }
             com.qleex.masters.enums.MasterModerationStatus.DRAFT,
             com.qleex.masters.enums.MasterModerationStatus.APPROVED,
-            com.qleex.masters.enums.MasterModerationStatus.PENDING -> {
+            com.qleex.masters.enums.MasterModerationStatus.PENDING,
+            com.qleex.masters.enums.MasterModerationStatus.PAUSED -> {
                 // DRAFT auto-submits to PENDING via updateCompleteness once required fields are present;
-                // APPROVED/PENDING edits stay live / in-queue. No state flip needed here.
+                // APPROVED/PENDING edits stay live / in-queue. A PAUSED master's edit stays PAUSED —
+                // an admin-initiated hide is not undone by the master editing their profile. No flip here.
             }
         }
 
@@ -822,12 +831,10 @@ class MasterProfileService(
     fun getMasterProfileEntity(masterId: UUID): MasterProfile {
         val profile = masterProfileRepository.findById(masterId)
             .orElseThrow { NotFoundException("Мастер не найден") }
-        if (!profile.isActive) throw NotFoundException("Мастер не найден")
-        // V23 — a non-APPROVED profile must not be reachable on public paths
-        // (e.g. QR-code endpoint). The master's own cabinet uses getMyProfile.
-        if (profile.moderationStatus != com.qleex.masters.enums.MasterModerationStatus.APPROVED) {
-            throw NotFoundException("Мастер не найден")
-        }
+        // Public read path (e.g. QR-code endpoint) — gate on the shared visibility
+        // policy so a self-deactivated / banned / suspended / non-APPROVED / PAUSED
+        // master 404s exactly like the catalog. The master's own cabinet uses getMyProfile.
+        if (!masterVisibilityPolicy.isPubliclyVisible(profile)) throw NotFoundException("Мастер не найден")
         return profile
     }
 
@@ -870,6 +877,14 @@ class MasterProfileService(
             profile.user.id!!, AuthProvider.PHONE, AccountContext.MASTER
         )
         val trust = getMasterTrust(profile)
+        // Owner-only (locationOverride == null): surface the account-level restriction
+        // reason for the master's cabinet banner. Skipped entirely on the public path.
+        val accountRestrictionReason =
+            if (locationOverride == null) {
+                restrictionService?.activeRestrictionReason(profile.user.id!!, profile.user.status)
+            } else {
+                null
+            }
         return MasterProfileDto.from(
             profile, services, schedule, portfolio, avgRating, reviewCount,
             hasVerifiedPhone = hasVerifiedPhone,
@@ -878,6 +893,7 @@ class MasterProfileService(
             onVacation = isOnVacation(profile),
             favoritesCount = profile.favoritesCount,
             locationOverride = locationOverride,
+            accountRestrictionReason = accountRestrictionReason,
         )
     }
 }

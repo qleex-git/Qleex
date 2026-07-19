@@ -314,6 +314,24 @@ class BookingServiceTest {
     }
 
     @Test
+    fun `createBooking rejects a non-ACTIVE client (incl PENDING_DELETION grace window)`() {
+        // JwtAuthFilter already blocks SUSPENDED / BANNED / DELETED at the edge; the write-path
+        // gate ALSO covers PENDING_DELETION (retains read access during the 30-day grace but must
+        // take on no new commitments). The gate short-circuits before any master/slot lookup.
+        val dto = CreateBookingDto(masterId = masterId, serviceId = serviceId, startsAt = Instant.parse("2025-06-02T10:00:00Z"))
+        for (status in listOf(
+            com.qleex.users.enums.UserStatus.PENDING_DELETION,
+            com.qleex.users.enums.UserStatus.SUSPENDED,
+            com.qleex.users.enums.UserStatus.BANNED,
+        )) {
+            val client = testUser(id = clientId, role = Role.CLIENT, status = status)
+            assertThrows(BusinessRuleException::class.java) {
+                bookingService.createBooking(client, dto)
+            }
+        }
+    }
+
+    @Test
     fun `createBooking records channel source (explicit, gift-card-derived, default)`() {
         val master = testMasterProfile()
         testMasterService(master)
