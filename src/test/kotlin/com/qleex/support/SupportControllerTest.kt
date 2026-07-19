@@ -235,6 +235,33 @@ class SupportControllerTest {
             .andExpect(jsonPath("$.data.message").value("We are looking into it"))
     }
 
+    /**
+     * The wire name of the internal-note flag, pinned. It is `internal` — the API strips the `is`
+     * prefix from booleans — and the cost of getting it wrong is not a 400: an unknown key is ignored,
+     * the flag defaults to false, and the "внутренняя заметка" is created as a reply the CLIENT reads.
+     * qleex-web sent `isInternal` for exactly that reason until 2026-07-20.
+     */
+    @Test
+    fun `POST support ticket reply honours the internal flag under its wire name`() {
+        val replyDto = TicketReplyDto(
+            id = replyId, authorId = supportUserId, authorName = "Support",
+            authorRole = Role.SUPPORT, message = "Клиент уже жаловался", isInternal = true,
+            createdAt = Instant.parse("2025-06-01T11:00:00Z"),
+        )
+        whenever(supportTicketService.addReply(any(), eq(ticketId), any())).thenReturn(replyDto)
+
+        mockMvc.perform(
+            post("/api/v1/support/tickets/$ticketId/replies")
+                .with(mockUser(role = Role.SUPPORT, userId = supportUserId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"message":"Клиент уже жаловался","internal":true}""")
+        )
+            .andExpect(status().isCreated)
+            .andExpect(jsonPath("$.data.internal").value(true))
+
+        verify(supportTicketService).addReply(any(), eq(ticketId), argThat { effectiveIsInternal })
+    }
+
     @Test
     fun `PATCH support ticket status changes status`() {
         val updated = sampleTicketDto().copy(status = TicketStatus.RESOLVED)

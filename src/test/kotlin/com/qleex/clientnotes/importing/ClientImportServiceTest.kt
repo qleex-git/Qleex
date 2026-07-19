@@ -37,6 +37,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.data.redis.core.ValueOperations
 import java.time.Duration
@@ -400,6 +401,47 @@ class ClientImportServiceTest {
         verify(userRepository).save(any()) // only the one brand-new phone client is saved here
         verify(stubClientFactory).createNameOnlyStub(eq(masterId), eq("Безтел"), eq(batchId))
         verify(auditService).log(eq("CLIENT_BASE_IMPORTED"), eq(masterUserId), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull())
+    }
+
+    @Test
+    fun `commit keeps a phone registered elsewhere away from the insert path entirely`() {
+        stubRedisAcquire(true)
+        whenever(importDedupRepository.findExistingClientPhones(eq(masterId), any())).thenReturn(emptyList())
+        whenever(importDedupRepository.findRegisteredPhones(any())).thenReturn(listOf("+79003330000"))
+        whenever(registrationService.findOrCreateUser(eq(AuthProvider.PHONE), eq("+79001110000"), any()))
+            .thenReturn(testUser(id = UUID.randomUUID(), role = Role.CLIENT) to true)
+        whenever(userRepository.save(any())).thenAnswer { it.arguments[0] }
+        whenever(importBatchRepository.save(any<ImportBatch>())).thenAnswer { inv ->
+            val b = inv.arguments[0] as ImportBatch
+            ImportBatch(masterId = b.masterId, source = b.source, createdCount = b.createdCount, id = b.id ?: batchId)
+        }
+
+        val csv = "name,phone\nНовый,+79001110000\nЧужой,+79003330000".toByteArray()
+        val result = service().commit(masterUser, csv, "registered-key", true)
+
+        assertEquals(1, result.created)
+        assertEquals(1, result.skippedExistingAccount)
+        // The point of the pre-query: a known-registered phone never attempts the lookup-then-insert,
+        // so it cannot lose a race to a concurrent registration and doom the whole batch.
+        verify(registrationService, never()).findOrCreateUser(any(), eq("+79003330000"), any())
+    }
+
+    @Test
+    fun `a failed commit releases the idempotency key so the master can simply retry`() {
+        stubRedisAcquire(true)
+        whenever(importDedupRepository.findExistingClientPhones(eq(masterId), any())).thenReturn(emptyList())
+        // The residual race: a phone in the file registers between our pre-query and our insert.
+        whenever(importBatchRepository.save(any<ImportBatch>()))
+            .thenThrow(DataIntegrityViolationException("duplicate key value violates unique constraint"))
+
+        val ex = assertThrows<BusinessRuleException> {
+            service().commit(masterUser, "name,phone\nАнна,+79001110000".toByteArray(), "doomed-key", true)
+        }
+
+        // Nothing was written (one transaction, total rollback), so blocking the retry for an hour would
+        // punish the master for a failure that a re-upload fixes by itself.
+        assertTrue(ex.message!!.contains("Ничего не сохранено"), ex.message)
+        verify(redisTemplate).delete(argThat<String> { contains("doomed-key") })
     }
 
     @Test

@@ -8,6 +8,15 @@
 --
 --    Partial: only rows that can BE this master's client (a live user with a name). That keeps the
 --    index small — it is a preview-time convenience, not a hot path.
+--
+--    Deliberately NOT `CONCURRENTLY`. `users` is the busiest table we have, so the question is real:
+--    a plain CREATE INDEX holds SHARE on it (reads fine, writes — logins, registrations — wait) for
+--    the duration of the build. At the current row count that build is milliseconds, and CONCURRENTLY
+--    is not free in exchange: it needs `executeInTransaction=false`, so a failure mid-way leaves an
+--    INVALID index behind that a later run of THIS script would happily skip (`IF NOT EXISTS` matches
+--    on the name, not on validity) — a silently unused index and a preview back to sequential scans.
+--    Revisit before `users` reaches ~1M rows, or if a deploy ever has to run against a hot database:
+--    at that point split it into its own `executeInTransaction=false` script with a validity check.
 CREATE INDEX IF NOT EXISTS idx_users_name_trgm
     ON users USING gin (LOWER(name) gin_trgm_ops)
     WHERE name IS NOT NULL AND merged_into_user_id IS NULL;

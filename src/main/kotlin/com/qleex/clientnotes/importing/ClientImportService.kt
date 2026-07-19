@@ -30,6 +30,7 @@ import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.UserRepository
 import jakarta.persistence.EntityManager
 import jakarta.persistence.PersistenceContext
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -195,6 +196,46 @@ class ClientImportService(
             throw BusinessRuleException("Этот импорт уже обрабатывается или уже выполнен")
         }
 
+        return releasingKeyOnFailure(idemKey) {
+            commitClients(masterUser, masterId, bytes, parsed, phones, existing, options)
+        }
+    }
+
+    /**
+     * Everything after the idempotency key is reserved. On ANY failure the key is released: this whole
+     * method is one transaction, so a throw means NOTHING was written — keeping the key would false-block
+     * the master for a full hour on an attempt that changed nothing, and the natural reaction (re-upload
+     * the same file) would be rejected as "уже выполнен" when in fact it never ran.
+     *
+     * A retry is safe precisely because the rollback is total; the duplicate risk the key guards against
+     * only exists for an attempt that DID commit, and that path never reaches this handler.
+     */
+    private inline fun <T> releasingKeyOnFailure(idemKey: String, block: () -> T): T =
+        try {
+            block()
+        } catch (e: Exception) {
+            // A Redis hiccup here must not replace the real cause with a connection error.
+            runCatching { redisTemplate.delete(idemKey) }
+            throw when (e) {
+                is DataIntegrityViolationException -> BusinessRuleException(
+                    "Импорт не выполнен: один из телефонов в файле в этот момент зарегистрировался в Qleex. " +
+                        "Ничего не сохранено — загрузите файл ещё раз, эта строка будет пропущена.",
+                )
+                else -> e
+            }
+        }
+
+    @Suppress("LongParameterList")
+    private fun commitClients(
+        masterUser: User,
+        masterId: UUID,
+        bytes: ByteArray,
+        parsed: CsvParseResult,
+        phones: Set<String>,
+        existing: Map<String, UUID>,
+        options: ImportOptions,
+    ): ImportResultDto {
+
         // The stub cap is enforced by StubClientFactory THROWING, and commit() is one transaction:
         // hitting it on row 340 of 500 would roll back the 339 clients already created plus every
         // tag and enrichment in this batch. Refuse up front instead, before anything is written —
@@ -216,6 +257,14 @@ class ClientImportService(
         val master = masterProfileRepository.findByUserId(requireNotNull(masterUser.id))
             ?: throw NotFoundException("Профиль мастера не найден")
         val resolvedTags = importTagWriter.resolve(master, parsed.rows.flatMap { it.tags }, options.createTags)
+
+        // Phones that already belong to SOME Qleex account. `findOrCreateUser` would report the same
+        // thing one row at a time, but only by attempting the lookup-then-insert dance for each of
+        // them; resolving the set up front keeps those rows away from the insert path entirely, so the
+        // only rows that can still lose the race to a concurrent registration are the genuinely new
+        // ones. This is also the exact query the preview used, so the counts it promised hold.
+        val registeredElsewhere =
+            if (phones.isEmpty()) emptySet() else importDedupRepository.findRegisteredPhones(phones).toHashSet()
 
         val seenInFile = HashSet<String>()
         var created = 0
@@ -252,6 +301,9 @@ class ClientImportService(
                         }
                         tagsAssigned += assignRowTags(master, clientId, r, resolvedTags.byLowerName)
                     }
+                }
+                phone != null && phone in registeredElsewhere -> {
+                    skippedExisting++ // existing Qleex account, not this master's client → don't adopt
                 }
                 phone != null -> {
                     val (user, isNew) = registrationService.findOrCreateUser(AuthProvider.PHONE, phone, AccountContext.CLIENT)
