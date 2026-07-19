@@ -46,8 +46,11 @@ class WebPushTransport(
             message = "Missing auth secret",
         )
 
-        val json = payloadMapper.toJson(payload)
         return try {
+            // Inside the try: toJson() can throw on a >4KB payload
+            // (require in WebPushPayloadMapper) — keep it a per-endpoint failure,
+            // not an uncaught throw that aborts the orchestrator's whole fan-out.
+            val json = payloadMapper.toJson(payload)
             pushService.send(
                 payload = json,
                 endpoint = endpoint.endpoint,

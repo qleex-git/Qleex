@@ -72,10 +72,14 @@ class PushDeliveryOrchestratorTest {
         whenever(attemptRepository.save(any<PushDeliveryAttempt>())).thenAnswer { it.arguments[0] }
     }
 
-    private fun makeEndpoint(id: UUID = UUID.randomUUID()) = PushEndpoint(
+    private fun makeEndpoint(
+        id: UUID = UUID.randomUUID(),
+        platform: PushPlatform = PushPlatform.WEB,
+        provider: PushProvider = PushProvider.WEB_PUSH,
+    ) = PushEndpoint(
         user = user,
-        platform = PushPlatform.WEB,
-        provider = PushProvider.WEB_PUSH,
+        platform = platform,
+        provider = provider,
         endpoint = "https://push.example.com/$id",
         p256dh = "key",
         authSecret = "auth",
@@ -196,6 +200,17 @@ class PushDeliveryOrchestratorTest {
         val captor = argumentCaptor<PushPayload>()
         verify(transport).send(eq(ep1), captor.capture(), any())
         assertEquals(7, captor.firstValue.unread)
+    }
+
+    @Test
+    fun `skips the unread-count query for native-only recipients (no web endpoint)`() {
+        val nativeEp = makeEndpoint(platform = PushPlatform.IOS, provider = PushProvider.APNS)
+        whenever(endpointService.getActiveEndpoints(userId)).thenReturn(listOf(nativeEp))
+
+        orchestrator.deliver(makeDelivery(), testPayload)
+
+        // `unread` is web-only; native-only recipients must not trigger the 2 COUNT queries.
+        verify(appBadgeCountService, never()).countFor(any())
     }
 
     @Test

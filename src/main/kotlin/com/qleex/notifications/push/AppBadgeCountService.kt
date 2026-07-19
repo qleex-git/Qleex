@@ -16,6 +16,11 @@ import org.springframework.stereotype.Service
  * not carry which PWA surface (client vs master) it belongs to, so the master
  * closed-app badge would over/undercount. The master app adds pending client-side
  * on open. Both counts are single indexed COUNT queries.
+ *
+ * Coupling note: this makes `notifications.push` depend (read-only) on `chat`.
+ * Acceptable in the monolith; if either module is ever extracted, invert the
+ * chat-count dependency behind an interface. Only ever called for recipients with
+ * a web endpoint — see PushDeliveryOrchestrator (native-only users skip it).
  */
 @Service
 class AppBadgeCountService(

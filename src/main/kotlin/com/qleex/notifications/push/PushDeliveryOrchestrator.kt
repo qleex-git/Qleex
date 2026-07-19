@@ -5,6 +5,7 @@ import com.qleex.notifications.entity.NotificationDelivery
 import com.qleex.notifications.enums.DeliveryStatus
 import com.qleex.notifications.enums.FailureClass
 import com.qleex.notifications.push.entity.PushDeliveryAttempt
+import com.qleex.notifications.push.enums.PushPlatform
 import com.qleex.notifications.push.payload.PushPayload
 import com.qleex.notifications.push.repository.PushDeliveryAttemptRepository
 import com.qleex.notifications.push.transport.PushTransport
@@ -30,12 +31,19 @@ class PushDeliveryOrchestrator(
             return DeliveryResult.Failed(FailureClass.INVALID_RECIPIENT, "No active push endpoints")
         }
 
-        // Enrich with the recipient's unread count for the browser Badging API. A
-        // count-query failure must never block delivery — fall back to the
+        // Enrich with the recipient's unread count for the browser Badging API —
+        // but ONLY when there's a web endpoint, since `unread` is serialised solely
+        // by the web-push payload (native APNs/FCM/RuStore/HMS mappers ignore it).
+        // This skips the two COUNT queries entirely for native-only recipients.
+        // A count-query failure must never block delivery — fall back to the
         // un-enriched payload (the service worker then shows a dot instead of a number).
-        val enrichedPayload = runCatching {
-            payload.copy(unread = appBadgeCountService.countFor(delivery.user))
-        }.getOrDefault(payload)
+        val enrichedPayload = if (endpoints.any { it.platform == PushPlatform.WEB }) {
+            runCatching {
+                payload.copy(unread = appBadgeCountService.countFor(delivery.user))
+            }.getOrDefault(payload)
+        } else {
+            payload
+        }
 
         var anySuccess = false
         var anyAttempted = false
