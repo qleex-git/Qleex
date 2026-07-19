@@ -4,6 +4,7 @@ import com.qleex.audit.AuditService
 import com.qleex.auth.AccountContext
 import com.qleex.auth.registration.RegistrationService
 import com.qleex.clientnotes.StubClientFactory
+import com.qleex.users.enums.ContactKind
 import com.qleex.clientnotes.importing.dto.ImportMapping
 import com.qleex.clientnotes.importing.dto.ImportOptions
 import com.qleex.clientnotes.importing.dto.ImportPreviewDto
@@ -64,6 +65,7 @@ class ClientImportService(
     private val objectMapper: ObjectMapper,
     private val redisTemplate: StringRedisTemplate,
     private val importTagWriter: ImportTagWriter,
+    private val stubContactProperties: com.qleex.clientnotes.StubContactProperties,
 ) {
 
     @PersistenceContext
@@ -133,6 +135,7 @@ class ClientImportService(
             sheetIndex = parsed.sheetIndex,
             headerRow = parsed.headerRow,
             newTags = importTagWriter.newTagNames(masterId, parsed.rows.flatMap { it.tags }),
+            warnings = buildWarnings(masterId, rows, parsed.rows),
         )
     }
 
@@ -204,12 +207,14 @@ class ClientImportService(
                     // is expected to fill in what the first one lacked.
                     linked++
                     val clientId = requireNotNull(existing[phone])
-                    if (options.updateExisting &&
-                        applyCardFields(masterUser, clientId, r, fillEmptyOnly = !options.overwriteExisting)
-                    ) {
-                        updated++
+                    // "Не дополнять существующих" must mean exactly that — tags are client data too,
+                    // so they follow the same switch instead of sneaking in behind it.
+                    if (options.updateExisting) {
+                        if (applyCardFields(masterUser, clientId, r, fillEmptyOnly = !options.overwriteExisting)) {
+                            updated++
+                        }
+                        tagsAssigned += assignRowTags(master, clientId, r, resolvedTags.byLowerName)
                     }
-                    tagsAssigned += assignRowTags(master, clientId, r, resolvedTags.byLowerName)
                 }
                 phone != null -> {
                     val (user, isNew) = registrationService.findOrCreateUser(AuthProvider.PHONE, phone, AccountContext.CLIENT)
@@ -255,6 +260,7 @@ class ClientImportService(
         return ImportResultDto(
             batchId, created, linked, skippedExisting, skippedDuplicate, skippedEmpty,
             updated = updated, tagsCreated = resolvedTags.created, tagsAssigned = tagsAssigned,
+            tagsSkippedByCap = resolvedTags.skippedByCap,
         )
     }
 
@@ -292,6 +298,34 @@ class ClientImportService(
         if (r.tags.isEmpty() || tags.isEmpty()) return 0
         val client = userRepository.findById(clientId).orElse(null) ?: return 0
         return importTagWriter.assign(master, client, r.tags, tags)
+    }
+
+    /**
+     * Name-only rows become STUB clients, and [StubClientFactory] enforces a per-master cap by
+     * THROWING — which, inside the single commit transaction, discards the entire import. The master
+     * must learn that here, while it still costs them nothing.
+     */
+    private fun buildWarnings(
+        masterId: UUID,
+        rows: List<ImportPreviewRowDto>,
+        parsedRows: List<ParsedClientRow>,
+    ): List<String> {
+        val byRowNumber = parsedRows.associateBy { it.rowNumber }
+        val newStubs = rows.count { r ->
+            r.action == ImportRowAction.CREATE && byRowNumber[r.rowNumber]?.phoneE164 == null
+        }
+        if (newStubs == 0) return emptyList()
+
+        val cap = stubContactProperties.maxActiveStubsPerMaster
+        val active = userRepository
+            .countByCreatedByMasterIdAndContactKindAndMergedIntoUserIdIsNull(masterId, ContactKind.STUB)
+        val room = (cap - active).coerceAtLeast(0)
+        if (newStubs <= room) return emptyList()
+
+        return listOf(
+            "В файле $newStubs клиентов без телефона, а добавить можно ещё $room (лимит $cap). " +
+                "Импорт не будет выполнен — укажите телефоны или импортируйте файл частями.",
+        )
     }
 
     private fun sha256Hex(bytes: ByteArray): String =

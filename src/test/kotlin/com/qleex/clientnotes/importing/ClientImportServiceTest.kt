@@ -81,6 +81,7 @@ class ClientImportServiceTest {
         parser, importDedupRepository, masterProfileRepository, ImportProperties(enabled = enabled),
         registrationService, stubClientFactory, importBatchRepository, importedVisitRepository, clientNoteService,
         userRepository, auditService, objectMapper, redisTemplate, importTagWriter,
+        com.qleex.clientnotes.StubContactProperties(),
     )
 
     // ───────────────────────── preview ─────────────────────────
@@ -131,6 +132,35 @@ class ClientImportServiceTest {
         assertEquals(existingClientId, preview.rows[0].existingClientId)
         assertEquals(ImportRowAction.DUPLICATE_IN_FILE, preview.rows[1].action)
         assertEquals(ImportRowAction.DUPLICATE_IN_FILE, preview.rows[2].action)
+    }
+
+    @Test
+    fun `preview warns when name-only rows would blow the stub cap, before anything is written`() {
+        // The cap is enforced by THROWING inside the single commit transaction, so hitting it at
+        // write time discards the whole import. The master has to learn about it here.
+        whenever(
+            userRepository.countByCreatedByMasterIdAndContactKindAndMergedIntoUserIdIsNull(
+                eq(masterId), eq(com.qleex.users.enums.ContactKind.STUB),
+            ),
+        ).thenReturn(999L)
+
+        val preview = service().preview(masterUser, "name\nАнна\nБорис\nВера".toByteArray())
+
+        assertEquals(3, preview.toCreate)
+        assertTrue(preview.warnings.any { it.contains("без телефона") }, "warnings: ${preview.warnings}")
+    }
+
+    @Test
+    fun `preview does not warn when the stub cap has room`() {
+        whenever(
+            userRepository.countByCreatedByMasterIdAndContactKindAndMergedIntoUserIdIsNull(
+                eq(masterId), eq(com.qleex.users.enums.ContactKind.STUB),
+            ),
+        ).thenReturn(0L)
+
+        val preview = service().preview(masterUser, "name\nАнна\nБорис".toByteArray())
+
+        assertTrue(preview.warnings.isEmpty())
     }
 
     @Test

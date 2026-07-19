@@ -42,10 +42,7 @@ class ImportTagWriterTest {
 
     @BeforeEach
     fun setUp() {
-        whenever(masterTagRepository.save(any())).thenAnswer { inv ->
-            val t = inv.arguments[0] as MasterTag
-            tag(t.name)
-        }
+        whenever(masterTagRepository.insertIfAbsent(any(), any(), any())).thenReturn(1)
         whenever(clientTagAssignmentRepository.save(any())).thenAnswer { it.arguments[0] }
         whenever(clientTagAssignmentRepository.findAllByMasterIdAndClientId(any(), any())).thenReturn(emptyList())
     }
@@ -68,7 +65,7 @@ class ImportTagWriterTest {
 
         assertEquals(0, resolved.created)
         assertTrue(resolved.byLowerName.isEmpty())
-        verify(masterTagRepository, never()).save(any())
+        verify(masterTagRepository, never()).insertIfAbsent(any(), any(), any())
     }
 
     @Test
@@ -78,7 +75,7 @@ class ImportTagWriterTest {
         val resolved = writer().resolve(master, listOf("VIP", "vip", "VIP", "Ногти"), create = true)
 
         assertEquals(2, resolved.created)
-        verify(masterTagRepository, org.mockito.kotlin.times(2)).save(any())
+        verify(masterTagRepository, org.mockito.kotlin.times(2)).insertIfAbsent(any(), any(), any())
     }
 
     @Test
@@ -89,7 +86,28 @@ class ImportTagWriterTest {
         val resolved = writer().resolve(master, listOf("новый-1", "новый-2"), create = true)
 
         assertEquals(0, resolved.created)
-        verify(masterTagRepository, never()).save(any())
+        // What the cap refuses is REPORTED — the master saw these names in the preview.
+        assertEquals(listOf("новый-1", "новый-2"), resolved.skippedByCap)
+        verify(masterTagRepository, never()).insertIfAbsent(any(), any(), any())
+    }
+
+    /**
+     * Two imports can run at once (two tabs, or a second file started while the first commits).
+     * Check-then-insert would lose that race against master_tags_master_id_name_key, and because
+     * commit() is ONE transaction the violation would discard the entire import — not just the tag.
+     * ON CONFLICT DO NOTHING reports 0 rows instead, and the re-read picks up the winner's row.
+     */
+    @Test
+    fun `a tag created concurrently is absorbed, not counted, and never throws`() {
+        whenever(masterTagRepository.findAllByMasterIdOrderBySortOrder(masterId))
+            .thenReturn(emptyList()) // first read: we don't know about it yet
+            .thenReturn(listOf(tag("VIP"))) // re-read: the concurrent import's row is visible
+        whenever(masterTagRepository.insertIfAbsent(any(), any(), any())).thenReturn(0) // lost the race
+
+        val resolved = writer().resolve(master, listOf("VIP"), create = true)
+
+        assertEquals(0, resolved.created)
+        assertTrue(resolved.byLowerName.containsKey("vip"))
     }
 
     @Test

@@ -49,23 +49,34 @@ class ImportTagWriter(
      */
     fun resolve(master: MasterProfile, wanted: Collection<String>, create: Boolean): ResolvedTags {
         val masterId = requireNotNull(master.id)
-        val byName = existingByLowerName(masterId).toMutableMap()
-        if (!create) return ResolvedTags(byName, 0)
+        val known = existingByLowerName(masterId)
+        if (!create) return ResolvedTags(known, 0, emptyList())
 
-        var order = byName.size
+        var order = known.size
         var created = 0
+        var attempted = 0
+        val skippedByCap = mutableListOf<String>()
+
         for (name in wanted.distinctBy { it.lowercase() }) {
-            val key = name.lowercase()
-            if (key in byName || name.isBlank()) continue
+            if (name.isBlank() || name.lowercase() in known) continue
             // The per-master cap is shared with the interactive path: an import must not be a way to
-            // get more tags than the UI allows.
-            if (byName.size >= MasterTagService.MAX_TAGS_PER_MASTER) break
-            byName[key] = masterTagRepository.save(
-                MasterTag(master = master, name = name, color = null, sortOrder = order++),
-            )
-            created++
+            // get more tags than the UI allows. What it drops is REPORTED, not swallowed — the master
+            // saw these names in the preview and would otherwise never learn they didn't arrive.
+            if (known.size + created >= MasterTagService.MAX_TAGS_PER_MASTER) {
+                skippedByCap += name
+                continue
+            }
+            // Race-free insert: a concurrent import inserting the same name yields 0 rows here rather
+            // than a constraint violation that would roll back the whole batch.
+            attempted++
+            created += masterTagRepository.insertIfAbsent(masterId, name, order++)
         }
-        return ResolvedTags(byName, created)
+
+        // Re-read whenever we tried to insert anything — keyed on ATTEMPTS, not on successes. A name
+        // we lost the race for returns 0 rows, and skipping the re-read there would leave it out of
+        // the map, so `assign` would silently not apply a tag that does exist.
+        val byName = if (attempted > 0) existingByLowerName(masterId) else known
+        return ResolvedTags(byName, created, skippedByCap)
     }
 
     /**
@@ -96,5 +107,10 @@ class ImportTagWriter(
         return added
     }
 
-    data class ResolvedTags(val byLowerName: Map<String, MasterTag>, val created: Int)
+    data class ResolvedTags(
+        val byLowerName: Map<String, MasterTag>,
+        val created: Int,
+        /** Names the per-master cap refused — surfaced in the result so the master isn't left guessing. */
+        val skippedByCap: List<String> = emptyList(),
+    )
 }

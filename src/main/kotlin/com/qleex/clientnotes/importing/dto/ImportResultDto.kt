@@ -18,4 +18,6 @@ data class ImportResultDto(
     val updated: Int = 0, // existing clients whose card gained data from the file
     val tagsCreated: Int = 0, // new master tags minted from the file's category column
     val tagsAssigned: Int = 0,
+    /** Tag names the per-master cap refused to create — the master saw them in the preview. */
+    val tagsSkippedByCap: List<String> = emptyList(),
 )

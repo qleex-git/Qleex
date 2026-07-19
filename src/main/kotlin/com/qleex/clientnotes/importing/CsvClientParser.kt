@@ -18,6 +18,7 @@ import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import java.time.Clock
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
@@ -40,7 +41,10 @@ import java.time.format.DateTimeParseException
  * only strip control/bidi chars and length-cap (via [TextNormalizer]) — we never mangle a real name.
  */
 @Component
-class CsvClientParser {
+class CsvClientParser(
+    /** Only used to reject a birthday in the future; defaulted so tests can construct the parser bare. */
+    private val clock: Clock = Clock.systemUTC(),
+) {
 
     /**
      * The first rows of the file as a plain grid, for the `/inspect` stage that builds the manual
@@ -185,8 +189,11 @@ class CsvClientParser {
         var degraded = false
 
         // Official RU order (Фамилия Имя Отчество) — it is what the source files use and what sorts
-        // correctly in a client list.
-        val name = TextNormalizer.normalizeOrNull(rawNameParts.joinToString(" ").trim(), 200)
+        // correctly in a client list. Tokens are de-duplicated because a file can carry BOTH a
+        // full-name column and a separate surname (legacy Google Contacts ships «Name» + «Family
+        // Name»; some RU exports ship «ФИО» + «Фамилия») — joining them blindly produced
+        // «Иванов Иван Иванов» on every row.
+        val name = TextNormalizer.normalizeOrNull(composeName(rawNameParts), 200)
 
         var phoneE164: String? = null
         if (rawPhone != null) {
@@ -208,15 +215,23 @@ class CsvClientParser {
             }
         }
 
-        val birthday = rawBirthday?.let { parseDate(it) }
+        val parsedBirthday = rawBirthday?.let { parseDate(it) }
+        // A future birthday is rejected DOWNSTREAM by ClientNoteService — and commit() is one
+        // transaction, so letting it through means a single mis-mapped column (say «Дата следующей
+        // записи» pointed at ДР) aborts the ENTIRE import with a message that names no row. Degrade
+        // it here instead: the row still imports, the problem is reported against that row.
+        val birthday = parsedBirthday?.takeIf { !it.isAfter(LocalDate.now(clock)) }
         if (rawBirthday != null && birthday == null) {
             degraded = true
             // Google exports year-less birthdays as `--MM-DD` and YCLIENTS accepts `ДД-ММ`. We refuse
             // to invent a year: a fabricated 1900 would show up in the master's CRM as fact. Say
             // exactly what happened so they can fill it in, instead of a generic "не распознана".
             issues.add(
-                if (isYearlessDate(rawBirthday)) "Дата рождения «$rawBirthday» без года — не импортирована"
-                else "Дата рождения «$rawBirthday» не распознана",
+                when {
+                    parsedBirthday != null -> "Дата рождения «$rawBirthday» в будущем — не импортирована"
+                    isYearlessDate(rawBirthday) -> "Дата рождения «$rawBirthday» без года — не импортирована"
+                    else -> "Дата рождения «$rawBirthday» не распознана"
+                },
             )
         }
 
@@ -272,6 +287,19 @@ class CsvClientParser {
         )
     }
 
+    /**
+     * Join the mapped name columns, dropping a token that already appears in another part. Real
+     * people rarely repeat a word in their own name, while files that carry both a combined and a
+     * split name always do.
+     */
+    private fun composeName(parts: List<String>): String {
+        val seen = HashSet<String>()
+        return parts
+            .flatMap { it.trim().split(WS) }
+            .filter { it.isNotBlank() && seen.add(it.lowercase()) }
+            .joinToString(" ")
+    }
+
     /** «15», «15%», «15 %» → 15. Anything outside 0..100 is a mis-mapped column, not a discount. */
     private fun parseDiscountPercent(raw: String): Int? =
         raw.filter { it.isDigit() }.toIntOrNull()?.takeIf { it in 0..100 }
@@ -282,7 +310,9 @@ class CsvClientParser {
      */
     private fun parseTags(raw: String?): List<String> {
         if (raw == null) return emptyList()
-        return raw.split(',', ';', '|', '/')
+        // NOT '/': «мани/педи», «мужская стрижка/борода» are single categories in this market, and
+        // splitting them would pollute the master's tag list with fragments.
+        return raw.split(',', ';', '|')
             .mapNotNull { TextNormalizer.normalizeOrNull(it.trim(), MAX_TAG_LEN) }
             .filter { it.isNotBlank() }
             .distinctBy { it.lowercase() }
@@ -419,7 +449,9 @@ class CsvClientParser {
         const val MAX_ROWS = 10_000 // parity with DIKIDI's import cap; leaves room for per-visit history
         const val MAX_COLS = 64
         const val MAX_CARD_LEN = 64 // matches the client_notes.card_number CHECK
-        const val MAX_TAG_LEN = 40
+        // MUST match master_tags_name_check (char_length(name) <= 30): a longer tag would fail the
+        // INSERT, and since commit() is one transaction that would discard the whole import.
+        const val MAX_TAG_LEN = 30
         const val MAX_TAGS_PER_ROW = 10 // mirrors MasterTagService.MAX_TAGS_PER_CLIENT
 
         // Floor matches the header-detection window; the ceiling bounds the scan on a huge file.

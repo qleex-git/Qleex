@@ -371,11 +371,33 @@ class CsvClientParserTest {
     }
 
     @Test
-    fun `splits a tag cell on any of the vendor separators and caps it`() {
+    fun `splits a tag cell on the vendor separators but keeps a slash inside a category name`() {
         // Separators INSIDE the cell must differ from the file's own delimiter — a ';'-delimited
-        // file cannot carry an unquoted ';' in a value.
-        val res = parse("Имя;Телефон;Категории\nОльга;+79001112233;VIP, ногти|окрашивание/бровист")
-        assertEquals(listOf("VIP", "ногти", "окрашивание", "бровист"), res.rows[0].tags)
+        // file cannot carry an unquoted ';' in a value. '/' is NOT a separator: «мани/педи» and
+        // «мужская стрижка/борода» are single categories in this market.
+        val res = parse("Имя;Телефон;Категории\nОльга;+79001112233;VIP, ногти|мани/педи")
+        assertEquals(listOf("VIP", "ногти", "мани/педи"), res.rows[0].tags)
+    }
+
+    /**
+     * Regression: legacy Google Contacts ships «Name» (full display name) AND «Family Name», and some
+     * RU exports ship «ФИО» AND «Фамилия». Joining the mapped name columns blindly produced
+     * «Иванов Иван Иванов» on every row of such a file — silently, with no issue reported.
+     */
+    @Test
+    fun `a file carrying both a full name and a separate surname does not duplicate the surname`() {
+        val res = parse("Name,Family Name,Phone\nИван Иванов,Иванов,+79001112233")
+        assertEquals("Иванов Иван", res.rows[0].name)
+    }
+
+    @Test
+    fun `a tag longer than the DB limit is truncated, not rejected by the database`() {
+        // master_tags_name_check caps names at 30 chars; commit() is one transaction, so an oversize
+        // tag would fail the INSERT and discard the entire import.
+        val long = "к".repeat(60)
+        val res = parse("Имя;Телефон;Категории\nОльга;+79001112233;$long")
+        assertEquals(1, res.rows[0].tags.size)
+        assertTrue(res.rows[0].tags[0].length <= 30, "tag len=${res.rows[0].tags[0].length}")
     }
 
     @Test
@@ -393,6 +415,21 @@ class CsvClientParserTest {
         val res = parse("Имя;Телефон;Дата рождения\nОльга;+79001112233;--07-04")
         assertNull(res.rows[0].birthday)
         assertTrue(res.rows[0].issues.any { it.contains("без года") }, "issues: ${res.rows[0].issues}")
+    }
+
+    /**
+     * Regression: ClientNoteService refuses a future birthday, and commit() is ONE transaction — so a
+     * single mis-mapped column («Дата следующей записи» pointed at ДР) used to abort the entire
+     * import with a message that named no row. It must degrade that row instead.
+     */
+    @Test
+    fun `a birthday in the future degrades the row instead of poisoning the whole import`() {
+        val res = parse("Имя;Телефон;Дата рождения\nОльга;+79001112233;04.07.2099")
+        val r = res.rows[0]
+        assertNull(r.birthday)
+        assertTrue(r.degraded)
+        assertTrue(r.usable) // the client still imports
+        assertTrue(r.issues.any { it.contains("в будущем") }, "issues: ${r.issues}")
     }
 
     @Test

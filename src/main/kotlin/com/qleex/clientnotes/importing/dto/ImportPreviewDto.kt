@@ -37,4 +37,11 @@ data class ImportPreviewDto(
      * list in garbage.
      */
     val newTags: List<String> = emptyList(),
+    /**
+     * File-level problems the master should see BEFORE committing — e.g. the import would exceed the
+     * per-master cap on clients without a phone. The commit is one transaction that aborts as a
+     * whole, so a limit discovered at write time costs the master the entire run; warning here is
+     * the difference between "fix your file" and "you lost 20 minutes".
+     */
+    val warnings: List<String> = emptyList(),
 )
