@@ -6,6 +6,7 @@ import com.qleex.citywaitlist.entity.CityWaitlistSubscription
 import com.qleex.citywaitlist.repository.CityWaitlistSubscriptionRepository
 import com.qleex.common.exception.BusinessRuleException
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
@@ -30,6 +31,14 @@ class CityWaitlistService(
          * distinct (city, query) pairs. Well above any realistic number of cities a person waits on.
          */
         const val MAX_SUBSCRIPTIONS_PER_USER = 50L
+
+        /**
+         * Hard cap on the admin demand aggregate. The endpoint is a permitAll anonymous write with
+         * no dedup for anonymous rows, so a flood of distinct garbage cityNames could grow the
+         * demand table — and this aggregate's result set / JSON payload — without bound. Far above
+         * the number of real cities we'd launch into; the top-N by demand is all the view needs.
+         */
+        const val MAX_DEMAND_CITIES = 500
 
         private val WHITESPACE = Regex("\\s+")
     }
@@ -82,7 +91,8 @@ class CityWaitlistService(
 
     /** Demand grouped by city, busiest first — the admin "which cities to launch next" view. */
     @Transactional(readOnly = true)
-    fun demandByCity(): List<CityWaitlistDemandDto> = repository.aggregateDemandByCity()
+    fun demandByCity(): List<CityWaitlistDemandDto> =
+        repository.aggregateDemandByCity(PageRequest.of(0, MAX_DEMAND_CITIES))
 
     private fun normalizeCity(cityName: String): String {
         val normalized = cityName.trim().replace(WHITESPACE, " ")

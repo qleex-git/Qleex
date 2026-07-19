@@ -2,6 +2,7 @@ package com.qleex.citywaitlist.repository
 
 import com.qleex.citywaitlist.dto.CityWaitlistDemandDto
 import com.qleex.citywaitlist.entity.CityWaitlistSubscription
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
@@ -54,5 +55,5 @@ interface CityWaitlistSubscriptionRepository : JpaRepository<CityWaitlistSubscri
         ORDER BY COUNT(s) DESC, MAX(s.createdAt) DESC
         """,
     )
-    fun aggregateDemandByCity(): List<CityWaitlistDemandDto>
+    fun aggregateDemandByCity(pageable: Pageable): List<CityWaitlistDemandDto>
 }

@@ -17,8 +17,10 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.springframework.dao.DataIntegrityViolationException
 import java.time.Instant
 import java.util.UUID
 
@@ -106,12 +108,44 @@ class CityWaitlistServiceTest {
     }
 
     @Test
+    fun `authenticated subscribe recovers idempotently when a concurrent insert wins the race`() {
+        val winner = CityWaitlistSubscription(userId = userId, cityName = "Казань", citySlug = "kazan", query = null)
+        setId(winner, rowId)
+        // Pre-check misses; the cap is fine; our insert LOSES the unique race (@Transactional was
+        // removed so the failed insert can't poison this connection); the recovery read then finds
+        // the row the winner committed and we return it idempotently instead of a 500.
+        whenever(repository.findAuthedMatch(eq(userId), any(), any()))
+            .thenReturn(null)
+            .thenReturn(winner)
+        whenever(repository.countByUserId(userId)).thenReturn(0L)
+        whenever(repository.saveAndFlush(any<CityWaitlistSubscription>()))
+            .thenThrow(DataIntegrityViolationException("uq_city_waitlist_authed"))
+
+        val dto = service.subscribe(userId = userId, cityName = "Казань", citySlug = null, query = null)
+
+        assertEquals(rowId, dto.id)
+        verify(repository, times(2)).findAuthedMatch(eq(userId), any(), any())
+    }
+
+    @Test
+    fun `authenticated subscribe surfaces a business error if the race recovery still finds nothing`() {
+        whenever(repository.findAuthedMatch(eq(userId), any(), any())).thenReturn(null)
+        whenever(repository.countByUserId(userId)).thenReturn(0L)
+        whenever(repository.saveAndFlush(any<CityWaitlistSubscription>()))
+            .thenThrow(DataIntegrityViolationException("uq_city_waitlist_authed"))
+
+        assertThrows(BusinessRuleException::class.java) {
+            service.subscribe(userId = userId, cityName = "Казань", citySlug = null, query = null)
+        }
+    }
+
+    @Test
     fun `demandByCity delegates to the aggregate query`() {
         val rows = listOf(
             CityWaitlistDemandDto("Казань", "kazan", 12L, Instant.parse("2026-07-18T10:00:00Z")),
             CityWaitlistDemandDto("Сочи", "sochi", 3L, Instant.parse("2026-07-17T10:00:00Z")),
         )
-        whenever(repository.aggregateDemandByCity()).thenReturn(rows)
+        whenever(repository.aggregateDemandByCity(any())).thenReturn(rows)
 
         assertEquals(rows, service.demandByCity())
     }
