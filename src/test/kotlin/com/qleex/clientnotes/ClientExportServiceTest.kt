@@ -257,4 +257,38 @@ class ClientExportServiceTest {
         // everyone's contacts.
         assertThrows<BusinessRuleException> { service.exportFullXlsx(masterUser) }
     }
+
+    /**
+     * Regression: the formula guard fired on a leading `+`, so every exported phone became `'+7…` —
+     * neither a working phone nor something our own importer can read back.
+     */
+    @Test
+    fun `xlsx export does not mangle phone numbers with the formula guard`() {
+        whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(testMasterProfile())
+        whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
+        whenever(valueOps.setIfAbsent(any(), any(), any<Duration>())).thenReturn(true)
+        whenever(clientCrmAssembler.exportClientList(eq(masterId), any())).thenReturn(
+            listOf(
+                ClientExportRow(
+                    clientId = clientId1, clientName = "=SUM(A1)", tags = emptyList(), segment = null,
+                    totalVisits = 0, lastVisitAt = null, birthday = null, internalRating = null, note = null,
+                ),
+            ),
+        )
+        val identity = com.qleex.users.entity.UserAuthIdentity(
+            user = testUser(id = clientId1, role = com.qleex.users.enums.Role.CLIENT),
+            provider = AuthProvider.PHONE,
+            providerUserId = "+79001112233",
+        )
+        whenever(userAuthIdentityRepository.findAllByUserIdIn(any())).thenReturn(listOf(identity))
+        whenever(clientVisitExportRepository.findVisitsForExport(eq(masterId), any())).thenReturn(emptyList())
+
+        val bytes = service.exportFullXlsx(masterUser)
+
+        org.apache.poi.xssf.usermodel.XSSFWorkbook(java.io.ByteArrayInputStream(bytes)).use { wb ->
+            val row = wb.getSheet("Клиенты").getRow(1)
+            assertEquals("+79001112233", row.getCell(1).stringCellValue) // untouched
+            assertEquals("\'=SUM(A1)", row.getCell(0).stringCellValue) // still neutralised
+        }
+    }
 }

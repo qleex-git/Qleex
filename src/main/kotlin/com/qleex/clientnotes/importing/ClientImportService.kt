@@ -195,6 +195,13 @@ class ClientImportService(
             throw BusinessRuleException("Этот импорт уже обрабатывается или уже выполнен")
         }
 
+        // The stub cap is enforced by StubClientFactory THROWING, and commit() is one transaction:
+        // hitting it on row 340 of 500 would roll back the 339 clients already created plus every
+        // tag and enrichment in this batch. Refuse up front instead, before anything is written —
+        // the preview warns about this, but a master can proceed past a warning, and the headroom
+        // can also be eaten between preview and commit by a walk-in or a second import.
+        requireStubHeadroom(masterId, parsed.rows, options)
+
         val batch = importBatchRepository.save(
             ImportBatch(masterId = masterId, source = parsed.format, mode = options.mode),
         )
@@ -512,8 +519,11 @@ class ClientImportService(
 
     /**
      * Name-only rows become STUB clients, and [StubClientFactory] enforces a per-master cap by
-     * THROWING — which, inside the single commit transaction, discards the entire import. The master
-     * must learn that here, while it still costs them nothing.
+     * THROWING — which, inside the single commit transaction, would discard the entire import.
+     *
+     * This is the PREVIEW half: it tells the master before they spend time on the file. The commit
+     * re-checks independently ([requireStubHeadroom]), because a warning can be ignored and the
+     * headroom can be consumed between the two calls.
      */
     private fun buildWarnings(
         masterId: UUID,
@@ -535,6 +545,30 @@ class ClientImportService(
         return listOf(
             "В файле $newStubs клиентов без телефона, а добавить можно ещё $room (лимит $cap). " +
                 "Импорт не будет выполнен — укажите телефоны или импортируйте файл частями.",
+        )
+    }
+
+    /**
+     * Refuse a commit that cannot fit, BEFORE writing anything. Counts only the rows that will
+     * actually become stubs — excluded rows and rows with a phone are not stubs.
+     */
+    private fun requireStubHeadroom(masterId: UUID, rows: List<ParsedClientRow>, options: ImportOptions) {
+        if (options.mode == ImportMode.VISITS) return // this mode creates no clients at all
+
+        val newStubs = rows.count { r ->
+            !options.isExcluded(r.rowNumber) && r.usable && r.phoneE164 == null
+        }
+        if (newStubs == 0) return
+
+        val cap = stubContactProperties.maxActiveStubsPerMaster
+        val active = userRepository
+            .countByCreatedByMasterIdAndContactKindAndMergedIntoUserIdIsNull(masterId, ContactKind.STUB)
+        val room = (cap - active).coerceAtLeast(0)
+        if (newStubs <= room) return
+
+        throw BusinessRuleException(
+            "В файле $newStubs клиентов без телефона, а добавить можно ещё $room (лимит $cap). " +
+                "Снимите лишние строки, укажите телефоны или импортируйте частями.",
         )
     }
 

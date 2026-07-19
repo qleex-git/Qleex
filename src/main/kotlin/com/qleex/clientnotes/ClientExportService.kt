@@ -44,6 +44,7 @@ class ClientExportService(
         /** Rows kept in memory by the streaming workbook; the rest are flushed to a temp file. */
         private const val ROW_WINDOW = 200
         private val FORMULA_TRIGGERS = charArrayOf('=', '+', '-', '@', '\t', '\r')
+        private val PHONE_LIKE = Regex("^\\+?[0-9 ()\\-]+$")
 
         val CLIENT_HEADERS = listOf(
             "Имя", "Телефон", "Email", "Теги", "Сегмент", "Визитов", "Последний визит", "ДР",
@@ -215,9 +216,17 @@ class ClientExportService(
         }
     }
 
-    /** Same trigger set as [CsvSanitizer], minus the quoting that only a CSV needs. */
-    private fun neutralize(value: String): String =
-        if (value.isNotEmpty() && value[0] in FORMULA_TRIGGERS) "'" + value else value
+    /**
+     * Same trigger set as [CsvSanitizer], minus the quoting that only a CSV needs — and minus the
+     * false positive that matters most here: a phone number legitimately starts with `+`, so the
+     * naive guard turned every exported phone into `'+7…`, which is neither a working phone nor
+     * re-importable. Plain phone/number text is left alone.
+     */
+    private fun neutralize(value: String): String {
+        if (value.isEmpty() || value[0] !in FORMULA_TRIGGERS) return value
+        if (PHONE_LIKE.matches(value)) return value
+        return "'" + value
+    }
 
     /**
      * Kopecks → a human amount. Whole rubles stay whole (every price in this system normally is);
