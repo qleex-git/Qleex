@@ -55,9 +55,14 @@ class ClientImportController(
         @AuthenticationPrincipal user: User,
         @RequestParam("file") file: MultipartFile,
         @RequestParam(name = "mapping", required = false) mapping: String?,
+        @RequestParam(name = "options", required = false) options: String?,
     ): ResponseEntity<ApiResponse<ImportInspectDto>> {
         if (file.isEmpty) throw BusinessRuleException("Файл не выбран")
-        return ResponseEntity.ok(ApiResponse.success(clientImportInspector.inspect(file.bytes, parseMapping(mapping))))
+        return ResponseEntity.ok(
+            ApiResponse.success(
+                clientImportInspector.inspect(file.bytes, parseMapping(mapping), parseOptions(options).mode),
+            ),
+        )
     }
 
     @PostMapping("/preview", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])

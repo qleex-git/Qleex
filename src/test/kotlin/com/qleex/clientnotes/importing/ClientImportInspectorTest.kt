@@ -2,6 +2,7 @@ package com.qleex.clientnotes.importing
 
 import com.qleex.clientnotes.importing.dto.ImportMapping
 import com.qleex.clientnotes.importing.enums.ImportColumn
+import com.qleex.clientnotes.importing.enums.ImportMode
 import com.qleex.clientnotes.importing.enums.ImportSource
 import com.qleex.common.exception.BusinessRuleException
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -75,6 +76,36 @@ class ClientImportInspectorTest {
         assertEquals(null, res.columns[2].autoMapped)
     }
 
+    /**
+     * A VISITS file ties a row to a client by PHONE only — there is no name lookup in that path — so
+     * offering «Имя»/«Пол»/«Категории» would let the master map columns the write path throws away,
+     * and a name-only mapping would pass validation and then skip every single row.
+     */
+    @Test
+    fun `VISITS mode offers only the fields that mode can use`() {
+        val csv = "Телефон;Дата визита;Услуга;Сумма\n+79001112233;15.03.2026;Стрижка;2500"
+        val res = inspector().inspect(csv.toByteArray(), null, ImportMode.VISITS)
+
+        assertEquals(
+            listOf(ImportColumn.PHONE, ImportColumn.VISIT_DATE, ImportColumn.SERVICE, ImportColumn.SPEND),
+            res.fields.map { it.value },
+        )
+        assertEquals(ImportMode.VISITS, res.mode)
+        assertTrue(res.mappable)
+    }
+
+    @Test
+    fun `VISITS mode is not mappable when only a name was recognised`() {
+        val res = inspector().inspect("Имя;Комментарий\nАнна;тест".toByteArray(), null, ImportMode.VISITS)
+        assertFalse(res.mappable) // a name cannot find a client in this mode
+    }
+
+    @Test
+    fun `CLIENTS mode does not offer the visit-only service field`() {
+        val res = inspector().inspect("Имя;Телефон\nАнна;+79001112233".toByteArray())
+        assertTrue(res.fields.none { it.value == ImportColumn.SERVICE })
+    }
+
     @Test
     fun `vCard reports that there is nothing to map`() {
         val vcf = "BEGIN:VCARD\nVERSION:3.0\nFN:Анна\nTEL:+79001234567\nEND:VCARD\n"
@@ -87,7 +118,7 @@ class ClientImportInspectorTest {
     @Test
     fun `exposes the selectable fields so the UI does not hardcode them`() {
         val res = inspector().inspect("Имя;Телефон\nАнна;+79001234567".toByteArray())
-        assertEquals(ImportColumn.entries.size, res.fields.size)
+        assertEquals(ImportColumn.entries.size - 1, res.fields.size) // SERVICE is visits-only
         assertTrue(res.fields.all { it.label.isNotBlank() })
     }
 

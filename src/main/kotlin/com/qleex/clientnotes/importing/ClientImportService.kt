@@ -195,7 +195,9 @@ class ClientImportService(
             throw BusinessRuleException("Этот импорт уже обрабатывается или уже выполнен")
         }
 
-        val batch = importBatchRepository.save(ImportBatch(masterId = masterId, source = parsed.format))
+        val batch = importBatchRepository.save(
+            ImportBatch(masterId = masterId, source = parsed.format, mode = options.mode),
+        )
         val batchId = requireNotNull(batch.id)
 
         if (options.mode == ImportMode.VISITS) {
@@ -390,6 +392,20 @@ class ClientImportService(
         var skippedDuplicate = 0
         var skippedNoClient = 0
 
+        // A CLIENTS import writes ONE aggregate row per client («Импортированная история», total
+        // spend). Real per-visit rows describe that same history in detail, so keeping both would
+        // double the client's spend and visit count in the CRM — client_visit_unified simply SUMs
+        // them. The detailed version wins; the placeholder goes.
+        val supersededClients = parsed.rows.asSequence()
+            .mapNotNull { r -> r.phoneE164?.let { existing[it] } }
+            .distinct()
+            .toList()
+        val aggregatesReplaced = if (supersededClients.isEmpty()) {
+            0
+        } else {
+            importedVisitRepository.deleteAggregates(masterId, supersededClients, AGGREGATE_LABEL_PREFIX)
+        }
+
         for (r in parsed.rows) {
             val clientId = r.phoneE164?.let { existing[it] }
             val startsAt = r.lastVisitAt?.atStartOfDay(ZoneOffset.UTC)?.toInstant()
@@ -421,15 +437,26 @@ class ClientImportService(
                     "masterId" to masterId.toString(), "visitsCreated" to visitsCreated.toString(),
                     "skippedDuplicate" to skippedDuplicate.toString(),
                     "skippedNoClient" to skippedNoClient.toString(),
+                    "aggregatesReplaced" to aggregatesReplaced.toString(),
                     "consentConfirmed" to "true", "fileSha256" to sha256Hex(bytes),
                 ),
             ),
         )
+        batchRepositoryUpdateCount(batchId, visitsCreated)
         return ImportResultDto(
             batchId = batchId, created = 0, linked = 0, skippedExistingAccount = 0,
             skippedDuplicateInFile = skippedDuplicate, skippedEmpty = skippedNoClient,
             visitsCreated = visitsCreated, mode = ImportMode.VISITS,
+            aggregatesReplaced = aggregatesReplaced,
         )
+    }
+
+    /** Keep import_batch.created_count meaningful for VISITS batches too (it counts what was made). */
+    private fun batchRepositoryUpdateCount(batchId: UUID, count: Int) {
+        importBatchRepository.findById(batchId).ifPresent {
+            it.createdCount = count
+            importBatchRepository.save(it)
+        }
     }
 
     /** A visit needs a label; an untitled row is still real history, so it gets a neutral one. */
@@ -440,16 +467,9 @@ class ClientImportService(
             emptySet()
         } else {
             importedVisitRepository.findVisitKeys(masterId, clientIds)
-                .map { VisitKey(it[0] as UUID, toInstant(it[1]), it[2] as String) }
+                .map { VisitKey(it[0] as UUID, Instant.ofEpochMilli((it[1] as Number).toLong()), it[2] as String) }
                 .toSet()
         }
-
-    private fun toInstant(value: Any): Instant = when (value) {
-        is Instant -> value
-        is java.sql.Timestamp -> value.toInstant()
-        is java.time.OffsetDateTime -> value.toInstant()
-        else -> Instant.parse(value.toString())
-    }
 
     /**
      * Fuzzy name matches for the whole file in ONE query. Names are joined with a control character
@@ -462,7 +482,9 @@ class ClientImportService(
         if (distinct.isEmpty()) return emptyMap()
 
         return importDedupRepository
-            .findSimilarClientNames(masterId, distinct.joinToString(FUZZY_SEPARATOR), FUZZY_SEPARATOR, FUZZY_THRESHOLD)
+            .findSimilarClientNames(
+                masterId, distinct.joinToString(FUZZY_SEPARATOR), FUZZY_SEPARATOR, FUZZY_THRESHOLD, MAX_FUZZY_ROWS,
+            )
             .groupBy { it[0] as String }
             .mapValues { (_, matches) ->
                 // Best match wins — the master only needs the most convincing candidate.
@@ -532,7 +554,11 @@ class ClientImportService(
             clientNoteService.upsertNote(masterUser, clientId, UpsertClientNoteDto(note = r.note, birthday = r.birthday))
         }
         if (r.lastVisitAt != null || r.spendKopecks != null) {
-            val label = if (r.visitCount != null) "Импортированная история (${r.visitCount} визитов)" else "Импортированная история"
+            val label = if (r.visitCount != null) {
+                "$AGGREGATE_LABEL_PREFIX (${r.visitCount} визитов)"
+            } else {
+                AGGREGATE_LABEL_PREFIX
+            }
             importedVisitRepository.save(
                 ImportedVisit(
                     masterId = masterId, clientId = clientId, serviceName = label,
@@ -561,13 +587,20 @@ class ClientImportService(
             return ImportRevertResultDto(batchId, deleted = 0, skipped = userRepository.countByImportBatchId(batchId).toInt(), alreadyReverted = true)
         }
 
-        // VISITS batches create no clients, so the client DELETE below would report 0 and leave the
-        // imported history in place — a revert that reverts nothing. Visits are always this batch's
-        // own rows, so they go unconditionally.
-        val deletedVisits = em.createNativeQuery("DELETE FROM imported_visit WHERE import_batch_id = :batchId")
-            .setParameter("batchId", batchId)
-            .executeUpdate()
-        val deleted = em.createNativeQuery(REVERT_DELETE_SQL).setParameter("batchId", batchId).executeUpdate() + deletedVisits
+        // A VISITS batch creates no clients, so the client DELETE below would report 0 and leave the
+        // imported history in place — a revert that reverts nothing.
+        //
+        // A CLIENTS batch is the opposite case: deleting its visits here would ALSO strip the history
+        // of survivors — clients kept precisely because the master has used them since the import.
+        // Their rows are removed by the FK cascade if and only if the client itself is deleted.
+        val deletedVisits = if (batch.mode == ImportMode.VISITS) {
+            em.createNativeQuery("DELETE FROM imported_visit WHERE import_batch_id = :batchId")
+                .setParameter("batchId", batchId)
+                .executeUpdate()
+        } else {
+            0
+        }
+        val deleted = em.createNativeQuery(REVERT_DELETE_SQL).setParameter("batchId", batchId).executeUpdate()
         // Survivors (still tagged with this batch) are the clients kept because of post-import activity.
         val skipped = userRepository.countByImportBatchId(batchId).toInt()
 
@@ -576,10 +609,13 @@ class ClientImportService(
         auditService.log(
             "CLIENT_BASE_IMPORT_REVERTED", masterUser.id, "IMPORT_BATCH", batchId.toString(),
             objectMapper.writeValueAsString(
-                mapOf("masterId" to masterId.toString(), "deleted" to deleted.toString(), "skipped" to skipped.toString()),
+                mapOf(
+                    "masterId" to masterId.toString(), "deleted" to deleted.toString(),
+                    "skipped" to skipped.toString(), "visitsDeleted" to deletedVisits.toString(),
+                ),
             ),
         )
-        return ImportRevertResultDto(batchId, deleted, skipped, alreadyReverted = false)
+        return ImportRevertResultDto(batchId, deleted, skipped, alreadyReverted = false, visitsDeleted = deletedVisits)
     }
 
     private companion object {
@@ -588,6 +624,10 @@ class ClientImportService(
         const val FUZZY_THRESHOLD = 0.45
         const val FUZZY_SEPARATOR = "\u0001" // never occurs in a name
         const val MAX_FUZZY_NAMES = 2_000
+        const val MAX_FUZZY_ROWS = 10_000
+        /** Prefix of the synthetic aggregate row a CLIENTS import writes; see attachHistory. */
+        const val AGGREGATE_LABEL_PREFIX = "Импортированная история"
+
 
         // Delete import-created clients UNTOUCHED since the import. Every client_id table is guarded
         // (NOT EXISTS) so the DELETE never violates a RESTRICT/NO-ACTION FK (bookings, client_packages,

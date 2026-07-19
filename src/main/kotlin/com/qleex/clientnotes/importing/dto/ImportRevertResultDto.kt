@@ -13,4 +13,9 @@ data class ImportRevertResultDto(
     val deleted: Int,
     val skipped: Int,
     val alreadyReverted: Boolean,
+    /**
+     * Imported visits removed. Kept SEPARATE from [deleted] (clients): summing them would report
+     * "удалено 14" for an import that removed 2 clients, and a VISITS batch deletes no clients at all.
+     */
+    val visitsDeleted: Int = 0,
 )

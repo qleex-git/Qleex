@@ -94,6 +94,10 @@ interface ImportDedupRepository : Repository<User, UUID> {
      * filter then applies OUR threshold rather than the session-wide `pg_trgm.similarity_threshold`.
      * Scoped and tombstone-excluded exactly like the other dedup queries.
      *
+     * Bounded by [maxRows]: this is a JOIN between the file's names and the master's base, so a big
+     * file against a big base is a cross product. The preview only needs the best match per name, and
+     * a hint that misses a few rows is far better than a preview that stalls.
+     *
      * Returns rows of [queryName, clientId, existingName, similarity].
      */
     @Query(
@@ -110,6 +114,7 @@ interface ImportDedupRepository : Repository<User, UUID> {
                   OR EXISTS (SELECT 1 FROM bookings b WHERE b.master_id = :masterId AND b.client_id = u.id))
             WHERE similarity(LOWER(u.name), n.q) >= :threshold
               AND LOWER(u.name) <> n.q
+            LIMIT :maxRows
         """,
     )
     fun findSimilarClientNames(
@@ -117,5 +122,6 @@ interface ImportDedupRepository : Repository<User, UUID> {
         @Param("names") names: String,
         @Param("separator") separator: String,
         @Param("threshold") threshold: Double,
+        @Param("maxRows") maxRows: Int,
     ): List<Array<Any>>
 }

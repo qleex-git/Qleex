@@ -1,5 +1,6 @@
 package com.qleex.clientnotes.importing.entity
 
+import com.qleex.clientnotes.importing.enums.ImportMode
 import com.qleex.clientnotes.importing.enums.ImportSource
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
@@ -26,6 +27,11 @@ class ImportBatch(
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, updatable = false)
     val source: ImportSource,
+
+    /** What this batch imported — decides how a revert must undo it (see V75). */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, updatable = false)
+    val mode: ImportMode = ImportMode.CLIENTS,
 
     @Column(name = "created_count", nullable = false)
     var createdCount: Int = 0,

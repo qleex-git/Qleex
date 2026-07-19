@@ -6,6 +6,7 @@ import com.qleex.clientnotes.importing.dto.ImportMapping
 import com.qleex.clientnotes.importing.dto.InspectColumnDto
 import com.qleex.clientnotes.importing.dto.InspectSheetDto
 import com.qleex.clientnotes.importing.enums.ImportColumn
+import com.qleex.clientnotes.importing.enums.ImportMode
 import com.qleex.clientnotes.importing.enums.ImportSource
 import com.qleex.common.exception.BusinessRuleException
 import org.springframework.stereotype.Service
@@ -29,7 +30,11 @@ class ClientImportInspector(
     private val importProperties: ImportProperties,
 ) {
 
-    fun inspect(bytes: ByteArray, mapping: ImportMapping? = null): ImportInspectDto {
+    fun inspect(
+        bytes: ByteArray,
+        mapping: ImportMapping? = null,
+        mode: ImportMode = ImportMode.CLIENTS,
+    ): ImportInspectDto {
         if (!importProperties.enabled) throw BusinessRuleException("Импорт клиентов отключён")
 
         val format = clientFileParser.detectFormat(bytes)
@@ -93,9 +98,12 @@ class ClientImportInspector(
             headerRowCandidates = HeaderMatcher.headerRowCandidates(grid),
             columns = columns.map { it.copy(autoMapped = autoMapping[it.index]) },
             autoMapping = autoMapping,
-            fields = ImportColumn.entries.map { ImportFieldDto(it, it.label) },
-            mappable = ImportColumn.IDENTIFYING.any { it in autoMapping.values },
+            fields = fieldsFor(mode),
+            // In VISITS mode a row is tied to a client by PHONE only — there is no name lookup — so a
+            // name-only mapping would map cleanly and then skip every single row.
+            mappable = identifyingFor(mode).any { it in autoMapping.values },
             columnMappingSupported = true,
+            mode = mode,
         )
     }
 
@@ -108,10 +116,29 @@ class ClientImportInspector(
         headerRowCandidates = emptyList(),
         columns = emptyList(),
         autoMapping = emptyMap(),
-        fields = ImportColumn.entries.map { ImportFieldDto(it, it.label) },
+        fields = fieldsFor(ImportMode.CLIENTS),
         mappable = true,
         columnMappingSupported = false,
     )
+
+    /**
+     * Only the fields the chosen mode can actually USE. Offering «Пол» or «Категории» for a visit
+     * history would let the master map columns the VISITS write path throws away without a word.
+     */
+    private fun fieldsFor(mode: ImportMode): List<ImportFieldDto> =
+        columnsFor(mode).map { ImportFieldDto(it, it.label) }
+
+    private fun columnsFor(mode: ImportMode): List<ImportColumn> = when (mode) {
+        ImportMode.VISITS -> listOf(
+            ImportColumn.PHONE, ImportColumn.VISIT_DATE, ImportColumn.SERVICE, ImportColumn.SPEND,
+        )
+        ImportMode.CLIENTS -> ImportColumn.entries.filter { it != ImportColumn.SERVICE }
+    }
+
+    private fun identifyingFor(mode: ImportMode): Set<ImportColumn> = when (mode) {
+        ImportMode.VISITS -> setOf(ImportColumn.PHONE)
+        ImportMode.CLIENTS -> ImportColumn.IDENTIFYING
+    }
 
     private companion object {
         const val SAMPLES_PER_COLUMN = 3

@@ -23,5 +23,10 @@ data class ImportResultDto(
     val tagsSkippedByCap: List<String> = emptyList(),
     // Phase 3 — VISITS mode.
     val visitsCreated: Int = 0,
+    /**
+     * Aggregate «Импортированная история» rows replaced by the detailed visits in this import.
+     * Reported so the numbers in the CRM changing is explainable rather than mysterious.
+     */
+    val aggregatesReplaced: Int = 0,
     val mode: ImportMode = ImportMode.CLIENTS,
 )

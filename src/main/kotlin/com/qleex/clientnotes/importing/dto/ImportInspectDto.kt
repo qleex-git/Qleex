@@ -1,6 +1,7 @@
 package com.qleex.clientnotes.importing.dto
 
 import com.qleex.clientnotes.importing.enums.ImportColumn
+import com.qleex.clientnotes.importing.enums.ImportMode
 import com.qleex.clientnotes.importing.enums.ImportSource
 
 /** One sheet of an uploaded workbook (xlsx only). */
@@ -45,4 +46,6 @@ data class ImportInspectDto(
     val mappable: Boolean,
     /** vCard carries no columns — the wizard skips straight to preview. */
     val columnMappingSupported: Boolean,
+    /** Echoes the mode this shape was read for; [fields] is filtered to what that mode can use. */
+    val mode: ImportMode = ImportMode.CLIENTS,
 )

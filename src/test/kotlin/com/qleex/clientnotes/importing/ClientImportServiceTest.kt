@@ -126,7 +126,7 @@ class ClientImportServiceTest {
             listOf(
                 arrayOf<Any>(
                     existingClientId,
-                    java.time.LocalDate.of(2026, 3, 15).atStartOfDay(java.time.ZoneOffset.UTC).toInstant(),
+                    java.time.LocalDate.of(2026, 3, 15).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(),
                     "Стрижка",
                 ),
             ),
@@ -169,7 +169,7 @@ class ClientImportServiceTest {
             listOf(
                 arrayOf<Any>(
                     existingClientId,
-                    java.time.LocalDate.of(2026, 3, 15).atStartOfDay(java.time.ZoneOffset.UTC).toInstant(),
+                    java.time.LocalDate.of(2026, 3, 15).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(),
                     "Стрижка",
                 ),
             ),
@@ -187,11 +187,39 @@ class ClientImportServiceTest {
         assertEquals(1, result.skippedDuplicateInFile)
     }
 
+    /**
+     * The two modes describe the SAME history at different resolutions: a CLIENTS import writes one
+     * aggregate row («Импортированная история», total spend), a VISITS import writes the real visits.
+     * client_visit_unified just SUMs whatever is there, so keeping both doubles the client's spend
+     * and visit count in the CRM. The detailed version must supersede the placeholder.
+     */
+    @Test
+    fun `VISITS commit replaces the aggregate history row so spend is not double-counted`() {
+        stubVisitsClient()
+        whenever(importedVisitRepository.findVisitKeys(eq(masterId), any())).thenReturn(emptyList())
+        whenever(importedVisitRepository.deleteAggregates(eq(masterId), any(), any())).thenReturn(1)
+        stubRedisAcquire(true)
+        whenever(importBatchRepository.save(any<ImportBatch>())).thenAnswer {
+            val b = it.arguments[0] as ImportBatch
+            ImportBatch(masterId = b.masterId, source = b.source, mode = b.mode, createdCount = b.createdCount, id = b.id ?: batchId)
+        }
+        whenever(importedVisitRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        val result = service().commit(masterUser, visitsCsv, "supersede-key", true, null, ImportOptions(mode = ImportMode.VISITS))
+
+        assertEquals(1, result.aggregatesReplaced)
+        verify(importedVisitRepository).deleteAggregates(
+            eq(masterId),
+            argThat { contains(existingClientId) },
+            eq("Импортированная история"),
+        )
+    }
+
     @Test
     fun `preview surfaces a fuzzy name match as a hint, never as a link`() {
         whenever(importDedupRepository.findExistingClientPhones(eq(masterId), any())).thenReturn(emptyList())
         whenever(importDedupRepository.findExistingClientNames(eq(masterId), any())).thenReturn(emptyList())
-        whenever(importDedupRepository.findSimilarClientNames(eq(masterId), any(), any(), any()))
+        whenever(importDedupRepository.findSimilarClientNames(eq(masterId), any(), any(), any(), any()))
             .thenReturn(listOf(arrayOf<Any>("маша к", existingClientId, "Мария Кузнецова", 0.55)))
 
         val preview = service().preview(masterUser, "name,phone\nМаша К,+79001119999".toByteArray())
@@ -437,6 +465,55 @@ class ClientImportServiceTest {
     }
 
     // ───────────────────────── revert ─────────────────────────
+
+    /**
+     * A CLIENTS revert keeps clients the master has used since the import — and their imported
+     * history must survive with them. Blanket-deleting the batch's visits would strip exactly the
+     * clients the survivor guard exists to protect.
+     */
+    @Test
+    fun `revert of a CLIENTS batch does not touch imported visits`() {
+        val batch = ImportBatch(masterId = masterId, source = ImportSource.CSV, mode = ImportMode.CLIENTS, id = batchId)
+        whenever(importBatchRepository.findByIdAndMasterId(batchId, masterId)).thenReturn(batch)
+        whenever(userRepository.countByImportBatchId(batchId)).thenReturn(3L)
+        val query = org.mockito.kotlin.mock<jakarta.persistence.Query>()
+        whenever(query.setParameter(org.mockito.kotlin.eq("batchId"), any())).thenReturn(query)
+        whenever(query.executeUpdate()).thenReturn(7)
+        val em = org.mockito.kotlin.mock<jakarta.persistence.EntityManager>()
+        whenever(em.createNativeQuery(any<String>())).thenReturn(query)
+        val svc = service()
+        val f = ClientImportService::class.java.getDeclaredField("em").apply { isAccessible = true }
+        f.set(svc, em)
+
+        val result = svc.revertBatch(masterUser, batchId)
+
+        assertEquals(0, result.visitsDeleted)
+        // Match the STATEMENT, not the table name: REVERT_DELETE_SQL legitimately mentions
+        // imported_visit inside its NOT EXISTS survivor guards.
+        verify(em, org.mockito.kotlin.never()).createNativeQuery(
+            argThat<String> { contains("DELETE FROM imported_visit") },
+        )
+        assertEquals(7, result.deleted)
+    }
+
+    @Test
+    fun `revert of a VISITS batch removes the visits it created`() {
+        val batch = ImportBatch(masterId = masterId, source = ImportSource.CSV, mode = ImportMode.VISITS, id = batchId)
+        whenever(importBatchRepository.findByIdAndMasterId(batchId, masterId)).thenReturn(batch)
+        whenever(userRepository.countByImportBatchId(batchId)).thenReturn(0L)
+        val query = org.mockito.kotlin.mock<jakarta.persistence.Query>()
+        whenever(query.setParameter(org.mockito.kotlin.eq("batchId"), any())).thenReturn(query)
+        whenever(query.executeUpdate()).thenReturn(5)
+        val em = org.mockito.kotlin.mock<jakarta.persistence.EntityManager>()
+        whenever(em.createNativeQuery(any<String>())).thenReturn(query)
+        val svc = service()
+        ClientImportService::class.java.getDeclaredField("em").apply { isAccessible = true }.set(svc, em)
+
+        val result = svc.revertBatch(masterUser, batchId)
+
+        assertEquals(5, result.visitsDeleted)
+        verify(em).createNativeQuery(argThat<String> { contains("DELETE FROM imported_visit") })
+    }
 
     @Test
     fun `revertBatch throws when the import flag is OFF`() {
