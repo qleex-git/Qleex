@@ -33,8 +33,8 @@ class WebPushStartupValidator(
         if (vapidKeyService.vapidKeys == null) {
             throw IllegalStateException(
                 "PUSH_WEB_ENABLED=true but the VAPID keypair is missing or invalid. " +
-                    "app.push.web.public-key / private-key must be X509 / PKCS8 base64 " +
-                    "(generate with com.interaso.webpush.VapidKeys.generate()). Every web-push " +
+                    "app.push.web.public-key / private-key must be the raw base64url form from " +
+                    "deploy/scripts/gen-vapid.sh (87-char public, 43-char private). Every web-push " +
                     "send would fail and /api/v1/app/push/vapid-key would 503 so no browser could " +
                     "subscribe. Set VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY in Lockbox, or set " +
                     "PUSH_WEB_ENABLED=false.",

@@ -1,6 +1,5 @@
 package com.qleex.notifications.push
 
-import com.interaso.webpush.VapidKeys
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
@@ -17,8 +16,8 @@ class WebPushStartupValidatorTest {
 
     @Test
     fun `boots when the VAPID keypair is valid`() {
-        val k = VapidKeys.generate()
-        assertDoesNotThrow { validator(k.x509PublicKey, k.pkcs8PrivateKey).validate() }
+        val (publicKey, privateKey) = VapidTestKeys.rawPair()
+        assertDoesNotThrow { validator(publicKey, privateKey).validate() }
     }
 
     @Test

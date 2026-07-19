@@ -8,18 +8,22 @@ import java.util.Base64
 /**
  * Single source of truth for the parsed VAPID keypair.
  *
- * `app.push.web.public-key` / `private-key` hold the **X509 / PKCS8** base64
- * strings — the format `com.interaso.webpush`'s `VapidKeys.create()` accepts
- * (and what its `getX509PublicKey()` / `getPkcs8PrivateKey()` exporters emit).
+ * `app.push.web.public-key` / `private-key` hold the **canonical RFC 8292
+ * raw base64url** form produced by `deploy/scripts/gen-vapid.sh` (and by
+ * `npx web-push generate-vapid-keys`):
+ *   - public  = 87-char base64url of the 65-byte uncompressed P-256 point
+ *               (0x04 ‖ X ‖ Y) — this IS the browser `applicationServerKey`.
+ *   - private = 43-char base64url of the 32-byte raw scalar.
  *
- * The browser, however, cannot use the X509 wrapper: `pushManager.subscribe`
- * requires `applicationServerKey` to be the **raw uncompressed P-256 public
- * point** (65 bytes, base64url) — a different encoding. Returning the stored
- * X509 string straight to the client makes `subscribe()` reject the key, while
- * storing the uncompressed form instead makes the server-side `create()` throw
- * `InvalidKeySpecException`. The two encodings must be decoupled: this service
- * parses the stored keys once and exposes BOTH the [vapidKeys] (for signing)
- * and the browser-facing [applicationServerKeyBase64Url].
+ * This is the format `VapidKeys.fromUncompressedBytes()` accepts — NOT
+ * `VapidKeys.create()`, which expects X509 / PKCS8 wrappers and throws
+ * `InvalidKeySpecException` on the raw form. (An earlier revision used
+ * `create()`, which would have failed against every gen-vapid.sh key.)
+ *
+ * Because the stored public key is already the browser form, the only
+ * subtlety is that it must NOT be double-wrapped; [applicationServerKeyBase64Url]
+ * re-derives it from the parsed key so the value handed to the browser is
+ * always the canonical 65-byte point, regardless of incidental padding.
  */
 @Component
 class VapidKeyService(private val properties: WebPushProperties) {
@@ -33,11 +37,12 @@ class VapidKeyService(private val properties: WebPushProperties) {
         val pub = properties.web.publicKey
         val priv = properties.web.privateKey
         if (pub.isBlank() || priv.isBlank()) return null
-        return runCatching { VapidKeys.create(pub, priv) }
+        return runCatching { VapidKeys.fromUncompressedBytes(pub, priv) }
             .onFailure {
                 log.error(
-                    "Invalid VAPID keys (app.push.web.public-key/private-key must be X509/PKCS8 base64) " +
-                        "— web push disabled: {}",
+                    "Invalid VAPID keys (app.push.web.public-key / private-key must be the raw " +
+                        "base64url form from deploy/scripts/gen-vapid.sh — 87-char public, 43-char " +
+                        "private) — web push disabled: {}",
                     it.message,
                 )
             }
