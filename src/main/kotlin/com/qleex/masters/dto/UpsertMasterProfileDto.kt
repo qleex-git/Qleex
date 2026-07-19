@@ -63,16 +63,5 @@ data class UpsertMasterProfileDto(
      * catalog — visibility keys off moderationStatus, never cityId). Surfaced to
      * admins via the city-requests queue. `city` is still @NotBlank.
      */
-    /**
-     * Nullable on purpose: Boot 4 runs Jackson 3 (tools.jackson) and this project does NOT have the
-     * Jackson-3 Kotlin module on the classpath, so Kotlin default parameter values are NOT applied
-     * during deserialization — an omitted field arrives as `null`. For a non-null `Boolean` that is
-     * an instant 500 ("Cannot map `null` into type `boolean`"), which is exactly what a client
-     * sending only {displayName, city} hits. Read it via `isCityPending`, never directly.
-     * See docs/plans/client-base-portability.md for the underlying module gap.
-     */
-    val cityPending: Boolean? = false,
-) {
-    /** Null (field omitted by the client) means "not pending" — see the property KDoc. */
-    val isCityPending: Boolean get() = cityPending == true
-}
+    val cityPending: Boolean = false,
+)

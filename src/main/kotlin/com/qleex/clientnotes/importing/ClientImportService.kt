@@ -184,7 +184,7 @@ class ClientImportService(
         // ticked the box) — per-row creation would re-query for every repeated category name.
         val master = masterProfileRepository.findByUserId(requireNotNull(masterUser.id))
             ?: throw NotFoundException("Профиль мастера не найден")
-        val resolvedTags = importTagWriter.resolve(master, parsed.rows.flatMap { it.tags }, options.createTagsEnabled)
+        val resolvedTags = importTagWriter.resolve(master, parsed.rows.flatMap { it.tags }, options.createTags)
 
         val seenInFile = HashSet<String>()
         var created = 0
@@ -209,8 +209,8 @@ class ClientImportService(
                     val clientId = requireNotNull(existing[phone])
                     // "Не дополнять существующих" must mean exactly that — tags are client data too,
                     // so they follow the same switch instead of sneaking in behind it.
-                    if (options.updateExistingEnabled) {
-                        if (applyCardFields(masterUser, clientId, r, fillEmptyOnly = !options.overwriteExistingEnabled)) {
+                    if (options.updateExisting) {
+                        if (applyCardFields(masterUser, clientId, r, fillEmptyOnly = !options.overwriteExisting)) {
                             updated++
                         }
                         tagsAssigned += assignRowTags(master, clientId, r, resolvedTags.byLowerName)
