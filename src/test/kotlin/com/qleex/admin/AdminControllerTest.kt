@@ -443,7 +443,7 @@ class AdminControllerTest {
 
     @Test
     fun `GET audit returns paginated list`() {
-        whenever(adminAuditQueryService.listAudit(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
+        whenever(adminAuditQueryService.listAudit(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(AuditPageDto(
                 items = listOf(AuditEventDto.from(sampleAuditEvent(), testUser(role = Role.MASTER).also { it.name = "Анна" })),
                 totalElements = 1,
@@ -461,7 +461,7 @@ class AdminControllerTest {
 
     @Test
     fun `GET audit forwards entityType, entityId and q filters`() {
-        whenever(adminAuditQueryService.listAudit(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
+        whenever(adminAuditQueryService.listAudit(anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(), any(), any(), any(), any()))
             .thenReturn(AuditPageDto(items = emptyList(), totalElements = 0, page = 0, size = 50))
 
         val masterId = "00000000-0000-0000-0000-000000000010"
@@ -471,7 +471,7 @@ class AdminControllerTest {
             .andExpect(status().isOk)
 
         verify(adminAuditQueryService).listAudit(
-            isNull(), isNull(), eq("MASTER_PROFILE"), eq(masterId), isNull(), isNull(), eq("1.2.3.4"), any(), any(), any(), any(),
+            isNull(), isNull(), eq("MASTER_PROFILE"), eq(masterId), isNull(), isNull(), eq("1.2.3.4"), isNull(), isNull(), any(), any(), any(), any(),
         )
     }
 

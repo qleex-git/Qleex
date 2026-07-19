@@ -1,5 +1,6 @@
 package com.qleex.admin
 
+import com.qleex.admin.audit.AuditEventDescriptors
 import com.qleex.admin.audit.AuditEventEnricher
 import com.qleex.admin.dto.AuditPageDto
 import com.qleex.analytics.query.AuditQueries
@@ -30,6 +31,8 @@ class AdminAuditQueryService(
         from: LocalDate?,
         to: LocalDate?,
         q: String?,
+        refKey: String?,
+        refId: String?,
         page: Int,
         size: Int,
         actor: User,
@@ -39,7 +42,13 @@ class AdminAuditQueryService(
             action = "VIEW_AUDIT_LOG", actor = actor, request = request,
             entityType = "AUDIT_LOG", entityId = "list",
         )
-        val result = auditQueries.findFiltered(action, actorId, entityType, entityId, from, to, q, page, size)
+        // A metadata-reference pivot ("all events for this client/service/…") uses the jsonb
+        // containment path; otherwise the standard column filters apply.
+        val result = if (isMetadataRefFilter(refKey, refId)) {
+            auditQueries.findByMetadataRef(refKey!!, refId!!, action, from, to, page, size)
+        } else {
+            auditQueries.findFiltered(action, actorId, entityType, entityId, from, to, q, page, size)
+        }
 
         // Resolve actor display name + role in a single batch query (avoids N+1).
         val actorsById = resolveActors(result.events)
@@ -80,6 +89,12 @@ class AdminAuditQueryService(
         )
         return auditQueries.findForExport(action, actorId, entityType, entityId, from, to, q)
     }
+
+    /** A metadata-ref pivot applies only for a known ref key + a well-formed UUID id. */
+    private fun isMetadataRefFilter(refKey: String?, refId: String?): Boolean =
+        refKey != null && refId != null &&
+            refKey in AuditEventDescriptors.KNOWN_REF_KEYS &&
+            runCatching { UUID.fromString(refId) }.isSuccess
 
     private fun resolveActors(events: List<AuditEvent>): Map<UUID, User> {
         val actorIds = events.mapNotNull { it.actorId }.toSet()

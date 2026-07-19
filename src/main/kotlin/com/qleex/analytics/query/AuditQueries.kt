@@ -59,6 +59,55 @@ class AuditQueries(private val em: EntityManager) {
         )
     }
 
+    /**
+     * "All audit events whose jsonb metadata contains {refKey: refId}" — powers the admin
+     * UI pivot from a resolved reference (clientId / serviceId / masterId / bookingId / a
+     * user id) to every event that mentions that id. Native query so it can use the Postgres
+     * `@>` containment operator, which is backed by idx_audit_events_metadata_gin.
+     *
+     * [refKey] MUST be validated against a whitelist by the caller (it becomes a jsonb key);
+     * [refId] is bound as a plain parameter. Only [action] + date range narrow further — the
+     * other free-text filters don't compose with a reference pivot.
+     */
+    fun findByMetadataRef(
+        refKey: String,
+        refId: String,
+        action: String?,
+        from: LocalDate?,
+        to: LocalDate?,
+        page: Int,
+        size: Int,
+    ): AuditPageResult {
+        val conditions = mutableListOf("metadata @> jsonb_build_object(CAST(:refKey AS text), CAST(:refId AS text))")
+        val params = mutableMapOf<String, Any>("refKey" to refKey, "refId" to refId)
+        if (action != null) {
+            conditions.add("action = :action")
+            params["action"] = action
+        }
+        if (from != null) {
+            conditions.add("created_at >= :fromInstant")
+            params["fromInstant"] = from.atStartOfDay().toInstant(ZoneOffset.UTC)
+        }
+        if (to != null) {
+            conditions.add("created_at < :toInstant")
+            params["toInstant"] = to.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
+        }
+        val where = "WHERE ${conditions.joinToString(" AND ")}"
+
+        val countQuery = em.createNativeQuery("SELECT COUNT(*) FROM audit_events $where")
+        params.forEach { (k, v) -> countQuery.setParameter(k, v) }
+        val totalElements = (countQuery.singleResult as Number).toLong()
+
+        val dataQuery = em.createNativeQuery("SELECT * FROM audit_events $where ORDER BY seq_num DESC", AuditEvent::class.java)
+        params.forEach { (k, v) -> dataQuery.setParameter(k, v) }
+        dataQuery.firstResult = page * size
+        dataQuery.maxResults = size
+        @Suppress("UNCHECKED_CAST")
+        val events = dataQuery.resultList as List<AuditEvent>
+
+        return AuditPageResult(events = events, totalElements = totalElements, page = page, size = size)
+    }
+
     fun findForExport(
         action: String?,
         actorId: UUID?,

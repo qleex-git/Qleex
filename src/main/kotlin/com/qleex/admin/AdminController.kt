@@ -658,13 +658,15 @@ class AdminController(
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
         @RequestParam(required = false) q: String?,
+        @RequestParam(required = false) refKey: String?,
+        @RequestParam(required = false) refId: String?,
         @AuthenticationPrincipal actor: User,
         request: HttpServletRequest,
     ): ResponseEntity<ApiResponse<AuditPageDto>> {
         // Clamp paging so a crafted ?size= can't trigger a heap-busting result-set load.
         val safePage = page.coerceAtLeast(0)
         val safeSize = size.coerceIn(1, 200)
-        val dto = adminAuditQueryService.listAudit(action, actorId, entityType, entityId, from, to, q, safePage, safeSize, actor, request)
+        val dto = adminAuditQueryService.listAudit(action, actorId, entityType, entityId, from, to, q, refKey, refId, safePage, safeSize, actor, request)
         return ResponseEntity.ok(ApiResponse.success(dto))
     }
 
