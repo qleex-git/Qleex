@@ -28,4 +28,7 @@ data class ImportPreviewDto(
     val toSkip: Int,
     val degraded: Int,
     val rows: List<ImportPreviewRowDto>,
+    /** Which sheet / header row the preview actually used — echoed so the UI can show and correct it. */
+    val sheetIndex: Int = 0,
+    val headerRow: Int = 0,
 )

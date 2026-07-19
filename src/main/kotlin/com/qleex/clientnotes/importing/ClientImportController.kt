@@ -1,42 +1,73 @@
 package com.qleex.clientnotes.importing
 
+import com.qleex.clientnotes.importing.dto.ImportInspectDto
+import com.qleex.clientnotes.importing.dto.ImportMapping
 import com.qleex.clientnotes.importing.dto.ImportPreviewDto
 import com.qleex.clientnotes.importing.dto.ImportResultDto
 import com.qleex.clientnotes.importing.dto.ImportRevertResultDto
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ApiResponse
 import com.qleex.users.entity.User
+import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
+import tools.jackson.databind.ObjectMapper
 import java.util.UUID
 
 /**
- * T1.2 — client-base import for masters. First (and currently only) backend multipart endpoint;
- * photos elsewhere go direct-to-S3. Gated behind `app.clients.import.enabled` (checked in the
- * service). The preview is a dry-run — no data is written.
+ * T1.2 — client-base import for masters. The only backend multipart endpoints; photos elsewhere go
+ * direct-to-S3. Gated behind `app.clients.import.enabled` (checked in the services).
+ *
+ * Wizard order: `/template` (optional, when the master has nothing to export) → `/inspect` (read the
+ * file's shape, choose sheet / header row / columns) → `/preview` (dry-run, no writes) → `/commit` →
+ * `/{batchId}/revert`. `/inspect` and `/preview` write nothing.
+ *
+ * The `mapping` form field is the master's explicit reading of the file, as JSON. It is optional
+ * everywhere: omit it and every parser falls back to its automatic guess.
  */
 @RestController
 @RequestMapping("/api/v1/app/masters/me/clients/import")
 @PreAuthorize("hasRole('MASTER')")
 class ClientImportController(
     private val clientImportService: ClientImportService,
+    private val clientImportInspector: ClientImportInspector,
+    private val importTemplateService: ImportTemplateService,
+    private val objectMapper: ObjectMapper,
 ) {
+
+    /**
+     * Read the uploaded file's shape — sheets, header-row candidates, per-column samples and our
+     * automatic guess — so the master can confirm or fix it before anything is parsed for real.
+     */
+    @PostMapping("/inspect", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
+    fun inspect(
+        @AuthenticationPrincipal user: User,
+        @RequestParam("file") file: MultipartFile,
+        @RequestParam(name = "mapping", required = false) mapping: String?,
+    ): ResponseEntity<ApiResponse<ImportInspectDto>> {
+        if (file.isEmpty) throw BusinessRuleException("Файл не выбран")
+        return ResponseEntity.ok(ApiResponse.success(clientImportInspector.inspect(file.bytes, parseMapping(mapping))))
+    }
 
     @PostMapping("/preview", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun preview(
         @AuthenticationPrincipal user: User,
         @RequestParam("file") file: MultipartFile,
+        @RequestParam(name = "mapping", required = false) mapping: String?,
     ): ResponseEntity<ApiResponse<ImportPreviewDto>> {
         if (file.isEmpty) throw BusinessRuleException("Файл не выбран")
-        return ResponseEntity.ok(ApiResponse.success(clientImportService.preview(user, file.bytes)))
+        return ResponseEntity.ok(
+            ApiResponse.success(clientImportService.preview(user, file.bytes, parseMapping(mapping))),
+        )
     }
 
     /**
@@ -54,10 +85,13 @@ class ClientImportController(
         @RequestParam("file") file: MultipartFile,
         @RequestParam("idempotencyKey") idempotencyKey: String,
         @RequestParam(name = "consentConfirmed", defaultValue = "false") consentConfirmed: Boolean,
+        @RequestParam(name = "mapping", required = false) mapping: String?,
     ): ResponseEntity<ApiResponse<ImportResultDto>> {
         if (file.isEmpty) throw BusinessRuleException("Файл не выбран")
         return ResponseEntity.ok(
-            ApiResponse.success(clientImportService.commit(user, file.bytes, idempotencyKey, consentConfirmed)),
+            ApiResponse.success(
+                clientImportService.commit(user, file.bytes, idempotencyKey, consentConfirmed, parseMapping(mapping)),
+            ),
         )
     }
 
@@ -71,4 +105,56 @@ class ClientImportController(
         @PathVariable batchId: UUID,
     ): ResponseEntity<ApiResponse<ImportRevertResultDto>> =
         ResponseEntity.ok(ApiResponse.success(clientImportService.revertBatch(user, batchId)))
+
+    /**
+     * Blank template for masters with nothing to export (a phone book, a paper notebook, or a vendor
+     * that only releases data through support). Not `ApiResponse`-wrapped — it's a file download.
+     */
+    @GetMapping("/template")
+    fun template(
+        @AuthenticationPrincipal user: User,
+        @RequestParam(name = "format", defaultValue = "xlsx") format: String,
+    ): ResponseEntity<ByteArray> {
+        val xlsx = when (format.lowercase()) {
+            "xlsx" -> true
+            "csv" -> false
+            else -> throw BusinessRuleException("Неизвестный формат шаблона")
+        }
+        val body = if (xlsx) importTemplateService.xlsx() else importTemplateService.csv()
+        val filename = if (xlsx) ImportTemplateService.XLSX_FILENAME else ImportTemplateService.CSV_FILENAME
+        val contentType = if (xlsx) XLSX_MEDIA_TYPE else "text/csv; charset=UTF-8"
+
+        return ResponseEntity.ok()
+            .header(HttpHeaders.CONTENT_TYPE, contentType)
+            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"$filename\"")
+            .header(HttpHeaders.CACHE_CONTROL, "no-store, private")
+            .body(body)
+    }
+
+    /**
+     * The mapping arrives as a JSON string in a multipart field (the body itself is the file). A
+     * malformed value is the caller's error, so it becomes a 409 business error rather than a 500.
+     */
+    private fun parseMapping(raw: String?): ImportMapping? {
+        val json = raw?.takeIf { it.isNotBlank() } ?: return null
+        val mapping = try {
+            objectMapper.readValue(json, ImportMapping::class.java)
+        } catch (_: Exception) {
+            throw BusinessRuleException("Некорректное сопоставление колонок")
+        }
+        if (mapping.sheetIndex != null && mapping.sheetIndex !in 0..ImportMapping.MAX_SHEET_INDEX) {
+            throw BusinessRuleException("Некорректный лист")
+        }
+        if (mapping.headerRow != null && mapping.headerRow !in 0..ImportMapping.MAX_HEADER_ROW) {
+            throw BusinessRuleException("Некорректная строка заголовка")
+        }
+        if (mapping.columns != null && mapping.columns.keys.any { it < 0 || it >= CsvClientParser.MAX_COLS }) {
+            throw BusinessRuleException("Некорректный номер колонки")
+        }
+        return mapping
+    }
+
+    private companion object {
+        const val XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    }
 }

@@ -157,7 +157,7 @@ class RateLimitFilter(
                 // T1.1 walk-in + T1.2 client-import both create `users` rows (stubs) and/or buffer
                 // a large multipart body in memory. A Redis blip must NOT uncap mass stub-creation
                 // or a memory-pressure flood from a single IP → fail-CLOSED (503), not fail-open.
-                "walk_in", "csv_import",
+                "walk_in", "csv_import", "csv_import_dryrun",
                 // T2.2 — calendar-sync connect triggers an OUTBOUND fetch to a master-supplied URL
                 // (SSRF-probe surface even with the URL guard). A Redis blip must not uncap probing.
                 "caldav_connect",
@@ -191,7 +191,8 @@ class RateLimitFilter(
     // booking_create   | POST /app/bookings                                    | 5/min   | Booking spam prevention
     // gift_card_check  | /app/gift-cards/check                                 | 5/min   | Gift card enumeration
     // csv_export       | /admin/audit/export                                   | 1/hr    | Resource-intensive export
-    // csv_import       | /app/masters/me/clients/import                        | 10/hr   | Multipart parse + stub creation (fail-closed)
+    // csv_import       | /app/masters/me/clients/import (commit/revert)        | 10/hr   | Multipart parse + stub creation (fail-closed)
+    // csv_import_dryrun| /app/masters/me/clients/import/{inspect,preview}      | 60/hr   | Dry-run parse, no writes (fail-closed)
     // campaign_preview | /admin/email-campaigns/{id}/preview                   | 30/min  | EXISTS-heavy audience query
     // campaign_schedule| /admin/email-campaigns/{id}/schedule                  | 5/hr    | SERIALIZABLE bulk-INSERT
     // analytics        | POST /public/events                                   | 20/min  | Anonymous analytics ingest
@@ -294,9 +295,17 @@ class RateLimitFilter(
             "session_revoke"
         path.startsWith("/api/v1/admin/audit/export") -> "csv_export"
         path == "/api/v1/admin/staff/access-review.csv" -> "csv_export"
-        // T1.2 — client-base import (first backend multipart endpoint). Each call buffers up to 6MB
-        // and parses it. Own tight bucket, fail-CLOSED (SECURITY_CRITICAL) so a Redis blip can't
-        // uncap a memory-pressure flood. Distinct from csv_export (read) — this WRITES.
+        // T1.2 — client-base import (the backend's only multipart endpoints). Each call buffers up to
+        // 10MB and parses it → own tight buckets, fail-CLOSED (SECURITY_CRITICAL) so a Redis blip
+        // can't uncap a memory-pressure flood. Distinct from csv_export (read) — csv_import WRITES.
+        //
+        // Split by cost and effect: the template is a static generated file (no upload at all), and
+        // inspect/preview are dry runs the wizard legitimately repeats while the master fixes the
+        // sheet / header row / column mapping. Keeping all of them in the 10/hr write bucket would
+        // let one careful mapping session exhaust the master's ability to actually import.
+        path == "/api/v1/app/masters/me/clients/import/template" -> "default"
+        path == "/api/v1/app/masters/me/clients/import/inspect" ||
+            path == "/api/v1/app/masters/me/clients/import/preview" -> "csv_import_dryrun"
         path.startsWith("/api/v1/app/masters/me/clients/import") -> "csv_import"
         // T2.2 — calendar-sync connect makes an OUTBOUND fetch to a master-supplied URL → own tight,
         // fail-CLOSED bucket so a Redis blip can't uncap SSRF probing. Manual sync also fetches.
@@ -419,6 +428,10 @@ class RateLimitFilter(
         "caldav_connect" -> CategoryLimit(5, Duration.ofHours(1)) // each connect triggers an outbound fetch
         "caldav_sync" -> CategoryLimit(20, Duration.ofHours(1)) // manual re-sync of a connected calendar
         "csv_import" -> CategoryLimit(10, Duration.ofHours(1)) // heavy multipart parse; a master imports their base rarely
+        // Dry runs (inspect/preview): same parse cost, no writes. The mapping wizard repeats them
+        // while the master corrects the sheet / header row / columns, so a session must not eat the
+        // commit budget — but still capped and fail-closed (each call buffers up to 10MB).
+        "csv_import_dryrun" -> CategoryLimit(60, Duration.ofHours(1))
         // 10/hr matches the plan §9.1 cap. Legitimate "I'm just adding my email"
         // is one request per user per session — the per-IP cap exists to block
         // an attacker spraying targets, not to throttle the honest path.

@@ -1,0 +1,55 @@
+package com.qleex.clientnotes.importing
+
+import com.qleex.clientnotes.importing.enums.ImportColumn
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class ImportTemplateServiceTest {
+
+    private val service = ImportTemplateService()
+    private val csvParser = CsvClientParser()
+    private val xlsxParser = XlsxClientParser(csvParser)
+
+    /**
+     * The template is only useful if OUR OWN importer reads it back perfectly — a template whose
+     * headers drift from [HeaderMatcher] would silently drop columns for every master who used it.
+     */
+    @Test
+    fun `every template header is recognised by the matcher`() {
+        ImportTemplateService.HEADERS.forEach { header ->
+            assertTrue(HeaderMatcher.match(header) != null, "template header not recognised: «$header»")
+        }
+        assertEquals(ImportColumn.entries.size, ImportTemplateService.HEADERS.size)
+    }
+
+    @Test
+    fun `the CSV template round-trips through the parser with the example row intact`() {
+        val res = csvParser.parse(service.csv())
+
+        assertEquals(2, res.totalRows)
+        assertTrue(res.mappedColumns.containsAll(ImportColumn.entries.map { it.name }))
+        val anna = res.rows[0]
+        assertEquals("Анна Петрова", anna.name)
+        assertEquals("+79001234567", anna.phoneE164)
+        assertEquals("anna@example.com", anna.email)
+        assertEquals(12, anna.visitCount)
+        assertEquals(1_500_000L, anna.spendKopecks)
+        // The example must be clean — a template that imports with warnings teaches the wrong format.
+        assertTrue(res.rows.none { it.degraded }, "example rows must parse without issues")
+    }
+
+    @Test
+    fun `the xlsx template round-trips too and carries a help sheet`() {
+        val bytes = service.xlsx()
+        val sheets = xlsxParser.sheets(bytes)
+        assertEquals(listOf("Клиенты", "Инструкция"), sheets.map { it.name })
+
+        val res = xlsxParser.parse(bytes)
+        assertEquals(2, res.totalRows)
+        assertEquals("Анна Петрова", res.rows[0].name)
+        assertEquals("+79001234567", res.rows[0].phoneE164)
+        // Sheet choice must land on «Клиенты», not on the prose «Инструкция» sheet.
+        assertEquals(0, res.sheetIndex)
+    }
+}

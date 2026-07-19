@@ -2,7 +2,9 @@ package com.qleex.clientnotes.importing
 
 import com.qleex.auth.sender.EmailNormalizer
 import com.qleex.auth.sender.PhoneNormalizer
+import com.qleex.clientnotes.importing.dto.ImportMapping
 import com.qleex.clientnotes.importing.dto.ParsedClientRow
+import com.qleex.clientnotes.importing.enums.ImportColumn
 import com.qleex.clientnotes.importing.enums.ImportSource
 import com.qleex.common.TextNormalizer
 import com.qleex.common.exception.BusinessRuleException
@@ -26,9 +28,10 @@ import java.time.format.DateTimeParseException
  *
  * Resilience + safety:
  *  - charset: UTF-8 (BOM-stripped) with a windows-1251 fallback for legacy RU Excel exports;
- *  - delimiter auto-sniffed (`,` / `;` / TAB) from the header line — RU Excel writes `;`;
- *  - column mapping by case/punctuation-insensitive header aliases (covers YCLIENTS/DIKIDI/Altegio/
- *    Fresha RU+EN headers) — needs at least a name OR phone column, else the file is rejected;
+ *  - delimiter auto-sniffed (`,` / `;` / TAB) across the first lines — RU Excel writes `;`;
+ *  - header ROW auto-detected (a 1С «Вывести список…» dump has a title line above the table);
+ *  - column mapping by header aliases ([HeaderMatcher]) OR, when the master mapped the columns by
+ *    hand in the UI, by the explicit [ImportMapping] — which always wins over the guess;
  *  - per-row degrade: a bad phone/email/date spoils only that field (reported), never the batch;
  *  - hard caps: [MAX_FILE_BYTES] and [MAX_ROWS] (excess counted but not retained → `truncated`).
  *
@@ -38,69 +41,123 @@ import java.time.format.DateTimeParseException
 @Component
 class CsvClientParser {
 
-    private enum class Col { NAME, PHONE, EMAIL, BIRTHDAY, NOTE, VISIT_DATE, SPEND, VISITS }
-
-    fun parse(bytes: ByteArray): CsvParseResult {
-        if (bytes.isEmpty()) throw BusinessRuleException("Файл пуст")
-        if (bytes.size > MAX_FILE_BYTES) {
-            throw BusinessRuleException("Файл слишком большой (макс ${MAX_FILE_BYTES / 1024 / 1024} МБ)")
-        }
-
-        val text = decode(bytes)
-        val delimiter = sniffDelimiter(text)
-
-        val format = CSVFormat.DEFAULT.builder()
-            .setDelimiter(delimiter)
-            .setHeader()
-            .setSkipHeaderRecord(true)
-            .setIgnoreSurroundingSpaces(true)
-            .setIgnoreEmptyLines(true)
-            .setTrim(true)
-            .setAllowMissingColumnNames(true)
-            .setDuplicateHeaderMode(org.apache.commons.csv.DuplicateHeaderMode.ALLOW_ALL)
-            .get()
-
-        format.parse(CharArrayReader(text.toCharArray())).use { parser ->
-            val cols = mapColumns(parser.headerNames)
-            if (cols[Col.NAME] == null && cols[Col.PHONE] == null) {
-                throw BusinessRuleException("Не распознаны колонки. Нужен хотя бы столбец «Имя» или «Телефон».")
+    /**
+     * The first rows of the file as a plain grid, for the `/inspect` stage that builds the manual
+     * column-mapping UI. Uses the SAME decode + delimiter + CSV dialect as [parse], so the row and
+     * column indices the master picks mean exactly the same thing here and there.
+     */
+    fun grid(bytes: ByteArray, limit: Int = HeaderMatcher.SCAN_ROWS): List<List<String>> {
+        val text = decodeChecked(bytes)
+        csvFormat(sniffDelimiter(text)).parse(CharArrayReader(text.toCharArray())).use { parser ->
+            val out = ArrayList<List<String>>(limit)
+            for (record in parser) {
+                if (out.size >= limit) break
+                out.add(record.toList().take(MAX_COLS))
             }
+            return out
+        }
+    }
+
+    fun parse(bytes: ByteArray, mapping: ImportMapping? = null): CsvParseResult {
+        val text = decodeChecked(bytes)
+
+        csvFormat(sniffDelimiter(text)).parse(CharArrayReader(text.toCharArray())).use { parser ->
+            val records = parser.iterator()
+
+            // Buffer the header-scan window so the header row can be DETECTED (or an explicit
+            // headerRow honoured) without re-reading the input; the rest of the file still streams.
+            val buffered = ArrayList<CSVRecord>(HeaderMatcher.SCAN_ROWS)
+            while (records.hasNext() && buffered.size < HeaderMatcher.SCAN_ROWS) buffered.add(records.next())
+            if (buffered.isEmpty()) throw BusinessRuleException("Файл пуст")
+
+            val headerRow = resolveHeaderRow(buffered.map { it.toList() }, mapping)
+            if (headerRow >= buffered.size) {
+                throw BusinessRuleException("В файле нет строки ${headerRow + 1} — выберите другую строку заголовка")
+            }
+            val headers = buffered[headerRow].toList().take(MAX_COLS)
+            val cols = resolveColumns(headers, mapping)
 
             val rows = ArrayList<ParsedClientRow>()
             var nonBlank = 0
             var truncated = false
             var dataRowNum = 0
-            for (record in parser) {
+
+            fun consume(record: CSVRecord) {
                 dataRowNum++
-                val row = parseRecord(record, cols, dataRowNum) ?: continue // null = fully-blank row
+                val row = parseRecord(record, cols, dataRowNum) ?: return // null = fully-blank row
                 nonBlank++
                 if (rows.size < MAX_ROWS) rows.add(row) else truncated = true
             }
+
+            for (i in (headerRow + 1) until buffered.size) consume(buffered[i])
+            while (records.hasNext()) consume(records.next())
+
             return CsvParseResult(
                 rows = rows,
                 totalRows = nonBlank,
                 truncated = truncated,
                 mappedColumns = cols.keys.map { it.name }.toSet(),
                 format = ImportSource.CSV,
+                headerRow = headerRow,
             )
         }
     }
 
-    private fun parseRecord(rec: CSVRecord, cols: Map<Col, Int>, rowNum: Int): ParsedClientRow? {
-        fun cell(c: Col): String? {
+    /**
+     * Explicit mapping wins; otherwise match the header cells against [HeaderMatcher]. Either way the
+     * file must yield a name or a phone — without one a row cannot identify a client. The rejection
+     * message points at the manual mapping, because a miss here is expected (no RU vendor documents
+     * its export layout) and must be recoverable inside the wizard.
+     */
+    private fun resolveColumns(headers: List<String>, mapping: ImportMapping?): Map<ImportColumn, Int> {
+        val result = LinkedHashMap<ImportColumn, Int>()
+        if (mapping != null && mapping.hasColumns) {
+            // Lowest file-column index wins if the master pointed two columns at the same field.
+            mapping.columns.orEmpty().entries
+                .filter { it.key in headers.indices }
+                .sortedBy { it.key }
+                .forEach { (idx, col) -> result.putIfAbsent(col, idx) }
+            if (ImportColumn.IDENTIFYING.none { it in result }) {
+                throw BusinessRuleException("Укажите, какая колонка содержит имя или телефон клиента.")
+            }
+            return result
+        }
+
+        headers.forEachIndexed { idx, raw ->
+            val col = HeaderMatcher.match(raw) ?: return@forEachIndexed
+            result.putIfAbsent(col, idx) // first matching column wins
+        }
+        if (ImportColumn.IDENTIFYING.none { it in result }) {
+            throw BusinessRuleException(
+                "Не удалось распознать колонки. Сопоставьте их вручную — укажите, где имя и телефон.",
+            )
+        }
+        return result
+    }
+
+    private fun resolveHeaderRow(grid: List<List<String>>, mapping: ImportMapping?): Int {
+        val explicit = mapping?.headerRow ?: return HeaderMatcher.detectHeaderRow(grid)
+        if (explicit < 0 || explicit > ImportMapping.MAX_HEADER_ROW) {
+            throw BusinessRuleException("Некорректная строка заголовка")
+        }
+        return explicit
+    }
+
+    private fun parseRecord(rec: CSVRecord, cols: Map<ImportColumn, Int>, rowNum: Int): ParsedClientRow? {
+        fun cell(c: ImportColumn): String? {
             val i = cols[c] ?: return null
             val v = if (i < rec.size()) rec.get(i) else null
             return v?.takeIf { it.isNotBlank() }
         }
 
-        val rawName = cell(Col.NAME)
-        val rawPhone = cell(Col.PHONE)
-        val rawEmail = cell(Col.EMAIL)
-        val rawBirthday = cell(Col.BIRTHDAY)
-        val rawNote = cell(Col.NOTE)
-        val rawVisitDate = cell(Col.VISIT_DATE)
-        val rawSpend = cell(Col.SPEND)
-        val rawVisits = cell(Col.VISITS)
+        val rawName = cell(ImportColumn.NAME)
+        val rawPhone = cell(ImportColumn.PHONE)
+        val rawEmail = cell(ImportColumn.EMAIL)
+        val rawBirthday = cell(ImportColumn.BIRTHDAY)
+        val rawNote = cell(ImportColumn.NOTE)
+        val rawVisitDate = cell(ImportColumn.VISIT_DATE)
+        val rawSpend = cell(ImportColumn.SPEND)
+        val rawVisits = cell(ImportColumn.VISITS)
         if (rawName == null && rawPhone == null && rawEmail == null && rawBirthday == null && rawNote == null &&
             rawVisitDate == null && rawSpend == null && rawVisits == null
         ) {
@@ -132,7 +189,7 @@ class CsvClientParser {
             }
         }
 
-        val birthday = rawBirthday?.let { parseBirthday(it) }
+        val birthday = rawBirthday?.let { parseDate(it) }
         if (rawBirthday != null && birthday == null) {
             degraded = true
             issues.add("Дата рождения «$rawBirthday» не распознана")
@@ -141,7 +198,7 @@ class CsvClientParser {
         val note = TextNormalizer.normalizeOrNull(rawNote, 2000)
 
         // T1.2 visit-history (aggregate-per-client): last-visit date + total spent + visit count.
-        val lastVisitAt = rawVisitDate?.let { parseBirthday(it) } // same date formats as birthday
+        val lastVisitAt = rawVisitDate?.let { parseDate(it) }
         if (rawVisitDate != null && lastVisitAt == null) {
             degraded = true
             issues.add("Дата визита «$rawVisitDate» не распознана")
@@ -160,18 +217,22 @@ class CsvClientParser {
         )
     }
 
-    /** Maps file headers → canonical columns by INDEX (position) — robust against duplicate/blank headers. */
-    private fun mapColumns(headers: List<String>): Map<Col, Int> {
-        val result = LinkedHashMap<Col, Int>()
-        headers.forEachIndexed { idx, raw ->
-            val col = HEADER_ALIASES[normalizeHeader(raw)] ?: return@forEachIndexed
-            result.putIfAbsent(col, idx) // first matching column wins
-        }
-        return result
-    }
+    private fun csvFormat(delimiter: Char): CSVFormat =
+        CSVFormat.DEFAULT.builder()
+            .setDelimiter(delimiter)
+            .setIgnoreSurroundingSpaces(true)
+            .setIgnoreEmptyLines(true)
+            .setTrim(true)
+            .setAllowMissingColumnNames(true)
+            .get()
 
-    private fun normalizeHeader(h: String): String =
-        h.lowercase().replace(PUNCT, " ").replace(WS, " ").trim()
+    private fun decodeChecked(bytes: ByteArray): String {
+        if (bytes.isEmpty()) throw BusinessRuleException("Файл пуст")
+        if (bytes.size > MAX_FILE_BYTES) {
+            throw BusinessRuleException("Файл слишком большой (макс ${MAX_FILE_BYTES / 1024 / 1024} МБ)")
+        }
+        return decode(bytes)
+    }
 
     private fun decode(bytes: ByteArray): String {
         // UTF-8 BOM → strip + decode UTF-8.
@@ -190,15 +251,21 @@ class CsvClientParser {
         }
     }
 
+    /**
+     * Score candidate delimiters over the first lines, not just the first one: when a 1С dump opens
+     * with a delimiter-free title line, judging by that line alone would pick the `,` fallback and
+     * shred a perfectly good `;`-separated file.
+     */
     private fun sniffDelimiter(text: String): Char {
-        val header = text.lineSequence().firstOrNull { it.isNotBlank() } ?: return ','
-        val best = listOf(';', ',', '\t').maxByOrNull { d -> header.count { it == d } } ?: ','
-        return if (header.count { it == best } > 0) best else ','
+        val lines = text.lineSequence().filter { it.isNotBlank() }.take(DELIMITER_SNIFF_LINES).toList()
+        if (lines.isEmpty()) return ','
+        val best = listOf(';', ',', '\t').maxByOrNull { d -> lines.sumOf { line -> line.count { it == d } } } ?: ','
+        return if (lines.sumOf { line -> line.count { it == best } } > 0) best else ','
     }
 
-    private fun parseBirthday(raw: String): LocalDate? {
+    private fun parseDate(raw: String): LocalDate? {
         val t = raw.trim()
-        for (f in BIRTHDAY_FORMATS) {
+        for (f in DATE_FORMATS) {
             try {
                 return LocalDate.parse(t, f)
             } catch (_: DateTimeParseException) {
@@ -218,40 +285,25 @@ class CsvClientParser {
     companion object {
         const val MAX_FILE_BYTES = 10 * 1024 * 1024 // 10 MB — also bounds the row-scan cost
         const val MAX_ROWS = 10_000 // parity with DIKIDI's import cap; leaves room for per-visit history
+        const val MAX_COLS = 64
 
-        private val PUNCT = Regex("[._:\\-]+")
+        private const val DELIMITER_SNIFF_LINES = 10
         private val WS = Regex("\\s+")
         private val WINDOWS_1251: Charset = Charset.forName("windows-1251")
 
-        private val BIRTHDAY_FORMATS = listOf("dd.MM.yyyy", "yyyy-MM-dd", "dd/MM/yyyy", "d.M.yyyy", "dd-MM-yyyy")
-            .map { DateTimeFormatter.ofPattern(it) }
-
-        private val HEADER_ALIASES: Map<String, Col> = buildMap {
-            listOf("имя", "name", "клиент", "client", "фио", "ф и о", "имя клиента", "contact", "контакт",
-                "full name", "customer", "имя и фамилия", "клиент имя").forEach { put(it, Col.NAME) }
-            listOf("телефон", "phone", "тел", "номер", "mobile", "phone number", "номер телефона",
-                "тел номер", "mobile phone", "сотовый", "телефон клиента").forEach { put(it, Col.PHONE) }
-            listOf("email", "e mail", "почта", "эл почта", "mail", "электронная почта").forEach { put(it, Col.EMAIL) }
-            listOf("др", "дата рождения", "birthday", "birth date", "др клиента", "день рождения",
-                "birthdate", "dob").forEach { put(it, Col.BIRTHDAY) }
-            listOf("заметка", "note", "комментарий", "comment", "notes", "примечание", "о клиенте",
-                "заметки", "comments").forEach { put(it, Col.NOTE) }
-            // T1.2 visit-history (aggregate-per-client columns in YCLIENTS/DIKIDI/Altegio client exports)
-            listOf("последний визит", "дата визита", "дата последнего визита", "last visit", "visit date",
-                "последнее посещение", "last visit date").forEach { put(it, Col.VISIT_DATE) }
-            // "потратил"/"оплатил" are the literal YCLIENTS headers; "сумма продаж"/"баланс" are Арника's.
-            listOf("сумма", "потрачено", "потратил", "оплатил", "всего потрачено", "оборот", "spent",
-                "total spent", "total paid", "paid", "total", "выручка", "сумма визитов", "сумма продаж",
-                "баланс", "потрачено всего").forEach { put(it, Col.SPEND) }
-            listOf("визитов", "посещений", "кол во визитов", "количество визитов", "visits", "visit count",
-                "число визитов", "визиты").forEach { put(it, Col.VISITS) }
-        }
+        // Арника ships «День рождения» as ДД.ММ.ГГГГ and «Дата последнего визита» as ГГГГ.ММ.ДД in the
+        // SAME file, so the whole set is tried per cell rather than pinned per file.
+        private val DATE_FORMATS = listOf(
+            "dd.MM.yyyy", "yyyy-MM-dd", "dd/MM/yyyy", "d.M.yyyy", "dd-MM-yyyy", "yyyy.MM.dd", "yyyy/MM/dd",
+        ).map { DateTimeFormatter.ofPattern(it) }
     }
 }
 
 /**
  * Result of parsing one uploaded file. [rows] is capped at [CsvClientParser.MAX_ROWS]; [totalRows] is
  * the count of non-blank data rows seen (so a [truncated] preview can report "showing first N of M").
+ * [headerRow] is the 0-based row the headers were read from — echoed back so the UI can show which
+ * row was used and offer a different one.
  */
 data class CsvParseResult(
     val rows: List<ParsedClientRow>,
@@ -259,4 +311,6 @@ data class CsvParseResult(
     val truncated: Boolean,
     val mappedColumns: Set<String>,
     val format: ImportSource = ImportSource.CSV,
+    val headerRow: Int = 0,
+    val sheetIndex: Int = 0,
 )

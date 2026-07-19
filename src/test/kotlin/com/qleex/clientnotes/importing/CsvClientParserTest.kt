@@ -1,5 +1,7 @@
 package com.qleex.clientnotes.importing
 
+import com.qleex.clientnotes.importing.dto.ImportMapping
+import com.qleex.clientnotes.importing.enums.ImportColumn
 import com.qleex.common.exception.BusinessRuleException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -168,6 +170,101 @@ class CsvClientParserTest {
         val arnica = parse("Фамилия;Имя;Телефон;Сумма продаж;Визиты\nСмирнова;Ольга;+79001112244;2500;7")
         assertEquals(250_000L, arnica.rows[0].spendKopecks)
         assertEquals(7, arnica.rows[0].visitCount)
+    }
+
+    // ───────────────── Phase 1: header-row detection + manual mapping ─────────────────
+
+    @Test
+    fun `skips a 1C-style title block above the header row`() {
+        val res = parse(
+            """
+            Список клиентов
+            за период 01.01.2026 — 01.07.2026
+            Наименование;Телефон;Комментарий
+            Анна Петрова;+79001234567;стрижка
+            """.trimIndent(),
+        )
+        assertEquals(1, res.totalRows)
+        assertEquals(2, res.headerRow)
+        assertEquals("Анна Петрова", res.rows[0].name)
+        assertEquals("+79001234567", res.rows[0].phoneE164)
+    }
+
+    @Test
+    fun `sniffs the delimiter across lines, not only the first one`() {
+        // The title line carries no delimiter at all; judging by it alone would pick the ',' fallback
+        // and swallow the whole ';'-separated row into a single column.
+        val res = parse("Выгрузка базы\nИмя;Телефон\nАнна;+79001234567")
+        assertEquals("+79001234567", res.rows[0].phoneE164)
+    }
+
+    @Test
+    fun `explicit mapping overrides unrecognised headers`() {
+        val csv = "Столбец А;Столбец Б;Столбец В\nАнна;+79001234567;заметка"
+        // Without a mapping the file is rejected — and the message must point at manual mapping.
+        val ex = assertThrows<BusinessRuleException> { parse(csv) }
+        assertTrue(ex.message!!.contains("вручную"), "message should offer manual mapping: ${ex.message}")
+
+        val mapped = parser.parse(
+            csv.toByteArray(),
+            ImportMapping(columns = mapOf(0 to ImportColumn.NAME, 1 to ImportColumn.PHONE, 2 to ImportColumn.NOTE)),
+        )
+        assertEquals("Анна", mapped.rows[0].name)
+        assertEquals("+79001234567", mapped.rows[0].phoneE164)
+        assertEquals("заметка", mapped.rows[0].note)
+    }
+
+    @Test
+    fun `explicit mapping wins over a WRONG automatic guess`() {
+        // Both columns auto-map to NAME-ish/PHONE-ish headers, but they are swapped in this file.
+        val csv = "Телефон;Имя\nАнна;+79001234567"
+        val mapped = parser.parse(
+            csv.toByteArray(),
+            ImportMapping(columns = mapOf(0 to ImportColumn.NAME, 1 to ImportColumn.PHONE)),
+        )
+        assertEquals("Анна", mapped.rows[0].name)
+        assertEquals("+79001234567", mapped.rows[0].phoneE164)
+    }
+
+    @Test
+    fun `explicit header row overrides the guess`() {
+        val csv = "Имя;Телефон\nмусор;мусор\nИмя;Телефон\nАнна;+79001234567"
+        val res = parser.parse(csv.toByteArray(), ImportMapping(headerRow = 2))
+        assertEquals(1, res.totalRows)
+        assertEquals("Анна", res.rows[0].name)
+    }
+
+    @Test
+    fun `rejects a mapping that identifies no client`() {
+        val ex = assertThrows<BusinessRuleException> {
+            parser.parse(
+                "а;б\n1;2".toByteArray(),
+                ImportMapping(columns = mapOf(0 to ImportColumn.NOTE, 1 to ImportColumn.EMAIL)),
+            )
+        }
+        assertTrue(ex.message!!.contains("имя или телефон"))
+    }
+
+    @Test
+    fun `rejects a header row beyond the end of the file`() {
+        assertThrows<BusinessRuleException> {
+            parser.parse("Имя;Телефон\nАнна;+79001234567".toByteArray(), ImportMapping(headerRow = 9))
+        }
+    }
+
+    @Test
+    fun `parses Arnica's two date orders inside one file`() {
+        // «День рождения» is ДД.ММ.ГГГГ while «Дата последнего визита» is ГГГГ.ММ.ДД — same row.
+        val res = parse("Имя;Телефон;День рождения;Дата последнего визита\nОльга;+79001112233;04.07.1990;2026.03.15")
+        assertEquals(LocalDate.of(1990, 7, 4), res.rows[0].birthday)
+        assertEquals(LocalDate.of(2026, 3, 15), res.rows[0].lastVisitAt)
+    }
+
+    @Test
+    fun `grid exposes the raw first rows for the mapping UI`() {
+        val grid = parser.grid("Отчёт\nИмя;Телефон\nАнна;+79001234567".toByteArray())
+        assertEquals(3, grid.size)
+        assertEquals(listOf("Имя", "Телефон"), grid[1])
     }
 
     @Test

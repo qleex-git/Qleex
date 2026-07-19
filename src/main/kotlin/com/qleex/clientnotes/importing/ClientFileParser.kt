@@ -1,5 +1,7 @@
 package com.qleex.clientnotes.importing
 
+import com.qleex.clientnotes.importing.dto.ImportMapping
+import com.qleex.clientnotes.importing.enums.ImportSource
 import com.qleex.common.exception.BusinessRuleException
 import org.springframework.stereotype.Component
 import java.nio.charset.StandardCharsets
@@ -16,12 +18,26 @@ class ClientFileParser(
     private val vCardClientParser: VCardClientParser,
     private val xlsxClientParser: XlsxClientParser,
 ) {
-    fun parse(bytes: ByteArray): CsvParseResult {
+    /**
+     * [mapping] is the master's explicit reading of the file (sheet / header row / columns) from the
+     * `/inspect` step; `null` means "guess everything". vCard has no columns to map, so a mapping is
+     * accepted and ignored there rather than rejected — the wizard skips the mapping step for it.
+     */
+    fun parse(bytes: ByteArray, mapping: ImportMapping? = null): CsvParseResult {
         if (bytes.isEmpty()) throw BusinessRuleException("Файл пуст")
         return when {
-            isZip(bytes) -> xlsxClientParser.parse(bytes)
+            isZip(bytes) -> xlsxClientParser.parse(bytes, mapping)
             isVCard(bytes) -> vCardClientParser.parse(bytes)
-            else -> csvClientParser.parse(bytes)
+            else -> csvClientParser.parse(bytes, mapping)
+        }
+    }
+
+    fun detectFormat(bytes: ByteArray): ImportSource {
+        if (bytes.isEmpty()) throw BusinessRuleException("Файл пуст")
+        return when {
+            isZip(bytes) -> ImportSource.XLSX
+            isVCard(bytes) -> ImportSource.VCARD
+            else -> ImportSource.CSV
         }
     }
 

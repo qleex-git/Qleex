@@ -4,6 +4,7 @@ import com.qleex.audit.AuditService
 import com.qleex.auth.AccountContext
 import com.qleex.auth.registration.RegistrationService
 import com.qleex.clientnotes.StubClientFactory
+import com.qleex.clientnotes.importing.dto.ImportMapping
 import com.qleex.clientnotes.importing.dto.ImportPreviewDto
 import com.qleex.clientnotes.importing.dto.ImportPreviewRowDto
 import com.qleex.clientnotes.importing.dto.ImportResultDto
@@ -66,11 +67,11 @@ class ClientImportService(
     private lateinit var em: EntityManager
 
     @Transactional(readOnly = true)
-    fun preview(masterUser: User, bytes: ByteArray): ImportPreviewDto {
+    fun preview(masterUser: User, bytes: ByteArray, mapping: ImportMapping? = null): ImportPreviewDto {
         if (!importProperties.enabled) throw BusinessRuleException("Импорт клиентов отключён")
         val masterId = resolveMasterId(masterUser)
 
-        val parsed = clientFileParser.parse(bytes)
+        val parsed = clientFileParser.parse(bytes, mapping)
 
         // Batch phone dedup against this master's existing clients (one query, not per-row).
         val phones = parsed.rows.mapNotNull { it.phoneE164 }.toSet()
@@ -126,6 +127,8 @@ class ClientImportService(
             toSkip = rows.count { it.action == ImportRowAction.SKIP || it.action == ImportRowAction.DUPLICATE_IN_FILE },
             degraded = rows.count { it.degraded },
             rows = rows,
+            sheetIndex = parsed.sheetIndex,
+            headerRow = parsed.headerRow,
         )
     }
 
@@ -137,7 +140,13 @@ class ClientImportService(
      * the file itself, so the digest is the only durable link between the attestation and the upload.
      */
     @Transactional
-    fun commit(masterUser: User, bytes: ByteArray, idempotencyKey: String, consentConfirmed: Boolean): ImportResultDto {
+    fun commit(
+        masterUser: User,
+        bytes: ByteArray,
+        idempotencyKey: String,
+        consentConfirmed: Boolean,
+        mapping: ImportMapping? = null,
+    ): ImportResultDto {
         if (!importProperties.enabled) throw BusinessRuleException("Импорт клиентов отключён")
         if (!consentConfirmed) {
             throw BusinessRuleException("Подтвердите законное основание на обработку данных этих клиентов")
@@ -147,7 +156,7 @@ class ClientImportService(
 
         // Parse + dedup BEFORE reserving the idempotency key, so a bad file (parse error) doesn't
         // burn the key and block a corrected retry.
-        val parsed = clientFileParser.parse(bytes)
+        val parsed = clientFileParser.parse(bytes, mapping)
         val phones = parsed.rows.mapNotNull { it.phoneE164 }.toSet()
         val existing = lookupExistingByPhone(masterId, phones)
 
