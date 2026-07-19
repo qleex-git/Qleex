@@ -10,7 +10,6 @@ import com.qleex.notifications.push.enums.PushPlatform
 import com.qleex.notifications.push.enums.PushProvider
 import com.qleex.notifications.push.payload.*
 import com.qleex.notifications.push.repository.PushDeliveryAttemptRepository
-import com.qleex.notifications.repository.InboxNotificationRepository
 import com.qleex.notifications.push.transport.PushTransport
 import com.qleex.notifications.push.transport.PushTransportResult
 import com.qleex.users.entity.User
@@ -35,7 +34,7 @@ class PushDeliveryOrchestratorTest {
 
     @Mock lateinit var attemptRepository: PushDeliveryAttemptRepository
 
-    @Mock lateinit var inboxNotificationRepository: InboxNotificationRepository
+    @Mock lateinit var appBadgeCountService: AppBadgeCountService
 
     private lateinit var orchestrator: PushDeliveryOrchestrator
     private val meterRegistry = SimpleMeterRegistry()
@@ -61,11 +60,11 @@ class PushDeliveryOrchestratorTest {
             transports = listOf(transport),
             attemptRepository = attemptRepository,
             meterRegistry = meterRegistry,
-            inboxNotificationRepository = inboxNotificationRepository,
+            appBadgeCountService = appBadgeCountService,
         )
         // Enrichment runs for every delivery that has ≥1 endpoint; lenient so the
         // no-endpoints test (which returns before enrichment) doesn't trip strict stubbing.
-        Mockito.lenient().`when`(inboxNotificationRepository.countUnreadByUserId(any())).thenReturn(0L)
+        Mockito.lenient().`when`(appBadgeCountService.countFor(any())).thenReturn(0)
     }
 
     private fun setupTransportStubs() {
@@ -189,7 +188,7 @@ class PushDeliveryOrchestratorTest {
         setupTransportStubs()
         val ep1 = makeEndpoint()
         whenever(endpointService.getActiveEndpoints(userId)).thenReturn(listOf(ep1))
-        whenever(inboxNotificationRepository.countUnreadByUserId(userId)).thenReturn(7L)
+        whenever(appBadgeCountService.countFor(user)).thenReturn(7)
         whenever(transport.send(any(), any(), any())).thenReturn(PushTransportResult.Success())
 
         orchestrator.deliver(makeDelivery(), testPayload)
@@ -204,7 +203,7 @@ class PushDeliveryOrchestratorTest {
         setupTransportStubs()
         val ep1 = makeEndpoint()
         whenever(endpointService.getActiveEndpoints(userId)).thenReturn(listOf(ep1))
-        whenever(inboxNotificationRepository.countUnreadByUserId(userId)).thenThrow(RuntimeException("db down"))
+        whenever(appBadgeCountService.countFor(user)).thenThrow(RuntimeException("db down"))
         whenever(transport.send(any(), any(), any())).thenReturn(PushTransportResult.Success())
 
         val result = orchestrator.deliver(makeDelivery(), testPayload)

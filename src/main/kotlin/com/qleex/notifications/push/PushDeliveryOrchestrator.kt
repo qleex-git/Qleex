@@ -4,7 +4,6 @@ import com.qleex.notifications.delivery.DeliveryResult
 import com.qleex.notifications.entity.NotificationDelivery
 import com.qleex.notifications.enums.DeliveryStatus
 import com.qleex.notifications.enums.FailureClass
-import com.qleex.notifications.repository.InboxNotificationRepository
 import com.qleex.notifications.push.entity.PushDeliveryAttempt
 import com.qleex.notifications.push.payload.PushPayload
 import com.qleex.notifications.push.repository.PushDeliveryAttemptRepository
@@ -20,7 +19,7 @@ class PushDeliveryOrchestrator(
     private val transports: List<PushTransport>,
     private val attemptRepository: PushDeliveryAttemptRepository,
     private val meterRegistry: MeterRegistry,
-    private val inboxNotificationRepository: InboxNotificationRepository,
+    private val appBadgeCountService: AppBadgeCountService,
 ) {
     private val log = LoggerFactory.getLogger(PushDeliveryOrchestrator::class.java)
 
@@ -35,7 +34,7 @@ class PushDeliveryOrchestrator(
         // count-query failure must never block delivery — fall back to the
         // un-enriched payload (the service worker then shows a dot instead of a number).
         val enrichedPayload = runCatching {
-            payload.copy(unread = inboxNotificationRepository.countUnreadByUserId(userId).toInt())
+            payload.copy(unread = appBadgeCountService.countFor(delivery.user))
         }.getOrDefault(payload)
 
         var anySuccess = false
