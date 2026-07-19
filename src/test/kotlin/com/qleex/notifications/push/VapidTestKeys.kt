@@ -1,35 +1,22 @@
 package com.qleex.notifications.push
 
-import com.interaso.webpush.VapidKeys
-import java.util.Base64
-
 /**
- * Produces a VAPID keypair in the SAME raw base64url form that
- * `deploy/scripts/gen-vapid.sh` emits (87-char uncompressed public, 43-char
- * raw private scalar) — the format [VapidKeyService] must accept. Keeps the
- * push tests honest against the real ops key shape instead of the X509/PKCS8
- * exporters.
+ * A fixed, throwaway VAPID keypair in the SAME raw base64url form that
+ * `deploy/scripts/gen-vapid.sh` / `npx web-push generate-vapid-keys` emit
+ * (87-char uncompressed public point, 43-char raw private scalar) — the format
+ * [VapidKeyService] must accept.
+ *
+ * NOT a production key (generated once for tests). Hardcoded rather than
+ * generated per-run: deriving the raw scalar from a random `ECPrivateKey`'s
+ * BigInteger was flaky (~1/256 the derived bytes did not round-trip through
+ * `VapidKeys.fromUncompressedBytes`). A fixed web-push-format pair keeps the
+ * push tests deterministic AND asserts the real ops key shape parses.
  */
 object VapidTestKeys {
 
-    private val B64URL: Base64.Encoder = Base64.getUrlEncoder().withoutPadding()
+    const val PUBLIC = "BGydLk2SBqNKoWFCh3BHDG8t5R5LPP-kuFSSQCx6GYpqdx182axdP-D5QRFI-ra_6KNUsgkqadnwGwoFvh9NVnY"
+    const val PRIVATE = "r0_5OPDdL5lnuVHiqV9EMbwvUd7dKFBw0tGNuVSpJXk"
 
     /** (publicKeyBase64Url, privateKeyBase64Url) in gen-vapid.sh's raw form. */
-    fun rawPair(): Pair<String, String> {
-        val k = VapidKeys.generate()
-        val public = B64URL.encodeToString(k.applicationServerKey) // 65-byte uncompressed point
-        val private = B64URL.encodeToString(rawScalar(k.privateKey.s.toByteArray()))
-        return public to private
-    }
-
-    /** Normalise a BigInteger two's-complement encoding to the fixed 32-byte P-256 scalar. */
-    private fun rawScalar(twosComplement: ByteArray): ByteArray {
-        // Drop a leading 0x00 sign byte if present, then left-pad to 32 bytes.
-        val stripped = if (twosComplement.size == 33 && twosComplement[0].toInt() == 0) {
-            twosComplement.copyOfRange(1, 33)
-        } else {
-            twosComplement
-        }
-        return if (stripped.size == 32) stripped else ByteArray(32 - stripped.size) + stripped
-    }
+    fun rawPair(): Pair<String, String> = PUBLIC to PRIVATE
 }
