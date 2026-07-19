@@ -8,7 +8,7 @@ import com.qleex.notifications.contact.PiiMasker
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
 import com.qleex.users.repository.UserAuthIdentityRepository
-import org.apache.poi.xssf.usermodel.XSSFWorkbook
+import org.apache.poi.xssf.streaming.SXSSFWorkbook
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Service
 import tools.jackson.databind.ObjectMapper
@@ -41,6 +41,9 @@ class ClientExportService(
         /** Bounded like the client list — an export is a snapshot, not a streaming endpoint. */
         const val MAX_VISIT_ROWS = 100_000
         private const val COLUMN_WIDTH = 22 * 256
+        /** Rows kept in memory by the streaming workbook; the rest are flushed to a temp file. */
+        private const val ROW_WINDOW = 200
+        private val FORMULA_TRIGGERS = charArrayOf('=', '+', '-', '@', '\t', '\r')
 
         val CLIENT_HEADERS = listOf(
             "Имя", "Телефон", "Email", "Теги", "Сегмент", "Визитов", "Последний визит", "ДР",
@@ -121,9 +124,16 @@ class ClientExportService(
         val clients = clientCrmAssembler.exportClientList(masterId, MAX_ROWS_FULL)
         val identitiesByUser = identitiesFor(clients.map { it.clientId })
         val nameById = clients.associate { it.clientId to (it.clientName ?: "") }
-        val visits = clientVisitExportRepository.findVisitsForExport(masterId, MAX_VISIT_ROWS)
+        // Only visits of clients that are actually ON the client sheet: the list is capped, and a
+        // visit row whose client is missing would render with an empty «Клиент» column — a line the
+        // master cannot attribute to anyone.
+        val visitRows = clientVisitExportRepository.findVisitsForExport(masterId, MAX_VISIT_ROWS)
+            .filter { nameById.containsKey(it[0] as UUID) }
 
-        val bytes = XSSFWorkbook().use { wb ->
+        // STREAMING workbook: XSSF keeps every cell as a live object, and at the caps this export is
+        // ~900k cells — hundreds of MB on a 2.5 GB backend heap, for a request several masters can
+        // make at once. SXSSF flushes rows to a temp file and keeps only a small window.
+        val bytes = SXSSFWorkbook(ROW_WINDOW).use { wb ->
             val bold = wb.createCellStyle().apply { setFont(wb.createFont().apply { this.bold = true }) }
 
             val sheet = wb.createSheet("Клиенты")
@@ -151,7 +161,7 @@ class ClientExportService(
 
             val visitSheet = wb.createSheet("Визиты")
             writeRow(visitSheet, 0, VISIT_HEADERS, bold)
-            visits.forEachIndexed { i, v ->
+            visitRows.forEachIndexed { i, v ->
                 val clientId = v[0] as UUID
                 val startsAt = Instant.ofEpochMilli((v[1] as Number).toLong())
                 writeRow(
@@ -161,37 +171,60 @@ class ClientExportService(
                         DATE_FORMAT.format(startsAt.atZone(ZoneOffset.UTC).toLocalDate()),
                         v[2] as? String ?: "",
                         // Money is stored in kopecks; the export speaks rubles, like the rest of the API.
-                        ((v[3] as Number).toLong() / 100).toString(),
+                        formatMoney((v[3] as Number).toLong()),
                     ),
                     null,
                 )
             }
             VISIT_HEADERS.indices.forEach { visitSheet.setColumnWidth(it, COLUMN_WIDTH) }
 
-            ByteArrayOutputStream().use { out ->
-                wb.write(out)
-                out.toByteArray()
+            try {
+                ByteArrayOutputStream().use { out ->
+                    wb.write(out)
+                    out.toByteArray()
+                }
+            } finally {
+                // SXSSF spills rows to temp files — without this they linger on disk until GC.
+                wb.dispose()
             }
         }
 
         auditService.log(
             "CLIENT_BASE_EXPORTED_FULL", user.id, "MASTER", masterId.toString(),
             objectMapper.writeValueAsString(
-                mapOf("rows" to clients.size.toString(), "visits" to visits.size.toString(), "format" to "xlsx"),
+                mapOf("rows" to clients.size.toString(), "visits" to visitRows.size.toString(), "format" to "xlsx"),
             ),
         )
         return bytes
     }
 
+    /**
+     * Cells are written through the same formula-neutralisation the CSV export uses. POI writes a
+     * typed string cell, so Excel itself will not evaluate a leading `=`, but the master's next move
+     * with this file is often "save as CSV" or "import into Google Sheets" — and that reintroduces
+     * exactly the primitive [CsvSanitizer] exists to stop. The bulk-PII export is the wrong place to
+     * rely on the consumer being careful.
+     */
     private fun writeRow(sheet: org.apache.poi.ss.usermodel.Sheet, index: Int, values: List<String>, style: org.apache.poi.ss.usermodel.CellStyle?) {
         val row = sheet.createRow(index)
         values.forEachIndexed { i, v ->
             row.createCell(i).apply {
-                setCellValue(v)
+                setCellValue(neutralize(v))
                 if (style != null) cellStyle = style
             }
         }
     }
+
+    /** Same trigger set as [CsvSanitizer], minus the quoting that only a CSV needs. */
+    private fun neutralize(value: String): String =
+        if (value.isNotEmpty() && value[0] in FORMULA_TRIGGERS) "'" + value else value
+
+    /**
+     * Kopecks → a human amount. Whole rubles stay whole (every price in this system normally is);
+     * a manually-imported odd amount keeps its kopecks instead of being silently truncated.
+     */
+    private fun formatMoney(kopecks: Long): String =
+        if (kopecks % 100 == 0L) (kopecks / 100).toString() else "%.2f".format(kopecks / 100.0)
 
     private fun resolveMasterId(user: User): UUID =
         requireNotNull(masterProfileService.getMasterProfileByUser(user).id)
