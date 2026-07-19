@@ -31,7 +31,13 @@ class CsvExportService(
         reserveExportSlot(user)
         val rows = paymentRepository.findCsvExportData(masterId, from, to)
         val csv = buildCsv(rows, timezone)
-        auditService.log("EARNINGS_EXPORT", user.id, objectMapper.writeValueAsString(mapOf("rows" to rows.size)))
+        auditService.log(
+            action = "EARNINGS_EXPORT",
+            actorId = user.id,
+            entityType = "EARNINGS",
+            entityId = masterId.toString(),
+            metadata = objectMapper.writeValueAsString(mapOf("rows" to rows.size)),
+        )
         return csv
     }
 
