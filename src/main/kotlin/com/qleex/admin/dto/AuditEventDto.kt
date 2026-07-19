@@ -21,6 +21,10 @@ data class AuditEventDto(
     val reason: String?,
     val requestId: String?,
     val createdAt: Instant,
+    /** Resolved human sentence for the event; null when no descriptor exists (UI falls back to a mechanical label). */
+    val title: String? = null,
+    /** UUID references resolved to names, with the raw ids kept for DB lookups/pivots; null when there are none. */
+    val resolvedRefs: List<ResolvedRef>? = null,
 ) {
     companion object {
         /** Bare mapping with no actor resolution (used by the CSV export path). */

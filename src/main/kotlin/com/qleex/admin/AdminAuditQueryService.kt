@@ -1,6 +1,6 @@
 package com.qleex.admin
 
-import com.qleex.admin.dto.AuditEventDto
+import com.qleex.admin.audit.AuditEventEnricher
 import com.qleex.admin.dto.AuditPageDto
 import com.qleex.analytics.query.AuditQueries
 import com.qleex.audit.AdminAuditService
@@ -18,6 +18,7 @@ class AdminAuditQueryService(
     private val auditQueries: AuditQueries,
     private val adminAuditService: AdminAuditService,
     private val userRepository: UserRepository,
+    private val auditEventEnricher: AuditEventEnricher,
 ) {
 
     @Transactional(readOnly = true)
@@ -44,7 +45,8 @@ class AdminAuditQueryService(
         val actorsById = resolveActors(result.events)
 
         return AuditPageDto(
-            items = result.events.map { AuditEventDto.from(it, it.actorId?.let(actorsById::get)) },
+            // Read-time humanisation: descriptor titles + batch-resolved reference names.
+            items = auditEventEnricher.enrich(result.events, actorsById),
             totalElements = result.totalElements,
             page = result.page,
             size = result.size,
