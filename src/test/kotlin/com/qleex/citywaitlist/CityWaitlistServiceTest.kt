@@ -21,6 +21,7 @@ import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.data.domain.Pageable
 import java.time.Instant
 import java.util.UUID
 
@@ -148,5 +149,13 @@ class CityWaitlistServiceTest {
         whenever(repository.aggregateDemandByCity(any())).thenReturn(rows)
 
         assertEquals(rows, service.demandByCity())
+
+        // Lock the anti-abuse bound: top MAX_DEMAND_CITIES from page 0, and NO Sort (the @Query's
+        // own ORDER BY ranks it — a Pageable Sort would be appended and could conflict).
+        val pageable = argumentCaptor<Pageable>()
+        verify(repository).aggregateDemandByCity(pageable.capture())
+        assertEquals(0, pageable.firstValue.pageNumber)
+        assertEquals(CityWaitlistService.MAX_DEMAND_CITIES, pageable.firstValue.pageSize)
+        assertTrue(pageable.firstValue.sort.isUnsorted)
     }
 }
