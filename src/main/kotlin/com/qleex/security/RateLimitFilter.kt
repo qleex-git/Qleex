@@ -346,6 +346,11 @@ class RateLimitFilter(
         // /app/events in "default" because authenticated users have
         // user-level rate-limits via the auth flow.
         path == "/api/v1/public/events" && method == "POST" -> "analytics"
+        // Public city-demand waitlist write: permitAll + anonymous rows are NOT
+        // deduped, so each POST writes a permanent row. Same flood risk as the
+        // analytics ingest above — give it the same tight anonymous-write bucket
+        // instead of the 5x-looser 100/min "default".
+        path == "/api/v1/public/city-waitlist" && method == "POST" -> "city_waitlist"
         // Slot-accurate availability catalog. Public + expensive (Stage-2
         // computes real slots for up to the candidate cap), so a tighter per-IP
         // cap than the 100/min default blunts it as a DoS vector. The plain
@@ -463,6 +468,10 @@ class RateLimitFilter(
         // SECURITY_CRITICAL — failing open during a Redis blip on a
         // loss-tolerant analytics pipe is acceptable.
         "analytics" -> CategoryLimit(20, Duration.ofMinutes(1))
+        // Public city-demand waitlist write: permitAll + anonymous rows are NOT deduped, so each
+        // POST is a permanent row. Same tight anonymous-write bucket as analytics ingest (20/min/IP)
+        // instead of the 5x-looser 100/min default — blunts flooding of the "which city next" signal.
+        "city_waitlist" -> CategoryLimit(20, Duration.ofMinutes(1))
         "public_reviews_showcase" -> CategoryLimit(20, Duration.ofMinutes(1))
         else -> CategoryLimit(100, Duration.ofMinutes(1))
     }
