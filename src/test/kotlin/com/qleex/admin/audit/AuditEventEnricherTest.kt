@@ -46,6 +46,7 @@ class AuditEventEnricherTest {
     private val serviceId = UUID.fromString("016b9e4b-0f55-4505-9af3-674c3c50b2a7")
     private val bookingId = UUID.fromString("d3f254c8-e885-4cbf-9fbf-2453b42ccc66")
     private val eventId = UUID.fromString("11111111-1111-4111-8111-111111111111")
+    private val approverId = UUID.fromString("22222222-2222-4222-8222-222222222222")
 
     @Test
     fun `walk-in event gets a human title and resolved refs, resolving each type once`() {
@@ -112,8 +113,8 @@ class AuditEventEnricherTest {
     }
 
     @Test
-    fun `event without a descriptor and non-booking entity is left un-enriched`() {
-        val event = AuditEvent(action = "OTP_REQUESTED", entityType = "AUTH", entityId = "phone", metadata = """{"type":"PHONE"}""", id = eventId)
+    fun `event without a descriptor, refs or resolvable entity is left un-enriched`() {
+        val event = AuditEvent(action = "SOME_UNKNOWN_ACTION", entityType = "AUTH", entityId = "phone", metadata = """{"type":"PHONE"}""", id = eventId)
 
         val dto = enricher.enrich(listOf(event), emptyMap()).single()
 
@@ -126,5 +127,78 @@ class AuditEventEnricherTest {
     fun `empty page short-circuits with no queries`() {
         assertTrue(enricher.enrich(emptyList(), emptyMap()).isEmpty())
         verifyNoInteractions(userRepository, masterServiceRepository, masterProfileRepository, bookingRepository)
+    }
+
+    @Test
+    fun `resolves reference ids by convention even without a descriptor, one users query for CLIENT + USER`() {
+        val event = AuditEvent(
+            action = "SOME_UNDESCRIBED_ACTION",
+            entityType = "AUTH",
+            entityId = "list", // not a uuid -> no entity ref
+            metadata = """{"clientId":"$clientId","approvedBy":"$approverId","note":"x"}""",
+            id = eventId,
+        )
+        val clientMock = mock<User> { on { id } doReturn clientId; on { name } doReturn "Анна" }
+        val approverMock = mock<User> { on { id } doReturn approverId; on { name } doReturn "Ольга" }
+        whenever(userRepository.findAllById(any())) doReturn mutableListOf(clientMock, approverMock)
+
+        val dto = enricher.enrich(listOf(event), emptyMap()).single()
+
+        assertNull(dto.title) // no descriptor -> no sentence, but refs still resolve
+        val refs = dto.resolvedRefs.orEmpty().associateBy { it.key }
+        assertEquals("Анна", refs["clientId"]?.name)
+        assertEquals("CLIENT", refs["clientId"]?.type)
+        assertEquals("Ольга", refs["approvedBy"]?.name)
+        assertEquals("USER", refs["approvedBy"]?.type)
+        assertNull(refs["entity"]) // "list" is not a uuid
+        verify(userRepository, times(1)).findAllById(any()) // CLIENT + USER in one query
+    }
+
+    @Test
+    fun `a booking referenced by both metadata and entityId yields a single ref`() {
+        // PROMO_CODE_APPLIED: metadata.bookingId == entityId (both the same Booking).
+        val event = AuditEvent(
+            action = "PROMO_CODE_APPLIED",
+            actorId = actorId,
+            entityType = "BOOKING",
+            entityId = bookingId.toString(),
+            metadata = """{"code":"SALE10","bookingId":"$bookingId","discountKopecks":50000}""",
+            id = eventId,
+        )
+        val bookingMock = mock<Booking> { on { id } doReturn bookingId; on { bookingNumber } doReturn 42L }
+        val actorMock = mock<User> { on { name } doReturn "Валерия" }
+        whenever(bookingRepository.findAllById(any())) doReturn mutableListOf(bookingMock)
+
+        val dto = enricher.enrich(listOf(event), mapOf(actorId to actorMock)).single()
+
+        // Exactly one BOOKING ref — the entity is deduplicated against the metadata ref.
+        val bookingRefs = dto.resolvedRefs.orEmpty().filter { it.type == "BOOKING" }
+        assertEquals(1, bookingRefs.size)
+        assertEquals("Q-00042", bookingRefs.single().name)
+        verify(bookingRepository, times(1)).findAllById(any())
+        assertTrue(dto.title!!.contains("500₽"), dto.title) // discountKopecks -> rubles
+    }
+
+    @Test
+    fun `resolves the target user for an admin action on a USER entity`() {
+        val event = AuditEvent(
+            action = "CHANGE_USER_ROLE",
+            actorId = actorId,
+            entityType = "USER",
+            entityId = clientId.toString(),
+            metadata = """{"actorRole":"ADMIN","oldValue":"CLIENT","newValue":"MASTER"}""",
+            id = eventId,
+        )
+        val targetMock = mock<User> { on { id } doReturn clientId; on { name } doReturn "Пётр" }
+        val actorMock = mock<User> { on { name } doReturn "Админ" }
+        whenever(userRepository.findAllById(any())) doReturn mutableListOf(targetMock)
+
+        val dto = enricher.enrich(listOf(event), mapOf(actorId to actorMock)).single()
+
+        assertTrue(dto.title!!.contains("CLIENT → MASTER"), dto.title)
+        val entityRef = dto.resolvedRefs.orEmpty().single { it.key == "entity" }
+        assertEquals("USER", entityRef.type)
+        assertEquals("Пётр", entityRef.name)
+        assertEquals(clientId.toString(), entityRef.id)
     }
 }

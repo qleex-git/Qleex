@@ -4,10 +4,12 @@ package com.qleex.admin.audit
  * The entity a metadata reference (or the event's own entity) points at, plus the
  * Russian label shown to the operator. Resolution (id -> display name) is done at
  * READ time in [AuditEventEnricher]; the immutable, hash-chained audit_events row is
- * never rewritten.
+ * never rewritten. CLIENT and USER both resolve via the users table — the distinction
+ * is only the label (a booking client vs. a generic actor such as an approver).
  */
 enum class AuditRefType(val label: String) {
     CLIENT("Клиент"),
+    USER("Пользователь"),
     SERVICE("Услуга"),
     MASTER("Мастер"),
     BOOKING("Бронь"),
@@ -23,7 +25,9 @@ enum class AuditRefType(val label: String) {
  *                             (falls back to a short id so the operator can still search)
  *   - `{<metadataKey>}`     -> the raw metadata value, with ISO datetimes localised to
  *                             Moscow time and `*Kopecks` values rendered as rubles
- * @param refs Metadata keys that hold a UUID pointing at a resolvable entity.
+ * @param refs Metadata keys that hold a UUID pointing at a resolvable entity. Merged with
+ *   [AuditEventDescriptors.KNOWN_REF_KEYS] at read time, so a descriptor only needs to
+ *   declare a ref when its title template references it.
  */
 data class AuditEventDescriptor(
     val titleTemplate: String,
@@ -31,12 +35,48 @@ data class AuditEventDescriptor(
 )
 
 /**
- * Registry of humanisation descriptors keyed by audit `action`. Intentionally a plain
- * code map (not persisted) so it stays consistent with the hash-chained history and can
- * grow one action at a time. P1 covers the highest-volume booking / client-base / payout
- * events; actions without a descriptor fall back to the frontend's mechanical label.
+ * Registry of humanisation descriptors keyed by audit `action`, plus the global
+ * [KNOWN_REF_KEYS] convention. Intentionally a plain code map (not persisted) so it stays
+ * consistent with the hash-chained history and can grow one action at a time. Actions
+ * without a descriptor still get their references resolved via the convention; they just
+ * fall back to the frontend's mechanical label instead of a hand-written sentence.
  */
 object AuditEventDescriptors {
+
+    /**
+     * Metadata keys that, by naming convention, hold a UUID for a resolvable entity —
+     * applied to EVERY event so reference resolution scales without a per-action
+     * descriptor. Descriptor-declared [AuditEventDescriptor.refs] win on conflict.
+     */
+    val KNOWN_REF_KEYS: Map<String, AuditRefType> = mapOf(
+        "clientId" to AuditRefType.CLIENT,
+        "survivorId" to AuditRefType.CLIENT,
+        "serviceId" to AuditRefType.SERVICE,
+        "masterId" to AuditRefType.MASTER,
+        "bookingId" to AuditRefType.BOOKING,
+        "oldBookingId" to AuditRefType.BOOKING,
+        "newBookingId" to AuditRefType.BOOKING,
+        "createdBy" to AuditRefType.USER,
+        "approvedBy" to AuditRefType.USER,
+        "rejectedBy" to AuditRefType.USER,
+        "clearedPriorApprovedBy" to AuditRefType.USER,
+        "assignedTo" to AuditRefType.USER,
+        "previousAssignee" to AuditRefType.USER,
+        "recipientUserId" to AuditRefType.USER,
+    )
+
+    /**
+     * entityType string -> ref type for resolving the event's OWN entity. Only maps
+     * types whose entityId is reliably that entity's id; non-uuid entityIds (e.g. "list")
+     * are filtered out at resolution time.
+     */
+    val ENTITY_REF_TYPES: Map<String, AuditRefType> = mapOf(
+        "BOOKING" to AuditRefType.BOOKING,
+        "User" to AuditRefType.USER,
+        "USER" to AuditRefType.USER,
+        "MASTER_PROFILE" to AuditRefType.MASTER,
+        "MasterProfile" to AuditRefType.MASTER,
+    )
 
     val REGISTRY: Map<String, AuditEventDescriptor> = mapOf(
         // ── Bookings ──────────────────────────────────────────────────────────
@@ -46,44 +86,24 @@ object AuditEventDescriptors {
         ),
         "BOOKING_RESCHEDULED" to AuditEventDescriptor(
             titleTemplate = "{actor} перенёс запись: {oldStartsAt} → {newStartsAt}",
-            refs = mapOf("oldBookingId" to AuditRefType.BOOKING),
         ),
         "BOOKING_MOVED" to AuditEventDescriptor(
             titleTemplate = "{actor} перенёс запись: {oldStartsAt} → {newStartsAt}",
         ),
-        "ADMIN_CANCEL_BOOKING" to AuditEventDescriptor(
-            titleTemplate = "{actor} отменил бронь: {oldStatus} → {newStatus}",
-        ),
-        "ADMIN_CONFIRM_BOOKING" to AuditEventDescriptor(
-            titleTemplate = "{actor} подтвердил бронь: {oldStatus} → {newStatus}",
-        ),
-        "ADMIN_COMPLETE_BOOKING" to AuditEventDescriptor(
-            titleTemplate = "{actor} завершил бронь: {oldStatus} → {newStatus}",
-        ),
-        "ADMIN_NO_SHOW_BOOKING" to AuditEventDescriptor(
-            titleTemplate = "{actor} отметил неявку: {oldStatus} → {newStatus}",
-        ),
-        "CLIENT_ARRIVED" to AuditEventDescriptor(
-            titleTemplate = "{actor}: клиент пришёл на приём",
-        ),
-        "AUTO_COMPLETED" to AuditEventDescriptor(
-            titleTemplate = "Авто-завершение брони",
-        ),
-        "TIP_CREATED" to AuditEventDescriptor(
-            titleTemplate = "{actor}: чаевые {amountKopecks}",
-        ),
-        "PROMO_CODE_APPLIED" to AuditEventDescriptor(
-            titleTemplate = "{actor}: промокод {code} — скидка {discountKopecks}",
-            refs = mapOf("bookingId" to AuditRefType.BOOKING),
-        ),
-        "RECURRING_BOOKING_CREATED" to AuditEventDescriptor(
-            titleTemplate = "{actor}: создана повторяющаяся запись",
-        ),
+        "ADMIN_CANCEL_BOOKING" to AuditEventDescriptor(titleTemplate = "{actor} отменил бронь: {oldStatus} → {newStatus}"),
+        "ADMIN_CONFIRM_BOOKING" to AuditEventDescriptor(titleTemplate = "{actor} подтвердил бронь: {oldStatus} → {newStatus}"),
+        "ADMIN_COMPLETE_BOOKING" to AuditEventDescriptor(titleTemplate = "{actor} завершил бронь: {oldStatus} → {newStatus}"),
+        "ADMIN_NO_SHOW_BOOKING" to AuditEventDescriptor(titleTemplate = "{actor} отметил неявку: {oldStatus} → {newStatus}"),
+        "CLIENT_ARRIVED" to AuditEventDescriptor(titleTemplate = "{actor}: клиент пришёл на приём"),
+        "AUTO_COMPLETED" to AuditEventDescriptor(titleTemplate = "Авто-завершение брони"),
+        "TIP_CREATED" to AuditEventDescriptor(titleTemplate = "{actor}: чаевые {amountKopecks}"),
+        "PROMO_CODE_APPLIED" to AuditEventDescriptor(titleTemplate = "{actor}: промокод {code} — скидка {discountKopecks}"),
+        "RECURRING_BOOKING_CREATED" to AuditEventDescriptor(titleTemplate = "{actor}: создана повторяющаяся запись"),
 
         // ── Client base ───────────────────────────────────────────────────────
         "CLIENT_PAST_VISIT_ADDED" to AuditEventDescriptor(
             titleTemplate = "{actor}: добавлен прошлый визит — клиент {clientId}",
-            refs = mapOf("clientId" to AuditRefType.CLIENT, "masterId" to AuditRefType.MASTER),
+            refs = mapOf("clientId" to AuditRefType.CLIENT),
         ),
         "PACKAGE_ISSUED" to AuditEventDescriptor(
             titleTemplate = "{actor}: выдан пакет — клиент {clientId}, сеансов {sessions}",
@@ -91,22 +111,57 @@ object AuditEventDescriptors {
         ),
         "CLIENT_MERGED" to AuditEventDescriptor(
             titleTemplate = "{actor}: объединение клиентов → {survivorId}",
-            refs = mapOf("survivorId" to AuditRefType.CLIENT, "masterId" to AuditRefType.MASTER),
+            refs = mapOf("survivorId" to AuditRefType.CLIENT),
         ),
-        "CLIENT_BASE_IMPORTED" to AuditEventDescriptor(
-            titleTemplate = "{actor}: импорт клиентской базы — создано {created}, привязано {linked}",
-            refs = mapOf("masterId" to AuditRefType.MASTER),
-        ),
-        "CLIENT_STUB_PROMOTED" to AuditEventDescriptor(
-            titleTemplate = "{actor}: клиент подтвердил аккаунт",
-            refs = mapOf("masterId" to AuditRefType.MASTER),
-        ),
+        "CLIENT_BASE_IMPORTED" to AuditEventDescriptor(titleTemplate = "{actor}: импорт клиентской базы — создано {created}, привязано {linked}"),
+        "CLIENT_VISITS_IMPORTED" to AuditEventDescriptor(titleTemplate = "{actor}: импорт визитов — создано {visitsCreated}"),
+        "CLIENT_STUB_PROMOTED" to AuditEventDescriptor(titleTemplate = "{actor}: клиент подтвердил аккаунт"),
 
-        // ── Payouts ───────────────────────────────────────────────────────────
+        // ── Payments / payouts ────────────────────────────────────────────────
         "PAYOUT_CREATED" to AuditEventDescriptor(
             titleTemplate = "{actor}: выплата {netKopecks} — мастер {masterId}",
             refs = mapOf("masterId" to AuditRefType.MASTER),
         ),
+        "PAYOUT_SETTINGS_VERIFIED" to AuditEventDescriptor(titleTemplate = "{actor}: реквизиты выплат подтверждены — мастер {masterId}"),
+        "PAYOUT_SETTINGS_REJECTED" to AuditEventDescriptor(titleTemplate = "{actor}: реквизиты выплат отклонены — {reason}"),
+        "PAYMENT_CAPTURED" to AuditEventDescriptor(titleTemplate = "Платёж списан"),
+        "PAYMENT_VOIDED" to AuditEventDescriptor(titleTemplate = "Платёж отменён"),
+        "CARD_SET_DEFAULT" to AuditEventDescriptor(titleTemplate = "{actor}: карта по умолчанию ({cardType} •{last4})"),
+
+        // ── Auth / staff ──────────────────────────────────────────────────────
+        "OTP_REQUESTED" to AuditEventDescriptor(titleTemplate = "{actor}: запрос кода ({type})"),
+        "OTP_VERIFIED" to AuditEventDescriptor(titleTemplate = "{actor}: код подтверждён ({type})"),
+        "OTP_VERIFY_FAILED" to AuditEventDescriptor(titleTemplate = "{actor}: неверный код ({type})"),
+        "STAFF_LOGIN" to AuditEventDescriptor(titleTemplate = "{actor}: вход сотрудника ({role})"),
+        "STAFF_LOGIN_FAILED" to AuditEventDescriptor(titleTemplate = "{actor}: неудачный вход сотрудника — {reason}"),
+        "STAFF_LOGIN_RISK" to AuditEventDescriptor(titleTemplate = "{actor}: рискованный вход — {fromGeoname} → {toGeoname}"),
+
+        // ── Admin moderation / governance ─────────────────────────────────────
+        "APPROVE_MASTER_PROFILE" to AuditEventDescriptor(titleTemplate = "{actor}: профиль мастера одобрен"),
+        "REJECT_MASTER_PROFILE" to AuditEventDescriptor(titleTemplate = "{actor}: профиль мастера отклонён"),
+        "BLOCK_MASTER_PROFILE" to AuditEventDescriptor(titleTemplate = "{actor}: профиль мастера заблокирован"),
+        "CHANGE_USER_ROLE" to AuditEventDescriptor(titleTemplate = "{actor}: смена роли пользователя: {oldValue} → {newValue}"),
+        "CHANGE_USER_STATUS" to AuditEventDescriptor(titleTemplate = "{actor}: смена статуса пользователя: {oldValue} → {newValue}"),
+        "SET_SERVICE_CATEGORY" to AuditEventDescriptor(titleTemplate = "{actor}: категория услуги «{serviceName}» → {newCategory}"),
+
+        // ── Email / campaigns ─────────────────────────────────────────────────
+        "EMAIL_CAMPAIGN_CREATED" to AuditEventDescriptor(titleTemplate = "{actor}: создана кампания «{title}»"),
+        "EMAIL_CAMPAIGN_SCHEDULED" to AuditEventDescriptor(titleTemplate = "{actor}: кампания запланирована на {scheduledAt} ({audienceSize} получателей)"),
+        "EMAIL_CAMPAIGN_REVIEW_APPROVED" to AuditEventDescriptor(titleTemplate = "{actor}: кампания одобрена к отправке"),
+        "EMAIL_AD_HOC_SENT" to AuditEventDescriptor(titleTemplate = "{actor}: разовое письмо отправлено ({status})"),
+
+        // ── Reviews / support ─────────────────────────────────────────────────
+        "REVIEW_MODERATED" to AuditEventDescriptor(titleTemplate = "{actor}: отзыв промодерирован ({status})"),
+        "TICKET_CREATED" to AuditEventDescriptor(titleTemplate = "{actor}: создан тикет ({category})"),
+        "TICKET_ASSIGNED" to AuditEventDescriptor(titleTemplate = "{actor}: тикет назначен"),
+        "TICKET_STATUS_CHANGED" to AuditEventDescriptor(titleTemplate = "{actor}: статус тикета: {oldStatus} → {newStatus}"),
+
+        // ── Account / legal ───────────────────────────────────────────────────
+        "LEGAL_ACCEPTED" to AuditEventDescriptor(titleTemplate = "{actor}: принят документ {type} v{version}"),
+        "LEGAL_WITHDRAWN" to AuditEventDescriptor(titleTemplate = "{actor}: отозвано согласие {type} v{version}"),
+        "ACCOUNT_DELETION_REQUESTED" to AuditEventDescriptor(titleTemplate = "{actor}: запрос на удаление аккаунта"),
+        "ACCOUNT_DELETION_FINALIZED" to AuditEventDescriptor(titleTemplate = "Аккаунт удалён"),
+        "DATA_EXPORT_COMPLETED" to AuditEventDescriptor(titleTemplate = "{actor}: выгрузка данных ({sizeBytes} байт)"),
     )
 
     fun forAction(action: String): AuditEventDescriptor? = REGISTRY[action]
