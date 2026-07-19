@@ -101,7 +101,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters returns list`() {
-        whenever(masterCatalogService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterCatalogService.listMasters(any(), anyOrNull())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters"))
             .andExpect(status().isOk)
@@ -111,7 +111,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters with city filter`() {
-        whenever(masterCatalogService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterCatalogService.listMasters(any(), anyOrNull())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters").param("city", "Moscow"))
             .andExpect(status().isOk)
@@ -120,7 +120,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters with search query`() {
-        whenever(masterCatalogService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterCatalogService.listMasters(any(), anyOrNull())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters").param("q", "маник"))
             .andExpect(status().isOk)
@@ -129,7 +129,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters with sort by rating`() {
-        whenever(masterCatalogService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterCatalogService.listMasters(any(), anyOrNull())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters").param("sort", "RATING"))
             .andExpect(status().isOk)
@@ -139,7 +139,7 @@ class MasterControllerTest {
     @Test
     fun `GET public masters with all params`() {
         val salonId = UUID.fromString("00000000-0000-0000-0000-000000000030")
-        whenever(masterCatalogService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterCatalogService.listMasters(any(), anyOrNull())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(
             get("/api/v1/public/masters")
@@ -425,7 +425,7 @@ class MasterControllerTest {
 
     @Test
     fun `GET public masters with category filter`() {
-        whenever(masterCatalogService.listMasters(any(), any())).thenReturn(listOf(sampleSummaryDto()))
+        whenever(masterCatalogService.listMasters(any(), anyOrNull())).thenReturn(listOf(sampleSummaryDto()))
 
         mockMvc.perform(get("/api/v1/public/masters").param("category", "HAIRCUTS"))
             .andExpect(status().isOk)

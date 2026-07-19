@@ -149,11 +149,11 @@ class MasterProfileService(
         // cityPending (off-platform) and an explicit cityId are mutually exclusive — a
         // registry id already proves the city is supported. Reject the contradiction
         // rather than silently dropping the id.
-        require(!(dto.cityPending && dto.cityId != null)) { "cityPending и cityId взаимоисключающи" }
+        require(!(dto.isCityPending && dto.cityId != null)) { "cityPending и cityId взаимоисключающи" }
         // Off-platform city ("моего города нет в списке"): the master picked a real,
         // DaData-verified city that isn't in CityRegistry yet. Skip resolution (which
         // would throw «не поддерживается») and create a waitlist profile (cityId = NULL).
-        val resolved = if (dto.cityPending) null else resolveCity(dto)
+        val resolved = if (dto.isCityPending) null else resolveCity(dto)
         val cityName = resolved?.name ?: dto.city.trim()
         val cityIdValue = resolved?.id
         val cityTimezone = resolved?.timezone ?: "Europe/Moscow"
@@ -165,7 +165,7 @@ class MasterProfileService(
         // Pending-city profiles are FORCED to DRAFT regardless of the flag: a cityId=null APPROVED
         // profile would leak into the public catalog (visibility keys off moderationStatus, not cityId).
         val now = Instant.now(clock)
-        val initialModerationStatus = if (moderationFlag.isEnabled || dto.cityPending) {
+        val initialModerationStatus = if (moderationFlag.isEnabled || dto.isCityPending) {
             com.qleex.masters.enums.MasterModerationStatus.DRAFT
         } else {
             com.qleex.masters.enums.MasterModerationStatus.APPROVED
@@ -242,9 +242,9 @@ class MasterProfileService(
     fun updateProfile(user: User, dto: UpsertMasterProfileDto): MasterProfileDto {
         validateGeoFields(dto)
         validatePolishFields(dto)
-        require(!(dto.cityPending && dto.cityId != null)) { "cityPending и cityId взаимоисключающи" }
+        require(!(dto.isCityPending && dto.cityId != null)) { "cityPending и cityId взаимоисключающи" }
         // Off-platform city stays a waitlist edit (cityId = NULL); see createProfile.
-        val resolved = if (dto.cityPending) null else resolveCity(dto)
+        val resolved = if (dto.isCityPending) null else resolveCity(dto)
         // Resolve the master's profile id, then re-load it under a pessimistic lock
         // so a concurrent admin moderation transition serialises against this edit.
         val profileId = masterProfileRepository.findByUserId(user.id!!)?.id
