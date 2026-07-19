@@ -24,14 +24,19 @@ import org.springframework.web.bind.annotation.RestController
 class PushController(
     private val pushEndpointService: PushEndpointService,
     private val properties: WebPushProperties,
+    private val vapidKeyService: VapidKeyService,
 ) {
     @GetMapping("/vapid-key")
     fun getVapidKey(): ResponseEntity<ApiResponse<VapidPublicKeyDto>> {
-        if (!properties.enabled || !properties.web.enabled || properties.web.publicKey.isBlank()) {
+        // Return the browser-facing applicationServerKey (uncompressed base64url),
+        // NOT the stored X509 wrapper — see VapidKeyService. Null when keys are
+        // unset/invalid, which also covers the "not configured" case.
+        val applicationServerKey = vapidKeyService.applicationServerKeyBase64Url()
+        if (!properties.enabled || !properties.web.enabled || applicationServerKey == null) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(ApiResponse(success = false, error = "Push notifications are not available"))
         }
-        return ResponseEntity.ok(ApiResponse(success = true, data = VapidPublicKeyDto(properties.web.publicKey)))
+        return ResponseEntity.ok(ApiResponse(success = true, data = VapidPublicKeyDto(applicationServerKey)))
     }
 
     @PostMapping("/register")

@@ -1,9 +1,9 @@
 package com.qleex.notifications.push.transport
 
-import com.interaso.webpush.VapidKeys
 import com.interaso.webpush.WebPushService
 import com.interaso.webpush.WebPushStatusException
 import com.qleex.notifications.enums.FailureClass
+import com.qleex.notifications.push.VapidKeyService
 import com.qleex.notifications.push.WebPushProperties
 import com.qleex.notifications.push.entity.PushEndpoint
 import com.qleex.notifications.push.enums.PushPlatform
@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component
 @Component
 @ConditionalOnProperty("app.push.web.enabled", havingValue = "true")
 class WebPushTransport(
+    private val vapidKeyService: VapidKeyService,
     private val properties: WebPushProperties,
     private val payloadMapper: WebPushPayloadMapper,
 ) : PushTransport {
@@ -24,7 +25,9 @@ class WebPushTransport(
     private val log = LoggerFactory.getLogger(WebPushTransport::class.java)
 
     private val pushService: WebPushService by lazy {
-        val vapidKeys = VapidKeys.create(properties.web.publicKey, properties.web.privateKey)
+        val vapidKeys = requireNotNull(vapidKeyService.vapidKeys) {
+            "app.push.web.enabled=true but VAPID keys are missing or invalid"
+        }
         WebPushService(subject = properties.web.subject, vapidKeys = vapidKeys)
     }
 

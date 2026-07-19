@@ -1,6 +1,7 @@
 package com.qleex.notifications.push.transport
 
 import com.qleex.notifications.enums.FailureClass
+import com.qleex.notifications.push.VapidKeyService
 import com.qleex.notifications.push.WebPushProperties
 import com.qleex.notifications.push.entity.PushEndpoint
 import com.qleex.notifications.push.enums.PushPlatform
@@ -32,7 +33,7 @@ class WebPushTransportTest {
                 subject = "mailto:test@qleex.com",
             ),
         )
-        transport = WebPushTransport(properties, WebPushPayloadMapper(ObjectMapper()))
+        transport = WebPushTransport(VapidKeyService(properties), properties, WebPushPayloadMapper(ObjectMapper()))
     }
 
     private fun endpoint(p256dh: String? = "p256", auth: String? = "secret"): PushEndpoint =
