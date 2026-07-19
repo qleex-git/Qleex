@@ -65,6 +65,16 @@ class ClientImportInspectorTest {
         assertTrue(res.headerRowCandidates.contains(2))
     }
 
+    /** Regression: a trailing column with no header must still be offered in the mapping UI. */
+    @Test
+    fun `surfaces a data column that has no header cell`() {
+        val res = inspector().inspect("Имя;Телефон\nАнна;+79001112233;важная заметка".toByteArray())
+        assertEquals(3, res.columns.size)
+        assertEquals("", res.columns[2].header)
+        assertEquals(listOf("важная заметка"), res.columns[2].samples)
+        assertEquals(null, res.columns[2].autoMapped)
+    }
+
     @Test
     fun `vCard reports that there is nothing to map`() {
         val vcf = "BEGIN:VCARD\nVERSION:3.0\nFN:Анна\nTEL:+79001234567\nEND:VCARD\n"

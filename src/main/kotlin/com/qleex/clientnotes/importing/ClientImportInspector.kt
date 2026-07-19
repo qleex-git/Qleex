@@ -35,27 +35,39 @@ class ClientImportInspector(
         val format = clientFileParser.detectFormat(bytes)
         if (format == ImportSource.VCARD) return vCardShape()
 
-        val sheets = if (format == ImportSource.XLSX) {
-            xlsxClientParser.sheets(bytes).map { InspectSheetDto(it.index, it.name, it.rowCount) }
-        } else {
-            emptyList()
-        }
-        val sheetIndex = if (format == ImportSource.XLSX) xlsxClientParser.resolveSheetIndex(bytes, mapping) else 0
+        // Read far enough to SHOW the pinned header row and some data under it, not just the
+        // auto-detection window — otherwise pinning a row below row 20 would inspect fine and then
+        // fail on preview.
+        val limit = maxOf(HeaderMatcher.SCAN_ROWS, (mapping?.headerRow ?: 0) + 1 + SAMPLES_PER_COLUMN)
 
-        val grid = when (format) {
-            ImportSource.XLSX -> xlsxClientParser.grid(bytes, sheetIndex)
-            else -> csvClientParser.grid(bytes)
-        }
+        // One workbook open for the whole inspect (sheets + chosen sheet + its grid) — XSSFWorkbook is
+        // DOM-based, so re-opening per question would multiply CPU by the sheet count.
+        val xlsx = if (format == ImportSource.XLSX) xlsxClientParser.shape(bytes, mapping, limit) else null
+        val sheets = xlsx?.sheets.orEmpty().map { InspectSheetDto(it.index, it.name, it.rowCount) }
+        val sheetIndex = xlsx?.sheetIndex ?: 0
+        val grid = xlsx?.grid ?: csvClientParser.grid(bytes, limit)
         if (grid.isEmpty()) throw BusinessRuleException("Файл пуст")
 
-        val headerRow = mapping?.headerRow?.takeIf { it in grid.indices } ?: HeaderMatcher.detectHeaderRow(grid)
+        // Same verdict as the parser for the same input: a pinned row that isn't there is an error
+        // here too. Silently inspecting a DIFFERENT row than requested would hand the wizard a
+        // mapping that then 409s on preview.
+        val headerRow = mapping?.headerRow ?: HeaderMatcher.detectHeaderRow(grid)
+        if (headerRow !in grid.indices) {
+            throw BusinessRuleException("В файле нет строки ${headerRow + 1} — выберите другую строку заголовка")
+        }
         val headers = grid.getOrNull(headerRow).orEmpty()
         val dataRows = grid.drop(headerRow + 1)
 
-        val columns = headers.mapIndexed { idx, header ->
+        // Width comes from the WIDEST row, not from the header row: a column whose header cell is
+        // missing (a trailing unnamed column — common in RU exports) still holds data, and deriving
+        // the list from the header alone made it invisible in the mapping UI, so it could never be
+        // imported at all.
+        val width = maxOf(headers.size, dataRows.maxOfOrNull { it.size } ?: 0).coerceAtMost(CsvClientParser.MAX_COLS)
+
+        val columns = (0 until width).map { idx ->
             InspectColumnDto(
                 index = idx,
-                header = header,
+                header = headers.getOrNull(idx).orEmpty(),
                 samples = dataRows.asSequence()
                     .mapNotNull { it.getOrNull(idx)?.takeIf(String::isNotBlank) }
                     .take(SAMPLES_PER_COLUMN)

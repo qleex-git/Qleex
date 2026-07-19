@@ -198,6 +198,47 @@ class CsvClientParserTest {
         assertEquals("+79001234567", res.rows[0].phoneE164)
     }
 
+    /**
+     * Regression: commas inside an ordinary note column are NOT quoted in a `;`-separated file (they
+     * don't need to be), so a delimiter sniffer that scores raw character frequency across data rows
+     * picks `,` and shreds the whole file into one garbage column. Scoring column-count CONSISTENCY
+     * is what separates a delimiter from text punctuation.
+     */
+    @Test
+    fun `text commas in a note column do not hijack a semicolon-separated file`() {
+        val csv = buildString {
+            appendLine("Имя;Телефон;Комментарий")
+            repeat(6) { i -> appendLine("Анна$i;+790011122$i$i;Любит кофе, чай, круассаны, мёд") }
+        }
+        val res = parse(csv)
+        assertEquals(6, res.totalRows)
+        assertEquals("Анна0", res.rows[0].name)
+        assertEquals("+79001112200", res.rows[0].phoneE164)
+        assertEquals("Любит кофе, чай, круассаны, мёд", res.rows[0].note)
+    }
+
+    @Test
+    fun `a genuine comma-separated file is still detected`() {
+        val res = parse("Имя,Телефон,Комментарий\nАнна,+79001112233,просто заметка\nОльга,+79001112244,ещё одна")
+        assertEquals(2, res.totalRows)
+        assertEquals("+79001112233", res.rows[0].phoneE164)
+        assertEquals("просто заметка", res.rows[0].note)
+    }
+
+    @Test
+    fun `an explicit header row below the auto-detection window is honoured`() {
+        // ImportMapping allows headerRow up to 200; the 20-row scan buffer must not silently cap it.
+        val csv = buildString {
+            repeat(25) { appendLine("строка мусора") }
+            appendLine("Имя;Телефон")
+            appendLine("Анна;+79001112233")
+        }
+        val res = parser.parse(csv.toByteArray(), ImportMapping(headerRow = 25))
+        assertEquals(1, res.totalRows)
+        assertEquals("Анна", res.rows[0].name)
+        assertEquals("+79001112233", res.rows[0].phoneE164)
+    }
+
     @Test
     fun `explicit mapping overrides unrecognised headers`() {
         val csv = "Столбец А;Столбец Б;Столбец В\nАнна;+79001234567;заметка"
@@ -258,6 +299,22 @@ class CsvClientParserTest {
         val res = parse("Имя;Телефон;День рождения;Дата последнего визита\nОльга;+79001112233;04.07.1990;2026.03.15")
         assertEquals(LocalDate.of(1990, 7, 4), res.rows[0].birthday)
         assertEquals(LocalDate.of(2026, 3, 15), res.rows[0].lastVisitAt)
+    }
+
+    /**
+     * Regression: the header row can be SHORTER than the data rows (a trailing column with no header
+     * — common in RU exports). Bounding the mapping by the header's width silently dropped exactly
+     * those columns: the master picked «Комментарий» and nothing arrived, with no error anywhere.
+     */
+    @Test
+    fun `explicit mapping reaches a column that has no header cell`() {
+        val csv = "Имя;Телефон\nАнна;+79001112233;важная заметка"
+        val res = parser.parse(
+            csv.toByteArray(),
+            ImportMapping(columns = mapOf(0 to ImportColumn.NAME, 1 to ImportColumn.PHONE, 2 to ImportColumn.NOTE)),
+        )
+        assertTrue(res.mappedColumns.contains("NOTE"), "unheadered column must still be mappable")
+        assertEquals("важная заметка", res.rows[0].note)
     }
 
     @Test

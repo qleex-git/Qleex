@@ -48,8 +48,8 @@ class CsvClientParser {
      */
     fun grid(bytes: ByteArray, limit: Int = HeaderMatcher.SCAN_ROWS): List<List<String>> {
         val text = decodeChecked(bytes)
-        csvFormat(sniffDelimiter(text)).parse(CharArrayReader(text.toCharArray())).use { parser ->
-            val out = ArrayList<List<String>>(limit)
+        csvFormat(sniffDelimiter(text, limit + 2)).parse(CharArrayReader(text.toCharArray())).use { parser ->
+            val out = ArrayList<List<String>>(minOf(limit, HeaderMatcher.SCAN_ROWS))
             for (record in parser) {
                 if (out.size >= limit) break
                 out.add(record.toList().take(MAX_COLS))
@@ -61,13 +61,19 @@ class CsvClientParser {
     fun parse(bytes: ByteArray, mapping: ImportMapping? = null): CsvParseResult {
         val text = decodeChecked(bytes)
 
-        csvFormat(sniffDelimiter(text)).parse(CharArrayReader(text.toCharArray())).use { parser ->
+        // Sniffing must see at least as far as the header row can sit (auto-detected or pinned).
+        val sniffLines = maxOf(HeaderMatcher.SCAN_ROWS, (mapping?.headerRow ?: 0) + 2)
+        csvFormat(sniffDelimiter(text, sniffLines)).parse(CharArrayReader(text.toCharArray())).use { parser ->
             val records = parser.iterator()
 
             // Buffer the header-scan window so the header row can be DETECTED (or an explicit
             // headerRow honoured) without re-reading the input; the rest of the file still streams.
-            val buffered = ArrayList<CSVRecord>(HeaderMatcher.SCAN_ROWS)
-            while (records.hasNext() && buffered.size < HeaderMatcher.SCAN_ROWS) buffered.add(records.next())
+            // An explicit headerRow may sit BELOW the auto-detection window (ImportMapping allows up
+            // to MAX_HEADER_ROW), so the buffer grows to reach it — otherwise every pinned row ≥ 20
+            // failed with a "в файле нет такой строки" that was simply untrue.
+            val bufferTarget = maxOf(HeaderMatcher.SCAN_ROWS, (mapping?.headerRow ?: 0) + 1)
+            val buffered = ArrayList<CSVRecord>(minOf(bufferTarget, HeaderMatcher.SCAN_ROWS))
+            while (records.hasNext() && buffered.size < bufferTarget) buffered.add(records.next())
             if (buffered.isEmpty()) throw BusinessRuleException("Файл пуст")
 
             val headerRow = resolveHeaderRow(buffered.map { it.toList() }, mapping)
@@ -112,9 +118,12 @@ class CsvClientParser {
     private fun resolveColumns(headers: List<String>, mapping: ImportMapping?): Map<ImportColumn, Int> {
         val result = LinkedHashMap<ImportColumn, Int>()
         if (mapping != null && mapping.hasColumns) {
-            // Lowest file-column index wins if the master pointed two columns at the same field.
+            // Bound by MAX_COLS, NOT by the header row's width: a header row can be SHORTER than the
+            // data rows (a trailing column with no header is common in RU exports). Filtering against
+            // `headers.indices` silently dropped exactly those columns — the master picked a field and
+            // it never arrived. Per-cell reads are already bounds-checked in `parseRecord`.
             mapping.columns.orEmpty().entries
-                .filter { it.key in headers.indices }
+                .filter { it.key in 0 until MAX_COLS }
                 .sortedBy { it.key }
                 .forEach { (idx, col) -> result.putIfAbsent(col, idx) }
             if (ImportColumn.IDENTIFYING.none { it in result }) {
@@ -252,15 +261,72 @@ class CsvClientParser {
     }
 
     /**
-     * Score candidate delimiters over the first lines, not just the first one: when a 1С dump opens
-     * with a delimiter-free title line, judging by that line alone would pick the `,` fallback and
-     * shred a perfectly good `;`-separated file.
+     * Pick the delimiter that yields a CONSISTENT column count across the first lines — not the one
+     * that merely occurs most often.
+     *
+     * Raw frequency is wrong in both directions. Judging by the first line alone lets a 1С dump's
+     * delimiter-free title line push a good `;` file into the `,` fallback. Summing raw counts over
+     * many lines is worse: in `Анна;+7900…;Любит кофе, чай, круассаны` the commas are ORDINARY TEXT
+     * inside a `;`-separated file — they need no quoting, so no amount of quote-awareness helps — yet
+     * they out-number the real delimiters and shred the whole file into one garbage column.
+     *
+     * Consistency separates the two cleanly: a real delimiter produces the same field count on every
+     * data line, while text punctuation produces a ragged one. Single-field lines carry no evidence
+     * either way (title blocks) and are ignored.
      */
-    private fun sniffDelimiter(text: String): Char {
-        val lines = text.lineSequence().filter { it.isNotBlank() }.take(DELIMITER_SNIFF_LINES).toList()
+    private fun sniffDelimiter(text: String, minLines: Int): Char {
+        // The window must reach at least as far as the header can be, otherwise a long preamble of
+        // delimiter-free junk (a 25-line 1С report head) blinds the sniffer and everything falls back
+        // to the `,` default.
+        val window = minLines.coerceIn(DELIMITER_SNIFF_LINES, MAX_SNIFF_LINES)
+        val lines = text.lineSequence().filter { it.isNotBlank() }.take(window).toList()
         if (lines.isEmpty()) return ','
-        val best = listOf(';', ',', '\t').maxByOrNull { d -> lines.sumOf { line -> line.count { it == d } } } ?: ','
-        return if (lines.sumOf { line -> line.count { it == best } } > 0) best else ','
+
+        var best = ','
+        var bestConsistency = -1.0
+        var bestFirstSplit = Int.MAX_VALUE
+        var bestFields = 0
+
+        for (d in DELIMITER_CANDIDATES) {
+            val counts = lines.map { countOutsideQuotes(it, d) + 1 }
+            // Everything above the first line this delimiter actually splits is preamble — judging a
+            // candidate on lines it was never present in would punish the real delimiter.
+            val firstSplit = counts.indexOfFirst { it > 1 }
+            if (firstSplit < 0) continue
+            val tail = counts.drop(firstSplit)
+            val modal = tail.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: continue
+            if (modal <= 1) continue
+            val consistency = tail.count { it == modal }.toDouble() / tail.size
+
+            // Ranked by: how uniformly it splits → how early it starts splitting → how many columns.
+            // "Earliest" is what beats text punctuation: in a `;` file whose note column contains
+            // commas, `;` splits from the HEADER line while `,` only starts on the first data row.
+            val better = when {
+                consistency != bestConsistency -> consistency > bestConsistency
+                firstSplit != bestFirstSplit -> firstSplit < bestFirstSplit
+                else -> modal > bestFields
+            }
+            if (better) {
+                best = d
+                bestConsistency = consistency
+                bestFirstSplit = firstSplit
+                bestFields = modal
+            }
+        }
+        return best
+    }
+
+    /** Delimiter occurrences outside double quotes — a quoted `"Петров, Иван"` is one field, not two. */
+    private fun countOutsideQuotes(line: String, delimiter: Char): Int {
+        var inQuotes = false
+        var count = 0
+        for (ch in line) {
+            when {
+                ch == '"' -> inQuotes = !inQuotes
+                ch == delimiter && !inQuotes -> count++
+            }
+        }
+        return count
     }
 
     private fun parseDate(raw: String): LocalDate? {
@@ -287,7 +353,10 @@ class CsvClientParser {
         const val MAX_ROWS = 10_000 // parity with DIKIDI's import cap; leaves room for per-visit history
         const val MAX_COLS = 64
 
-        private const val DELIMITER_SNIFF_LINES = 10
+        // Floor matches the header-detection window; the ceiling bounds the scan on a huge file.
+        private const val DELIMITER_SNIFF_LINES = HeaderMatcher.SCAN_ROWS
+        private const val MAX_SNIFF_LINES = ImportMapping.MAX_HEADER_ROW + 5
+        private val DELIMITER_CANDIDATES = listOf(';', ',', '\t')
         private val WS = Regex("\\s+")
         private val WINDOWS_1251: Charset = Charset.forName("windows-1251")
 

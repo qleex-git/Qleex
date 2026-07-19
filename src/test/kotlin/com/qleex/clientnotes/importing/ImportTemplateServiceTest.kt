@@ -42,8 +42,8 @@ class ImportTemplateServiceTest {
     @Test
     fun `the xlsx template round-trips too and carries a help sheet`() {
         val bytes = service.xlsx()
-        val sheets = xlsxParser.sheets(bytes)
-        assertEquals(listOf("Клиенты", "Инструкция"), sheets.map { it.name })
+        val shape = xlsxParser.shape(bytes)
+        assertEquals(listOf("Клиенты", "Инструкция"), shape.sheets.map { it.name })
 
         val res = xlsxParser.parse(bytes)
         assertEquals(2, res.totalRows)
