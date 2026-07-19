@@ -37,7 +37,7 @@ class ApnsTokenProviderTest {
                 enabled = true,
                 teamId = "TEAM123456",
                 keyId = "KEY7890",
-                bundleId = "com.qleex.app",
+                bundleId = "com.qleex.ios",
                 privateKey = pem(kp),
             ),
         ),

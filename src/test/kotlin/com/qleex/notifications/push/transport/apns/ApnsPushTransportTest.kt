@@ -45,7 +45,7 @@ class ApnsPushTransportTest {
             native = WebPushProperties.NativeConfig(
                 apns = WebPushProperties.ApnsConfig(
                     enabled = true, teamId = "TEAM", keyId = "KEY",
-                    bundleId = "com.qleex.app", privateKey = pem, useSandbox = useSandbox,
+                    bundleId = "com.qleex.ios", privateKey = pem, useSandbox = useSandbox,
                 ),
             ),
         )
@@ -133,7 +133,7 @@ class ApnsPushTransportTest {
         assertEquals("https://api.sandbox.push.apple.com/3/device/dtoken42", req.uri().toString())
         assertEquals(HttpClient.Version.HTTP_2, req.version().get())
         assertEquals("alert", req.headers().firstValue("apns-push-type").get())
-        assertEquals("com.qleex.app", req.headers().firstValue("apns-topic").get())
+        assertEquals("com.qleex.ios", req.headers().firstValue("apns-topic").get())
         assertEquals("booking-1", req.headers().firstValue("apns-collapse-id").get())
         assertTrue(req.headers().firstValue("authorization").get().startsWith("bearer "))
     }
@@ -159,7 +159,7 @@ class ApnsPushTransportTest {
         val badProps = WebPushProperties(
             native = WebPushProperties.NativeConfig(
                 apns = WebPushProperties.ApnsConfig(
-                    enabled = true, teamId = "T", keyId = "K", bundleId = "com.qleex.app",
+                    enabled = true, teamId = "T", keyId = "K", bundleId = "com.qleex.ios",
                     privateKey = "-----BEGIN PRIVATE KEY-----\nnotbase64!!!\n-----END PRIVATE KEY-----",
                 ),
             ),

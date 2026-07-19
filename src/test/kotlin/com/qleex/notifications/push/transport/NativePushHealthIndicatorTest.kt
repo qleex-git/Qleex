@@ -33,7 +33,7 @@ class NativePushHealthIndicatorTest {
         native = WebPushProperties.NativeConfig(
             enabled = true,
             apns = WebPushProperties.ApnsConfig(
-                enabled = true, teamId = "T", keyId = "K", bundleId = "com.qleex.app", privateKey = privateKey,
+                enabled = true, teamId = "T", keyId = "K", bundleId = "com.qleex.ios", privateKey = privateKey,
             ),
         ),
     )
