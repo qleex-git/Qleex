@@ -3,12 +3,12 @@ spring:
     name: qleex
 
   # Client-base import (T1.2) is the first backend multipart endpoint (photos go
-  # direct-to-S3). The parser hard-caps at 5MB; allow 6MB through so the parser's
+  # direct-to-S3). The parser hard-caps at 10MB; allow 11MB through so the parser's
   # friendly «файл слишком большой» fires instead of a raw 413.
   servlet:
     multipart:
-      max-file-size: 6MB
-      max-request-size: 7MB
+      max-file-size: 11MB
+      max-request-size: 12MB
 
   threads:
     virtual:
@@ -752,6 +752,11 @@ app:
   clients:
     stub-claim:
       enabled: ${STUB_CLAIM_ENABLED:false}
+    # Client-base import (T1.2). Env-overridable so local/staging can exercise the wizard without a
+    # profile-specific file; prod pins it to true in application-prod.yml. MUST be flipped together
+    # with the frontend NEXT_PUBLIC_CLIENT_IMPORT_ENABLED — the page 404s when that flag is off.
+    import:
+      enabled: ${CLIENT_IMPORT_ENABLED:false}
 
   # Yandex CDN cache invalidation. Off by default — enable in prod
   # once a CDN resource fronts the media bucket. When off,

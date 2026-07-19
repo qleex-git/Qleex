@@ -216,8 +216,8 @@ class CsvClientParser {
     }
 
     companion object {
-        const val MAX_FILE_BYTES = 5 * 1024 * 1024 // 5 MB — also bounds the row-scan cost
-        const val MAX_ROWS = 5_000
+        const val MAX_FILE_BYTES = 10 * 1024 * 1024 // 10 MB — also bounds the row-scan cost
+        const val MAX_ROWS = 10_000 // parity with DIKIDI's import cap; leaves room for per-visit history
 
         private val PUNCT = Regex("[._:\\-]+")
         private val WS = Regex("\\s+")
@@ -239,10 +239,12 @@ class CsvClientParser {
             // T1.2 visit-history (aggregate-per-client columns in YCLIENTS/DIKIDI/Altegio client exports)
             listOf("последний визит", "дата визита", "дата последнего визита", "last visit", "visit date",
                 "последнее посещение", "last visit date").forEach { put(it, Col.VISIT_DATE) }
-            listOf("сумма", "потрачено", "всего потрачено", "оборот", "spent", "total spent", "total",
-                "выручка", "сумма визитов").forEach { put(it, Col.SPEND) }
+            // "потратил"/"оплатил" are the literal YCLIENTS headers; "сумма продаж"/"баланс" are Арника's.
+            listOf("сумма", "потрачено", "потратил", "оплатил", "всего потрачено", "оборот", "spent",
+                "total spent", "total paid", "paid", "total", "выручка", "сумма визитов", "сумма продаж",
+                "баланс", "потрачено всего").forEach { put(it, Col.SPEND) }
             listOf("визитов", "посещений", "кол во визитов", "количество визитов", "visits", "visit count",
-                "число визитов").forEach { put(it, Col.VISITS) }
+                "число визитов", "визиты").forEach { put(it, Col.VISITS) }
         }
     }
 }

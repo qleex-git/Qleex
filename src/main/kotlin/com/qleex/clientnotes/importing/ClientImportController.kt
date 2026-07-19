@@ -43,15 +43,22 @@ class ClientImportController(
      * Commit the import — creates clients under an import_batch. `idempotencyKey` (a per-attempt UUID
      * from the client) makes a double-submit a no-op (rejected), which matters because name-only stubs
      * have no phone to dedup. Dry-run [preview] first.
+     *
+     * `consentConfirmed` is the master's 152-ФЗ attestation (see the service KDoc). It defaults to
+     * false so an older client that omits the field is rejected rather than silently importing
+     * personal data without an attestation on record.
      */
     @PostMapping("/commit", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun commit(
         @AuthenticationPrincipal user: User,
         @RequestParam("file") file: MultipartFile,
         @RequestParam("idempotencyKey") idempotencyKey: String,
+        @RequestParam(name = "consentConfirmed", defaultValue = "false") consentConfirmed: Boolean,
     ): ResponseEntity<ApiResponse<ImportResultDto>> {
         if (file.isEmpty) throw BusinessRuleException("Файл не выбран")
-        return ResponseEntity.ok(ApiResponse.success(clientImportService.commit(user, file.bytes, idempotencyKey)))
+        return ResponseEntity.ok(
+            ApiResponse.success(clientImportService.commit(user, file.bytes, idempotencyKey, consentConfirmed)),
+        )
     }
 
     /**

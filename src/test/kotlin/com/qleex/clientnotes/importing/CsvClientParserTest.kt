@@ -133,6 +133,43 @@ class CsvClientParserTest {
         assertEquals(12, r.visitCount)
     }
 
+    /**
+     * Round-trip guard: a file produced by [com.qleex.clientnotes.ClientExportService] must re-import
+     * into this parser without losing a mappable field. The header below is a VERBATIM copy of that
+     * service's header line (+ its BOM and `;` delimiter) — if either side's headers drift, this fails.
+     * Теги/Сегмент/Рейтинг are intentionally unmapped for now (no Col for them yet) and must be
+     * silently ignored, not rejected.
+     */
+    @Test
+    fun `our own full export re-imports without losing a mappable field`() {
+        val exported = "﻿" +
+            "Имя;Телефон;Email;Теги;Сегмент;Визитов;Последний визит;ДР;Рейтинг;Заметка\n" +
+            "Ольга Смирнова;+79001112233;olga@example.com;VIP, ногти;LOYAL;12;15.03.2026;04.07.1990;5;Любит тишину\n"
+        val res = parse(exported)
+
+        assertEquals(1, res.totalRows)
+        val r = res.rows[0]
+        assertEquals("Ольга Смирнова", r.name)
+        assertEquals("+79001112233", r.phoneE164)
+        assertEquals("olga@example.com", r.email)
+        assertEquals(12, r.visitCount)
+        assertEquals(LocalDate.of(2026, 3, 15), r.lastVisitAt)
+        assertEquals(LocalDate.of(1990, 7, 4), r.birthday)
+        assertEquals("Любит тишину", r.note)
+        assertFalse(r.degraded)
+    }
+
+    @Test
+    fun `maps the literal YCLIENTS and Arnica money headers`() {
+        // "Потратил" is YCLIENTS' own header; "Сумма продаж" is Арника's. Both must land in SPEND.
+        val yclients = parse("Имя;Телефон;Потратил\nАнна;+79001112233;15 000")
+        assertEquals(1_500_000L, yclients.rows[0].spendKopecks)
+
+        val arnica = parse("Фамилия;Имя;Телефон;Сумма продаж;Визиты\nСмирнова;Ольга;+79001112244;2500;7")
+        assertEquals(250_000L, arnica.rows[0].spendKopecks)
+        assertEquals(7, arnica.rows[0].visitCount)
+    }
+
     @Test
     fun `handles quoted fields with embedded delimiter and newline`() {
         val res = parse("name,note\n\"Петров, Иван\",\"строка1\nстрока2\"")

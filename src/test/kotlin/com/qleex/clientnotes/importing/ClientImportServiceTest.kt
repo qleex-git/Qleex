@@ -32,6 +32,7 @@ import org.mockito.kotlin.argThat
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import org.springframework.data.redis.core.StringRedisTemplate
@@ -206,7 +207,7 @@ class ClientImportServiceTest {
             ,,only@x.ru
         """.trimIndent().toByteArray()
 
-        val result = service().commit(masterUser, csv, "idem-key-1")
+        val result = service().commit(masterUser, csv, "idem-key-1", true)
 
         assertEquals(batchId, result.batchId)
         assertEquals(2, result.created) // Новый (new phone) + Безтел (name-only)
@@ -234,7 +235,7 @@ class ClientImportServiceTest {
 
         // last-visit 15.03.2026, spend 15000₽ → 1 500 000 kopecks, 12 visits, a note.
         val csv = "name,phone,note,последний визит,сумма,визитов\nАнна,+79001110000,VIP-клиент,15.03.2026,15000,12".toByteArray()
-        val result = service().commit(masterUser, csv, "hist-key")
+        val result = service().commit(masterUser, csv, "hist-key", true)
 
         assertEquals(1, result.created)
         verify(clientNoteService).upsertNote(any(), any(), any()) // note/birthday attached
@@ -247,7 +248,7 @@ class ClientImportServiceTest {
     fun `commit is idempotent — a second submit with the same key is rejected, no batch created`() {
         stubRedisAcquire(false) // key already held → this is the re-submit
         assertThrows<BusinessRuleException> {
-            service().commit(masterUser, "name,phone\nАнна,+79001110000".toByteArray(), "idem-key-1")
+            service().commit(masterUser, "name,phone\nАнна,+79001110000".toByteArray(), "idem-key-1", true)
         }
         verify(importBatchRepository, never()).save(any())
         verify(registrationService, never()).findOrCreateUser(any(), any(), any())
@@ -256,7 +257,7 @@ class ClientImportServiceTest {
     @Test
     fun `commit throws when the import flag is OFF`() {
         assertThrows<BusinessRuleException> {
-            service(enabled = false).commit(masterUser, "name,phone\nА,+79001110000".toByteArray(), "k")
+            service(enabled = false).commit(masterUser, "name,phone\nА,+79001110000".toByteArray(), "k", true)
         }
         verify(importBatchRepository, never()).save(any())
     }
@@ -264,9 +265,19 @@ class ClientImportServiceTest {
     @Test
     fun `commit rejects a blank idempotency key`() {
         assertThrows<BusinessRuleException> {
-            service().commit(masterUser, "name,phone\nА,+79001110000".toByteArray(), "  ")
+            service().commit(masterUser, "name,phone\nА,+79001110000".toByteArray(), "  ", true)
         }
         verify(importBatchRepository, never()).save(any())
+    }
+
+    @Test
+    fun `commit rejects an unconfirmed 152-FZ attestation before touching Redis or the DB`() {
+        assertThrows<BusinessRuleException> {
+            service().commit(masterUser, "name,phone\nА,+79001110000".toByteArray(), "consent-key", false)
+        }
+        verify(importBatchRepository, never()).save(any())
+        verify(registrationService, never()).findOrCreateUser(any(), any(), any())
+        verifyNoInteractions(redisTemplate)
     }
 
     // ───────────────────────── revert ─────────────────────────

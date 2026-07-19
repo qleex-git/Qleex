@@ -29,6 +29,7 @@ import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.ObjectMapper
+import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
@@ -128,9 +129,19 @@ class ClientImportService(
         )
     }
 
+    /**
+     * [consentConfirmed] is the master's 152-ФЗ attestation from the upload screen: they are the
+     * оператор ПДн of this list, hold a lawful basis for it, and are instructing Qleex to process it
+     * on their behalf (ч. 3 ст. 6). It gates the commit (never the dry-run [preview], which writes
+     * nothing) and is recorded in the audit trail together with the file's SHA-256 — we never store
+     * the file itself, so the digest is the only durable link between the attestation and the upload.
+     */
     @Transactional
-    fun commit(masterUser: User, bytes: ByteArray, idempotencyKey: String): ImportResultDto {
+    fun commit(masterUser: User, bytes: ByteArray, idempotencyKey: String, consentConfirmed: Boolean): ImportResultDto {
         if (!importProperties.enabled) throw BusinessRuleException("Импорт клиентов отключён")
+        if (!consentConfirmed) {
+            throw BusinessRuleException("Подтвердите законное основание на обработку данных этих клиентов")
+        }
         if (idempotencyKey.isBlank()) throw BusinessRuleException("Не указан ключ идемпотентности импорта")
         val masterId = resolveMasterId(masterUser)
 
@@ -198,11 +209,17 @@ class ClientImportService(
                     "masterId" to masterId.toString(), "created" to created.toString(),
                     "linked" to linked.toString(), "skippedExistingAccount" to skippedExisting.toString(),
                     "skippedDuplicateInFile" to skippedDuplicate.toString(), "skippedEmpty" to skippedEmpty.toString(),
+                    // 152-ФЗ поручение: who attested, for which exact file. The file is never stored.
+                    "consentConfirmed" to "true", "fileSha256" to sha256Hex(bytes),
+                    "source" to parsed.format.name,
                 ),
             ),
         )
         return ImportResultDto(batchId, created, linked, skippedExisting, skippedDuplicate, skippedEmpty)
     }
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private fun resolveMasterId(masterUser: User): UUID {
         val master = masterProfileRepository.findByUserId(requireNotNull(masterUser.id) { "master not persisted" })

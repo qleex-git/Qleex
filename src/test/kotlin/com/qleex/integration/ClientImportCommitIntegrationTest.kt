@@ -34,7 +34,7 @@ class ClientImportCommitIntegrationTest : AbstractIntegrationTest() {
             Импорт Телефон,+79008887766
         """.trimIndent().toByteArray()
 
-        val result = clientImportService.commit(setup.masterUser, csv, "commit-key-1")
+        val result = clientImportService.commit(setup.masterUser, csv, "commit-key-1", true)
 
         assertEquals(2, result.created)
         val batch = importBatchRepository.findById(result.batchId).orElseThrow()
@@ -53,7 +53,7 @@ class ClientImportCommitIntegrationTest : AbstractIntegrationTest() {
         val setup = setupMasterWithSchedule()
         val csv = "name,phone,note,последний визит,сумма\nИстория Клиент,+79007778899,постоянный,10.01.2026,30000".toByteArray()
 
-        val res = clientImportService.commit(setup.masterUser, csv, "hist-it-key")
+        val res = clientImportService.commit(setup.masterUser, csv, "hist-it-key", true)
         assertEquals(1, res.created)
 
         val row = clientNoteService.getClientList(setup.masterUser, null, null, null, ClientSort.SPEND_DESC, 0, 50)
@@ -67,12 +67,12 @@ class ClientImportCommitIntegrationTest : AbstractIntegrationTest() {
         val setup = setupMasterWithSchedule()
         val csv = "name,phone\nИдемп Клиент,+79001230000".toByteArray()
 
-        val first = clientImportService.commit(setup.masterUser, csv, "dup-key")
+        val first = clientImportService.commit(setup.masterUser, csv, "dup-key", true)
         assertEquals(1, first.created)
 
         // Same (masterId, key) → the SETNX guard rejects the re-submit (no double-create).
         assertThrows<BusinessRuleException> {
-            clientImportService.commit(setup.masterUser, csv, "dup-key")
+            clientImportService.commit(setup.masterUser, csv, "dup-key", true)
         }
     }
 
@@ -84,7 +84,7 @@ class ClientImportCommitIntegrationTest : AbstractIntegrationTest() {
             Откат ИмяОнли,
             Откат Телефон,+79005554433
         """.trimIndent().toByteArray()
-        val res = clientImportService.commit(setup.masterUser, csv, "revert-key")
+        val res = clientImportService.commit(setup.masterUser, csv, "revert-key", true)
         assertEquals(2, res.created)
 
         // Give the phone client a real booking → revert must KEEP it (FK RESTRICT + real activity).
