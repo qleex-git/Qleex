@@ -16,4 +16,10 @@ enum class ImportRowAction {
 
     /** The same phone appeared earlier in this file → fold into the first occurrence. */
     DUPLICATE_IN_FILE,
+
+    /** VISITS mode: a new visit will be attached to an existing client. */
+    VISIT_ADD,
+
+    /** VISITS mode: this exact visit (client + date + service) is already recorded → re-import safe. */
+    VISIT_DUPLICATE,
 }

@@ -178,9 +178,11 @@ class CsvClientParser(
         val rawDiscount = cell(ImportColumn.DISCOUNT)
         val rawCard = cell(ImportColumn.CARD)
         val rawTags = cell(ImportColumn.TAGS)
+        val rawService = cell(ImportColumn.SERVICE)
         if (rawNameParts.isEmpty() && rawPhone == null && rawPhoneExtra == null && rawEmail == null &&
             rawBirthday == null && rawNote == null && rawVisitDate == null && rawSpend == null &&
-            rawVisits == null && rawGender == null && rawDiscount == null && rawCard == null && rawTags == null
+            rawVisits == null && rawGender == null && rawDiscount == null && rawCard == null &&
+            rawTags == null && rawService == null
         ) {
             return null
         }
@@ -283,6 +285,7 @@ class CsvClientParser(
             lastVisitAt = lastVisitAt, spendKopecks = spendKopecks, visitCount = visitCount,
             phoneExtraE164 = phoneExtra, gender = gender, discountPercent = discount,
             cardNumber = cardNumber, tags = tags,
+            serviceName = TextNormalizer.normalizeOrNull(rawService, MAX_SERVICE_LEN),
             degraded = degraded, issues = issues.toList(),
         )
     }
@@ -452,6 +455,7 @@ class CsvClientParser(
         // MUST match master_tags_name_check (char_length(name) <= 30): a longer tag would fail the
         // INSERT, and since commit() is one transaction that would discard the whole import.
         const val MAX_TAG_LEN = 30
+        const val MAX_SERVICE_LEN = 200 // matches imported_visit.service_name
         const val MAX_TAGS_PER_ROW = 10 // mirrors MasterTagService.MAX_TAGS_PER_CLIENT
 
         // Floor matches the header-detection window; the ceiling bounds the scan on a huge file.

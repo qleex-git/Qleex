@@ -5,6 +5,8 @@ import com.qleex.auth.registration.RegistrationService
 import com.qleex.clientnotes.StubClientFactory
 import com.qleex.clientnotes.importing.entity.ImportBatch
 import com.qleex.clientnotes.importing.entity.ImportedVisit
+import com.qleex.clientnotes.importing.dto.ImportOptions
+import com.qleex.clientnotes.importing.enums.ImportMode
 import com.qleex.clientnotes.importing.enums.ImportRowAction
 import com.qleex.clientnotes.importing.enums.ImportSource
 import com.qleex.clientnotes.importing.repository.ImportBatchRepository
@@ -83,6 +85,123 @@ class ClientImportServiceTest {
         userRepository, auditService, objectMapper, redisTemplate, importTagWriter,
         com.qleex.clientnotes.StubContactProperties(),
     )
+
+    // ───────────────────────── Phase 3: per-visit history ─────────────────────────
+
+    private val visitsCsv = """
+        Телефон;Дата визита;Услуга;Сумма
+        +79002223344;15.03.2026;Стрижка;2500
+        +79002223344;20.04.2026;Окрашивание;7000
+        +79009998877;01.02.2026;Маникюр;1500
+    """.trimIndent().toByteArray()
+
+    private fun stubVisitsClient() {
+        whenever(importDedupRepository.findExistingClientPhones(eq(masterId), any()))
+            .thenReturn(listOf(arrayOf<Any>("+79002223344", existingClientId)))
+    }
+
+    @Test
+    fun `VISITS preview adds history to known clients and refuses to invent unknown ones`() {
+        stubVisitsClient()
+        whenever(importedVisitRepository.findVisitKeys(eq(masterId), any())).thenReturn(emptyList())
+
+        val preview = service().preview(masterUser, visitsCsv, null, ImportOptions(mode = ImportMode.VISITS))
+
+        assertEquals(ImportMode.VISITS, preview.mode)
+        assertEquals(2, preview.toCreate) // two visits for the known client
+        assertEquals(1, preview.toSkip) // the unknown phone — this mode never creates people
+        assertEquals(ImportRowAction.VISIT_ADD, preview.rows[0].action)
+        assertTrue(preview.rows[2].issues.any { it.contains("Клиент не найден") })
+    }
+
+    /**
+     * The invariant that makes this mode safe to re-run: unlike client rows there is no phone to
+     * dedup on, so without the natural-key check importing the same export twice would silently
+     * double every client's history.
+     */
+    @Test
+    fun `VISITS preview marks a visit we already recorded as a duplicate`() {
+        stubVisitsClient()
+        whenever(importedVisitRepository.findVisitKeys(eq(masterId), any())).thenReturn(
+            listOf(
+                arrayOf<Any>(
+                    existingClientId,
+                    java.time.LocalDate.of(2026, 3, 15).atStartOfDay(java.time.ZoneOffset.UTC).toInstant(),
+                    "Стрижка",
+                ),
+            ),
+        )
+
+        val preview = service().preview(masterUser, visitsCsv, null, ImportOptions(mode = ImportMode.VISITS))
+
+        assertEquals(ImportRowAction.VISIT_DUPLICATE, preview.rows[0].action)
+        assertEquals(ImportRowAction.VISIT_ADD, preview.rows[1].action)
+        assertEquals(1, preview.toCreate)
+    }
+
+    @Test
+    fun `VISITS commit writes one imported_visit per row and creates no clients`() {
+        stubVisitsClient()
+        whenever(importedVisitRepository.findVisitKeys(eq(masterId), any())).thenReturn(emptyList())
+        stubRedisAcquire(true)
+        whenever(importBatchRepository.save(any<ImportBatch>())).thenAnswer {
+            val b = it.arguments[0] as ImportBatch
+            ImportBatch(masterId = b.masterId, source = b.source, createdCount = b.createdCount, id = b.id ?: batchId)
+        }
+        whenever(importedVisitRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        val result = service().commit(masterUser, visitsCsv, "visits-key", true, null, ImportOptions(mode = ImportMode.VISITS))
+
+        assertEquals(2, result.visitsCreated)
+        assertEquals(0, result.created)
+        assertEquals(ImportMode.VISITS, result.mode)
+        verify(registrationService, never()).findOrCreateUser(any(), any(), any())
+        verify(stubClientFactory, never()).createNameOnlyStub(any(), any(), anyOrNull())
+        verify(importedVisitRepository, org.mockito.kotlin.times(2)).save(
+            argThat<ImportedVisit> { priceKopecks == 250_000L || priceKopecks == 700_000L },
+        )
+    }
+
+    @Test
+    fun `VISITS commit does not re-add a visit that is already there`() {
+        stubVisitsClient()
+        whenever(importedVisitRepository.findVisitKeys(eq(masterId), any())).thenReturn(
+            listOf(
+                arrayOf<Any>(
+                    existingClientId,
+                    java.time.LocalDate.of(2026, 3, 15).atStartOfDay(java.time.ZoneOffset.UTC).toInstant(),
+                    "Стрижка",
+                ),
+            ),
+        )
+        stubRedisAcquire(true)
+        whenever(importBatchRepository.save(any<ImportBatch>())).thenAnswer {
+            val b = it.arguments[0] as ImportBatch
+            ImportBatch(masterId = b.masterId, source = b.source, createdCount = b.createdCount, id = b.id ?: batchId)
+        }
+        whenever(importedVisitRepository.save(any())).thenAnswer { it.arguments[0] }
+
+        val result = service().commit(masterUser, visitsCsv, "visits-key-2", true, null, ImportOptions(mode = ImportMode.VISITS))
+
+        assertEquals(1, result.visitsCreated)
+        assertEquals(1, result.skippedDuplicateInFile)
+    }
+
+    @Test
+    fun `preview surfaces a fuzzy name match as a hint, never as a link`() {
+        whenever(importDedupRepository.findExistingClientPhones(eq(masterId), any())).thenReturn(emptyList())
+        whenever(importDedupRepository.findExistingClientNames(eq(masterId), any())).thenReturn(emptyList())
+        whenever(importDedupRepository.findSimilarClientNames(eq(masterId), any(), any(), any()))
+            .thenReturn(listOf(arrayOf<Any>("маша к", existingClientId, "Мария Кузнецова", 0.55)))
+
+        val preview = service().preview(masterUser, "name,phone\nМаша К,+79001119999".toByteArray())
+
+        val row = preview.rows.first()
+        assertEquals(ImportRowAction.CREATE, row.action) // a hint must NEVER auto-link
+        assertEquals(existingClientId, row.similarClientId)
+        assertEquals("Мария Кузнецова", row.similarClientName)
+        assertTrue(row.issues.any { it.contains("Похож на существующего") })
+    }
 
     // ───────────────────────── preview ─────────────────────────
 

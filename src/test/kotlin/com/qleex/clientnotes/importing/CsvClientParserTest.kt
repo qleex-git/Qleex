@@ -446,6 +446,16 @@ class CsvClientParserTest {
     }
 
     @Test
+    fun `parses a per-visit history row (service + date + price)`() {
+        val res = parse("Телефон;Дата визита;Услуга;Сумма\n+79001112233;15.03.2026;Стрижка и укладка;2500")
+        val r = res.rows[0]
+        assertEquals("+79001112233", r.phoneE164)
+        assertEquals(LocalDate.of(2026, 3, 15), r.lastVisitAt)
+        assertEquals("Стрижка и укладка", r.serviceName)
+        assertEquals(250_000L, r.spendKopecks)
+    }
+
+    @Test
     fun `grid exposes the raw first rows for the mapping UI`() {
         val grid = parser.grid("Отчёт\nИмя;Телефон\nАнна;+79001234567".toByteArray())
         assertEquals(3, grid.size)

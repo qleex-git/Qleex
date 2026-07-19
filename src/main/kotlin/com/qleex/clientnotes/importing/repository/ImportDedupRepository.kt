@@ -80,4 +80,42 @@ interface ImportDedupRepository : Repository<User, UUID> {
         """,
     )
     fun findRegisteredPhones(@Param("phones") phones: Collection<String>): List<String>
+
+    /**
+     * FUZZY name dedup for the preview. Exact equality only catches identical spellings, but the
+     * duplicate a master actually creates is «Маша К.» sitting next to «Мария Кузнецова» — same
+     * person, different string. pg_trgm finds those.
+     *
+     * One query for the whole file: the candidate names are passed as a single [separator]-joined
+     * string and split back out with `string_to_array`, because a per-row query would be an N+1 over
+     * the master's whole base.
+     *
+     * `%` is the trigram operator, so the GIN index (V74) does the work; the explicit `similarity`
+     * filter then applies OUR threshold rather than the session-wide `pg_trgm.similarity_threshold`.
+     * Scoped and tombstone-excluded exactly like the other dedup queries.
+     *
+     * Returns rows of [queryName, clientId, existingName, similarity].
+     */
+    @Query(
+        nativeQuery = true,
+        value = """
+            SELECT n.q AS query_name, u.id AS client_id, u.name AS existing_name,
+                   similarity(LOWER(u.name), n.q) AS sim
+            FROM unnest(string_to_array(:names, :separator)) AS n(q)
+            JOIN users u
+              ON u.merged_into_user_id IS NULL
+             AND u.name IS NOT NULL
+             AND LOWER(u.name) % n.q
+             AND (u.created_by_master_id = :masterId
+                  OR EXISTS (SELECT 1 FROM bookings b WHERE b.master_id = :masterId AND b.client_id = u.id))
+            WHERE similarity(LOWER(u.name), n.q) >= :threshold
+              AND LOWER(u.name) <> n.q
+        """,
+    )
+    fun findSimilarClientNames(
+        @Param("masterId") masterId: UUID,
+        @Param("names") names: String,
+        @Param("separator") separator: String,
+        @Param("threshold") threshold: Double,
+    ): List<Array<Any>>
 }

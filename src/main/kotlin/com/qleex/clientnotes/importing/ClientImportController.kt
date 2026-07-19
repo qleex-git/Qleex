@@ -6,6 +6,7 @@ import com.qleex.clientnotes.importing.dto.ImportOptions
 import com.qleex.clientnotes.importing.dto.ImportPreviewDto
 import com.qleex.clientnotes.importing.dto.ImportResultDto
 import com.qleex.clientnotes.importing.dto.ImportRevertResultDto
+import com.qleex.clientnotes.importing.enums.ImportMode
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ApiResponse
 import com.qleex.users.entity.User
@@ -64,10 +65,15 @@ class ClientImportController(
         @AuthenticationPrincipal user: User,
         @RequestParam("file") file: MultipartFile,
         @RequestParam(name = "mapping", required = false) mapping: String?,
+        @RequestParam(name = "options", required = false) options: String?,
     ): ResponseEntity<ApiResponse<ImportPreviewDto>> {
         if (file.isEmpty) throw BusinessRuleException("Файл не выбран")
+        // The preview needs the options too: VISITS mode classifies rows completely differently, so a
+        // preview computed in the wrong mode would show the master an outcome the commit won't produce.
         return ResponseEntity.ok(
-            ApiResponse.success(clientImportService.preview(user, file.bytes, parseMapping(mapping))),
+            ApiResponse.success(
+                clientImportService.preview(user, file.bytes, parseMapping(mapping), parseOptions(options)),
+            ),
         )
     }
 
@@ -119,14 +125,16 @@ class ClientImportController(
     fun template(
         @AuthenticationPrincipal user: User,
         @RequestParam(name = "format", defaultValue = "xlsx") format: String,
+        @RequestParam(name = "mode", defaultValue = "CLIENTS") mode: ImportMode,
     ): ResponseEntity<ByteArray> {
         val xlsx = when (format.lowercase()) {
             "xlsx" -> true
             "csv" -> false
             else -> throw BusinessRuleException("Неизвестный формат шаблона")
         }
-        val body = if (xlsx) importTemplateService.xlsx() else importTemplateService.csv()
-        val filename = if (xlsx) ImportTemplateService.XLSX_FILENAME else ImportTemplateService.CSV_FILENAME
+        val body = if (xlsx) importTemplateService.xlsx(mode) else importTemplateService.csv(mode)
+        val filename =
+            if (xlsx) ImportTemplateService.xlsxFilename(mode) else ImportTemplateService.csvFilename(mode)
         val contentType = if (xlsx) XLSX_MEDIA_TYPE else "text/csv; charset=UTF-8"
 
         return ResponseEntity.ok()

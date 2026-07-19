@@ -1,5 +1,6 @@
 package com.qleex.clientnotes.importing.dto
 
+import com.qleex.clientnotes.importing.enums.ImportMode
 import java.util.UUID
 
 /**
@@ -20,4 +21,7 @@ data class ImportResultDto(
     val tagsAssigned: Int = 0,
     /** Tag names the per-master cap refused to create — the master saw them in the preview. */
     val tagsSkippedByCap: List<String> = emptyList(),
+    // Phase 3 — VISITS mode.
+    val visitsCreated: Int = 0,
+    val mode: ImportMode = ImportMode.CLIENTS,
 )

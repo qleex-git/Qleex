@@ -29,6 +29,8 @@ data class ParsedClientRow(
     val discountPercent: Int? = null, // 0..100
     val cardNumber: String? = null,
     val tags: List<String> = emptyList(), // category/tag names, as spelled in the file
+    /** Per-visit history only: the service performed at [lastVisitAt]. */
+    val serviceName: String? = null,
     val degraded: Boolean, // a field failed validation but the row is still importable
     val issues: List<String>, // human-readable per-row problems (RU) for the preview
 ) {

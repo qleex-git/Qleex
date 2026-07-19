@@ -25,6 +25,8 @@ enum class ImportColumn(val label: String) {
     TAGS("Категории"),
     NOTE("Комментарий"),
     VISIT_DATE("Дата последнего визита"),
+    /** Per-visit history only: what was done at that visit. Ignored when importing clients. */
+    SERVICE("Услуга"),
     SPEND("Сумма"),
     VISITS("Количество визитов"),
     ;

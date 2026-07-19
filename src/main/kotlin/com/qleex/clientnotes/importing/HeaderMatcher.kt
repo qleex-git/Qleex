@@ -133,6 +133,12 @@ object HeaderMatcher {
             "число визитов", "визиты",
         ).forEach { put(it, ImportColumn.VISITS) }
 
+        // Phase 3 — per-visit history files carry the performed service per row.
+        listOf(
+            "услуга", "услуги", "service", "наименование услуги", "работа", "процедура",
+            "вид услуги", "service name",
+        ).forEach { put(it, ImportColumn.SERVICE) }
+
         // ── Phase 2: the rest of the client card every competing CRM exports ──────────────
         listOf(
             "фамилия", "last name", "family name", "surname", "фамилия клиента",

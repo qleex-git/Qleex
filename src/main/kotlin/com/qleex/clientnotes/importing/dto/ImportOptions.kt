@@ -1,5 +1,7 @@
 package com.qleex.clientnotes.importing.dto
 
+import com.qleex.clientnotes.importing.enums.ImportMode
+
 /**
  * What the import is allowed to WRITE — distinct from [ImportMapping], which only says how to READ
  * the file. Sent with `/commit`; the fields below carry the conservative defaults the wizard
@@ -9,6 +11,9 @@ package com.qleex.clientnotes.importing.dto
  * the conservative defaults below rather than failing.
  */
 data class ImportOptions(
+    /** What the file is — one row per client, or one row per visit. See [ImportMode]. */
+    val mode: ImportMode = ImportMode.CLIENTS,
+
     /**
      * Create the tags found in the file. OFF by default and surfaced as an explicit checkbox with the
      * list of names: a mis-mapped free-text column would otherwise fill the master's tag list with

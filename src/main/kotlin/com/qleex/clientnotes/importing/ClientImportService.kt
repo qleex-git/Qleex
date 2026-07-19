@@ -15,6 +15,7 @@ import com.qleex.clientnotes.dto.UpsertClientNoteDto
 import com.qleex.clientnotes.importing.dto.ParsedClientRow
 import com.qleex.clientnotes.importing.entity.ImportBatch
 import com.qleex.clientnotes.importing.entity.ImportedVisit
+import com.qleex.clientnotes.importing.enums.ImportMode
 import com.qleex.clientnotes.importing.enums.ImportRowAction
 import com.qleex.clientnotes.importing.enums.ImportSource
 import com.qleex.clientnotes.importing.repository.ImportBatchRepository
@@ -72,11 +73,17 @@ class ClientImportService(
     private lateinit var em: EntityManager
 
     @Transactional(readOnly = true)
-    fun preview(masterUser: User, bytes: ByteArray, mapping: ImportMapping? = null): ImportPreviewDto {
+    fun preview(
+        masterUser: User,
+        bytes: ByteArray,
+        mapping: ImportMapping? = null,
+        options: ImportOptions = ImportOptions.DEFAULT,
+    ): ImportPreviewDto {
         if (!importProperties.enabled) throw BusinessRuleException("Импорт клиентов отключён")
         val masterId = resolveMasterId(masterUser)
 
         val parsed = clientFileParser.parse(bytes, mapping)
+        if (options.mode == ImportMode.VISITS) return previewVisits(masterId, parsed)
 
         // Batch phone dedup against this master's existing clients (one query, not per-row).
         val phones = parsed.rows.mapNotNull { it.phoneE164 }.toSet()
@@ -90,6 +97,9 @@ class ClientImportService(
         // is registered-elsewhere is SKIP — keeps the preview counts honest vs the committed outcome.
         val registeredElsewherePhones =
             if (phones.isEmpty()) emptySet() else importDedupRepository.findRegisteredPhones(phones).toHashSet()
+        // Fuzzy name dedup: catches «Маша К.» vs «Мария Кузнецова», which exact matching never will.
+        // A soft signal only — we never auto-link on a name, however close it looks.
+        val similarByName = lookupSimilarNames(masterId, parsed.rows.mapNotNull { it.name })
 
         val seenInFile = HashSet<String>()
         val rows = parsed.rows.map { r ->
@@ -110,9 +120,16 @@ class ClientImportService(
                 else -> ImportRowAction.CREATE // a new phone, or a name-only row (nothing to dedup)
             }
             val nameClash = action == ImportRowAction.CREATE && r.name != null && existingNames.contains(r.name.lowercase())
+            val similar = if (action == ImportRowAction.CREATE && !nameClash) {
+                r.name?.let { similarByName[it.lowercase()] }
+            } else {
+                null
+            }
             val issues = when {
                 registeredElsewhere -> r.issues + "Уже зарегистрирован в Qleex — будет пропущен (дубль не создаётся)"
                 nameClash -> r.issues + "Возможный дубль: клиент с таким именем уже есть — проверьте перед импортом"
+                similar != null ->
+                    r.issues + "Похож на существующего клиента «${similar.name}» — проверьте перед импортом"
                 else -> r.issues
             }
             ImportPreviewRowDto(
@@ -120,6 +137,7 @@ class ClientImportService(
                 action = action,
                 existingClientId = if (action == ImportRowAction.LINK_EXISTING) existingId else null,
                 degraded = r.degraded, issues = issues,
+                similarClientId = similar?.clientId, similarClientName = similar?.name,
             )
         }
 
@@ -179,6 +197,10 @@ class ClientImportService(
 
         val batch = importBatchRepository.save(ImportBatch(masterId = masterId, source = parsed.format))
         val batchId = requireNotNull(batch.id)
+
+        if (options.mode == ImportMode.VISITS) {
+            return commitVisits(masterUser, masterId, batchId, parsed, bytes)
+        }
 
         // Tags are resolved ONCE for the whole file (creating the missing ones only if the master
         // ticked the box) — per-row creation would re-query for every repeated category name.
@@ -301,6 +323,159 @@ class ClientImportService(
     }
 
     /**
+     * VISITS-mode dry run. Every row is one visit for a client that must ALREADY exist — this mode
+     * never creates people, so a row whose phone we don't know is reported rather than invented.
+     */
+    private fun previewVisits(masterId: UUID, parsed: CsvParseResult): ImportPreviewDto {
+        val phones = parsed.rows.mapNotNull { it.phoneE164 }.toSet()
+        val existing = lookupExistingByPhone(masterId, phones)
+        val known = existingVisitKeys(masterId, existing.values.toSet())
+
+        val seenInFile = HashSet<String>()
+        val rows = parsed.rows.map { r ->
+            val clientId = r.phoneE164?.let { existing[it] }
+            val startsAt = r.lastVisitAt?.atStartOfDay(ZoneOffset.UTC)?.toInstant()
+            val service = visitServiceName(r)
+            val key = if (clientId != null && startsAt != null) VisitKey(clientId, startsAt, service) else null
+
+            val action = when {
+                clientId == null -> ImportRowAction.SKIP
+                startsAt == null -> ImportRowAction.SKIP
+                key in known -> ImportRowAction.VISIT_DUPLICATE
+                key != null && !seenInFile.add(key.toString()) -> ImportRowAction.VISIT_DUPLICATE
+                else -> ImportRowAction.VISIT_ADD
+            }
+            val issues = when {
+                clientId == null && r.phoneE164 == null ->
+                    r.issues + "Нет телефона — визит не к кому привязать"
+                clientId == null -> r.issues + "Клиент не найден — сначала импортируйте клиентов"
+                startsAt == null -> r.issues + "Нет даты визита — строка пропущена"
+                action == ImportRowAction.VISIT_DUPLICATE -> r.issues + "Такой визит уже есть — не будет продублирован"
+                else -> r.issues
+            }
+            ImportPreviewRowDto(
+                rowNumber = r.rowNumber, name = r.name, phone = r.phoneRaw, email = r.email,
+                action = action, existingClientId = clientId, degraded = r.degraded, issues = issues,
+            )
+        }
+
+        return ImportPreviewDto(
+            totalRows = parsed.totalRows,
+            truncated = parsed.truncated,
+            mappedColumns = parsed.mappedColumns,
+            toCreate = rows.count { it.action == ImportRowAction.VISIT_ADD },
+            toLink = 0,
+            toSkip = rows.count { it.action == ImportRowAction.SKIP || it.action == ImportRowAction.VISIT_DUPLICATE },
+            degraded = rows.count { it.degraded },
+            rows = rows,
+            sheetIndex = parsed.sheetIndex,
+            headerRow = parsed.headerRow,
+            mode = ImportMode.VISITS,
+        )
+    }
+
+    /** VISITS-mode write. Adds only visits; clients, tags and card fields are untouched. */
+    private fun commitVisits(
+        masterUser: User,
+        masterId: UUID,
+        batchId: UUID,
+        parsed: CsvParseResult,
+        bytes: ByteArray,
+    ): ImportResultDto {
+        val phones = parsed.rows.mapNotNull { it.phoneE164 }.toSet()
+        val existing = lookupExistingByPhone(masterId, phones)
+        val known = existingVisitKeys(masterId, existing.values.toSet()).toMutableSet()
+
+        var visitsCreated = 0
+        var skippedDuplicate = 0
+        var skippedNoClient = 0
+
+        for (r in parsed.rows) {
+            val clientId = r.phoneE164?.let { existing[it] }
+            val startsAt = r.lastVisitAt?.atStartOfDay(ZoneOffset.UTC)?.toInstant()
+            if (clientId == null || startsAt == null) {
+                skippedNoClient++
+                continue
+            }
+            val service = visitServiceName(r)
+            // Re-importing the same export must not double the history — and the check is in code,
+            // not a UNIQUE constraint, because a violation would roll back the entire batch.
+            if (!known.add(VisitKey(clientId, startsAt, service))) {
+                skippedDuplicate++
+                continue
+            }
+            importedVisitRepository.save(
+                ImportedVisit(
+                    masterId = masterId, clientId = clientId, serviceName = service,
+                    startsAt = startsAt, priceKopecks = r.spendKopecks ?: 0,
+                    source = parsed.format, importBatchId = batchId,
+                ),
+            )
+            visitsCreated++
+        }
+
+        auditService.log(
+            "CLIENT_VISITS_IMPORTED", masterUser.id, "IMPORT_BATCH", batchId.toString(),
+            objectMapper.writeValueAsString(
+                mapOf(
+                    "masterId" to masterId.toString(), "visitsCreated" to visitsCreated.toString(),
+                    "skippedDuplicate" to skippedDuplicate.toString(),
+                    "skippedNoClient" to skippedNoClient.toString(),
+                    "consentConfirmed" to "true", "fileSha256" to sha256Hex(bytes),
+                ),
+            ),
+        )
+        return ImportResultDto(
+            batchId = batchId, created = 0, linked = 0, skippedExistingAccount = 0,
+            skippedDuplicateInFile = skippedDuplicate, skippedEmpty = skippedNoClient,
+            visitsCreated = visitsCreated, mode = ImportMode.VISITS,
+        )
+    }
+
+    /** A visit needs a label; an untitled row is still real history, so it gets a neutral one. */
+    private fun visitServiceName(r: ParsedClientRow): String = r.serviceName ?: "Визит (импорт)"
+
+    private fun existingVisitKeys(masterId: UUID, clientIds: Set<UUID>): Set<VisitKey> =
+        if (clientIds.isEmpty()) {
+            emptySet()
+        } else {
+            importedVisitRepository.findVisitKeys(masterId, clientIds)
+                .map { VisitKey(it[0] as UUID, toInstant(it[1]), it[2] as String) }
+                .toSet()
+        }
+
+    private fun toInstant(value: Any): Instant = when (value) {
+        is Instant -> value
+        is java.sql.Timestamp -> value.toInstant()
+        is java.time.OffsetDateTime -> value.toInstant()
+        else -> Instant.parse(value.toString())
+    }
+
+    /**
+     * Fuzzy name matches for the whole file in ONE query. Names are joined with a control character
+     * the DB splits back apart — a per-row query would be an N+1 across the master's entire base.
+     */
+    private fun lookupSimilarNames(masterId: UUID, names: List<String>): Map<String, SimilarClient> {
+        val distinct = names.mapNotNull { it.trim().lowercase().takeIf(String::isNotBlank) }
+            .distinct()
+            .take(MAX_FUZZY_NAMES)
+        if (distinct.isEmpty()) return emptyMap()
+
+        return importDedupRepository
+            .findSimilarClientNames(masterId, distinct.joinToString(FUZZY_SEPARATOR), FUZZY_SEPARATOR, FUZZY_THRESHOLD)
+            .groupBy { it[0] as String }
+            .mapValues { (_, matches) ->
+                // Best match wins — the master only needs the most convincing candidate.
+                val best = matches.maxBy { (it[3] as Number).toDouble() }
+                SimilarClient(clientId = best[1] as UUID, name = best[2] as String)
+            }
+    }
+
+    private data class VisitKey(val clientId: UUID, val startsAt: Instant, val serviceName: String)
+
+    private data class SimilarClient(val clientId: UUID, val name: String)
+
+    /**
      * Name-only rows become STUB clients, and [StubClientFactory] enforces a per-master cap by
      * THROWING — which, inside the single commit transaction, discards the entire import. The master
      * must learn that here, while it still costs them nothing.
@@ -386,7 +561,13 @@ class ClientImportService(
             return ImportRevertResultDto(batchId, deleted = 0, skipped = userRepository.countByImportBatchId(batchId).toInt(), alreadyReverted = true)
         }
 
-        val deleted = em.createNativeQuery(REVERT_DELETE_SQL).setParameter("batchId", batchId).executeUpdate()
+        // VISITS batches create no clients, so the client DELETE below would report 0 and leave the
+        // imported history in place — a revert that reverts nothing. Visits are always this batch's
+        // own rows, so they go unconditionally.
+        val deletedVisits = em.createNativeQuery("DELETE FROM imported_visit WHERE import_batch_id = :batchId")
+            .setParameter("batchId", batchId)
+            .executeUpdate()
+        val deleted = em.createNativeQuery(REVERT_DELETE_SQL).setParameter("batchId", batchId).executeUpdate() + deletedVisits
         // Survivors (still tagged with this batch) are the clients kept because of post-import activity.
         val skipped = userRepository.countByImportBatchId(batchId).toInt()
 
@@ -402,6 +583,12 @@ class ClientImportService(
     }
 
     private companion object {
+        // Above this the two names are the same person often enough to be worth showing; below it the
+        // preview would cry wolf on every short RU first name.
+        const val FUZZY_THRESHOLD = 0.45
+        const val FUZZY_SEPARATOR = "\u0001" // never occurs in a name
+        const val MAX_FUZZY_NAMES = 2_000
+
         // Delete import-created clients UNTOUCHED since the import. Every client_id table is guarded
         // (NOT EXISTS) so the DELETE never violates a RESTRICT/NO-ACTION FK (bookings, client_packages,
         // …) and never cascade-removes real post-import data (notes, manual visits, …); a verified

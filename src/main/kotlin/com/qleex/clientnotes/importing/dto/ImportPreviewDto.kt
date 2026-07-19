@@ -1,5 +1,6 @@
 package com.qleex.clientnotes.importing.dto
 
+import com.qleex.clientnotes.importing.enums.ImportMode
 import com.qleex.clientnotes.importing.enums.ImportRowAction
 import java.util.UUID
 
@@ -13,6 +14,9 @@ data class ImportPreviewRowDto(
     val existingClientId: UUID?, // set when action == LINK_EXISTING
     val degraded: Boolean,
     val issues: List<String>,
+    /** Fuzzy match: an existing client this row looks like. A hint only — never auto-linked. */
+    val similarClientId: UUID? = null,
+    val similarClientName: String? = null,
 )
 
 /**
@@ -44,4 +48,6 @@ data class ImportPreviewDto(
      * the difference between "fix your file" and "you lost 20 minutes".
      */
     val warnings: List<String> = emptyList(),
+    /** Echoes the mode the preview was computed for, so the UI can label the counters correctly. */
+    val mode: ImportMode = ImportMode.CLIENTS,
 )
