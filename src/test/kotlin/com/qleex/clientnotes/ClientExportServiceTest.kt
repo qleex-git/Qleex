@@ -38,6 +38,7 @@ class ClientExportServiceTest {
     @Mock lateinit var valueOps: ValueOperations<String, String>
 
     @Mock lateinit var auditService: com.qleex.audit.AuditService
+    @Mock lateinit var clientVisitExportRepository: ClientVisitExportRepository
     private val objectMapper = tools.jackson.databind.json.JsonMapper.builder().build()
 
     private lateinit var service: ClientExportService
@@ -66,6 +67,7 @@ class ClientExportServiceTest {
         service = ClientExportService(
             clientCrmAssembler, masterProfileService,
             userAuthIdentityRepository, redisTemplate, auditService, objectMapper,
+            clientVisitExportRepository,
         )
     }
 
@@ -198,5 +200,61 @@ class ClientExportServiceTest {
         service.export(masterUser)
 
         verify(clientCrmAssembler).exportClientList(masterId, ClientExportService.MAX_ROWS)
+    }
+
+    /**
+     * Phase 4 — "no lock-in" in a form a master can actually reuse: a workbook has no encoding or
+     * delimiter to get wrong, and it carries the VISIT HISTORY, which a single flat CSV cannot.
+     */
+    @Test
+    fun `xlsx export carries both the client sheet and the visit history`() {
+        whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(testMasterProfile())
+        whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
+        whenever(valueOps.setIfAbsent(any(), any(), any<Duration>())).thenReturn(true)
+        whenever(clientCrmAssembler.exportClientList(eq(masterId), any())).thenReturn(
+            listOf(
+                ClientExportRow(
+                    clientId = clientId1, clientName = "Ольга", tags = listOf("VIP"),
+                    segment = ClientSegment.LOYAL, totalVisits = 2,
+                    lastVisitAt = Instant.parse("2026-03-15T00:00:00Z"),
+                    birthday = LocalDate.of(1990, 7, 4), internalRating = 5, note = "любит чай",
+                ),
+            ),
+        )
+        whenever(userAuthIdentityRepository.findAllByUserIdIn(any())).thenReturn(emptyList())
+        whenever(clientVisitExportRepository.findVisitsForExport(eq(masterId), any())).thenReturn(
+            listOf(
+                arrayOf<Any>(clientId1, Instant.parse("2026-03-15T00:00:00Z").toEpochMilli(), "Стрижка", 250_000L),
+                arrayOf<Any>(clientId1, Instant.parse("2026-04-20T00:00:00Z").toEpochMilli(), "Окрашивание", 700_000L),
+            ),
+        )
+
+        val bytes = service.exportFullXlsx(masterUser)
+
+        org.apache.poi.xssf.usermodel.XSSFWorkbook(java.io.ByteArrayInputStream(bytes)).use { wb ->
+            assertEquals(listOf("Клиенты", "Визиты"), (0 until wb.numberOfSheets).map { wb.getSheetAt(it).sheetName })
+
+            val clients = wb.getSheet("Клиенты")
+            assertEquals("Имя", clients.getRow(0).getCell(0).stringCellValue)
+            assertEquals("Ольга", clients.getRow(1).getCell(0).stringCellValue)
+
+            val visits = wb.getSheet("Визиты")
+            assertEquals(listOf("Клиент", "Дата", "Услуга", "Сумма"), (0..3).map { visits.getRow(0).getCell(it).stringCellValue })
+            assertEquals("Ольга", visits.getRow(1).getCell(0).stringCellValue)
+            assertEquals("Стрижка", visits.getRow(1).getCell(2).stringCellValue)
+            // Money is stored in kopecks and exported in rubles, like the rest of the API.
+            assertEquals("2500", visits.getRow(1).getCell(3).stringCellValue)
+        }
+    }
+
+    @Test
+    fun `xlsx export shares the full-export hourly bucket with the CSV variant`() {
+        whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(testMasterProfile())
+        whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
+        whenever(valueOps.setIfAbsent(eq("client-export-full:$masterId"), any(), any<Duration>())).thenReturn(false)
+
+        // Choosing a different FORMAT is a presentation choice, not a second entitlement to bulk-export
+        // everyone's contacts.
+        assertThrows<BusinessRuleException> { service.exportFullXlsx(masterUser) }
     }
 }

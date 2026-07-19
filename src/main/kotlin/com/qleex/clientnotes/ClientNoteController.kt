@@ -178,18 +178,31 @@ class ClientNoteController(
 
     // T1.2 — FULL UNMASKED export of the master's own base ("no lock-in"). Sensitive bulk PII → gated
     // behind a step-up re-auth (consumes a fresh-OTP marker), then rate-limited + audited in the service.
-    @GetMapping("/clients/export/full", produces = ["text/csv"])
+    @GetMapping("/clients/export/full")
     fun exportClientsFull(
         @AuthenticationPrincipal user: User,
         request: jakarta.servlet.http.HttpServletRequest,
+        @RequestParam(name = "format", defaultValue = "csv") format: String,
     ): ResponseEntity<ByteArray> {
         reAuthService.requireStepUpFromRequest(request, requireNotNull(user.id))
-        val csv = clientExportService.exportFull(user)
         val date = java.time.LocalDate.now(clock)
+        val xlsx = when (format.lowercase()) {
+            "xlsx" -> true
+            "csv" -> false
+            else -> throw com.qleex.common.exception.BusinessRuleException("Неизвестный формат экспорта")
+        }
+        // The xlsx variant also carries the visit history on its own sheet — see the service KDoc.
+        val body = if (xlsx) clientExportService.exportFullXlsx(user) else clientExportService.exportFull(user)
         return ResponseEntity.ok()
-            .header("Content-Type", "text/csv; charset=UTF-8")
-            .header("Content-Disposition", "attachment; filename=\"clients_full_$date.csv\"")
+            .header(
+                "Content-Type",
+                if (xlsx) "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" else "text/csv; charset=UTF-8",
+            )
+            .header(
+                "Content-Disposition",
+                "attachment; filename=\"clients_full_$date.${if (xlsx) "xlsx" else "csv"}\"",
+            )
             .header("Cache-Control", "no-store, private")
-            .body(csv)
+            .body(body)
     }
 }
