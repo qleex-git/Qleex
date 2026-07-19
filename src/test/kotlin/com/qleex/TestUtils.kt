@@ -6,6 +6,7 @@ import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
 import com.qleex.users.enums.UserStatus
 import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.context.annotation.Import
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
 import org.springframework.security.core.authority.SimpleGrantedAuthority
@@ -23,8 +24,14 @@ import java.util.UUID
  * Registers AuthenticationPrincipalArgumentResolver for @WebMvcTest.
  * Spring Boot 4's @WebMvcTest with addFilters=false does not auto-register it.
  * Import this in every @WebMvcTest class: @Import(TestSecurityArgumentResolver::class)
+ *
+ * It also pulls in [com.qleex.common.config.JacksonConfig], because a @WebMvcTest slice does not
+ * load user configuration OR user auto-configuration: without it the slice would serialise Kotlin
+ * `isX` booleans differently from the running application (`isActive` vs `active`), so every JSON
+ * assertion here would be testing a contract production does not have.
  */
 @TestConfiguration
+@Import(com.qleex.common.config.JacksonConfig::class)
 @EnableMethodSecurity
 class TestSecurityArgumentResolver : WebMvcConfigurer {
     override fun addArgumentResolvers(resolvers: MutableList<HandlerMethodArgumentResolver>) {

@@ -49,6 +49,15 @@ dependencies {
     // Thymeleaf renders email subjects + bodies + plain-text companions. Cache disabled in
     // non-prod (see application-{local,test,e2e}.yml) so template edits hot-reload during dev.
     implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
+    // BOTH Kotlin modules are required — two Jackson generations are in play:
+    //  - tools.jackson (Jackson 3) backs Boot 4's web ObjectMapper. Without ITS Kotlin module,
+    //    Kotlin default parameter values are ignored on deserialization and any body omitting a
+    //    defaulted primitive dies with "Cannot map `null` into type `boolean`" (a live 500 on
+    //    POST /app/masters/me). It also renames `isX` booleans — see JacksonConfig, which pins the
+    //    historical wire names in one place.
+    //  - com.fasterxml (Jackson 2) is still needed by CacheConfig: spring-data-redis's
+    //    GenericJackson2JsonRedisSerializer only accepts a Jackson-2 ObjectMapper.
+    implementation("tools.jackson.module:jackson-module-kotlin")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
 
