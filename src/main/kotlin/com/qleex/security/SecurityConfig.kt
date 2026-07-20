@@ -131,7 +131,23 @@ class SecurityConfig(
                     auth.requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-ui/**", "/swagger-ui.html").hasAuthority("STAFF")
                 }
                 auth
-                    .requestMatchers("/actuator/health", "/actuator/info").permitAll()
+                    // `/actuator/prometheus` sits with health/info rather than behind
+                    // PERM_VIEW_ACTUATOR because Prometheus scrapes it machine-to-machine
+                    // and cannot hold a 15-minute JWT. Requiring the permission did not
+                    // make it private — it made it UNSCRAPEABLE: the scrape job
+                    // (deploy/monitoring/prometheus/prometheus.yml, `backend:8080`, no
+                    // credentials) got 401, `up{job="qleex-backend"}` sat at 0, and every
+                    // alert rule in deploy/monitoring/prometheus/rules/ was silently dead.
+                    //
+                    // Its privacy comes from the network, at the same boundary that already
+                    // protects health/info — TWO layers that must be kept in sync:
+                    //   1. nginx `location ^~ /actuator/ { allow 127.0.0.1; deny all; }`
+                    //      (deploy/nginx/qleex.conf) — the internet cannot reach it at all.
+                    //   2. the container publishes 8080 on 127.0.0.1 ONLY
+                    //      (docker-compose.prod.yml) — so the audience is the VM's loopback
+                    //      plus the docker network, i.e. exactly Prometheus and the BFF.
+                    // If either is ever relaxed, this line has to move back.
+                    .requestMatchers("/actuator/health", "/actuator/info", "/actuator/prometheus").permitAll()
                     .requestMatchers("/actuator/**").hasAuthority("PERM_VIEW_ACTUATOR")
                     .requestMatchers("/api/v1/admin/**", "/api/v1/support/**").hasAuthority("STAFF")
                     .requestMatchers("/api/v1/app/**").authenticated()

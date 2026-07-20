@@ -130,6 +130,28 @@ class SecurityConfigNonE2ETest {
     }
 
     @Test
+    fun `actuator prometheus is scrapeable without auth — otherwise every alert rule is dead`() {
+        // Prometheus scrapes machine-to-machine and cannot hold a 15-minute JWT. While
+        // this sat behind PERM_VIEW_ACTUATOR the scrape got 401, up{job="qleex-backend"}
+        // stayed 0, and every rule in deploy/monitoring/prometheus/rules/ silently never
+        // fired. Privacy comes from nginx (allow 127.0.0.1; deny all) + the container
+        // publishing 8080 on loopback only — see the comment in SecurityConfig.
+        val httpStatus = mockMvc.perform(get("/actuator/prometheus")).andReturn().response.status
+        assertTrue(
+            httpStatus != 401 && httpStatus != 403,
+            "Expected /actuator/prometheus to be scrapeable without auth; got HTTP $httpStatus",
+        )
+    }
+
+    @Test
+    fun `other actuator endpoints still require the permission`() {
+        // The permit above is scoped to the scrape path ONLY. /actuator/metrics,
+        // /actuator/schedulers and friends stay behind PERM_VIEW_ACTUATOR.
+        mockMvc.perform(get("/actuator/metrics")).andExpect(status().isUnauthorized)
+        mockMvc.perform(get("/actuator/schedulers")).andExpect(status().isUnauthorized)
+    }
+
+    @Test
     fun `api test reset returns 403 for authenticated user outside e2e profile`() {
         // Simulate authenticated user via valid JWT; denyAll() → accessDeniedHandler → 403
         val userId = UUID.randomUUID()
