@@ -25,6 +25,7 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.security.authentication.BadCredentialsException
 import tools.jackson.databind.ObjectMapper
 import java.time.Clock
@@ -113,6 +114,31 @@ class RefreshTokenServiceTest {
     }
 
     @Test
+    fun `a lost concurrent rotation of the same RT is reported as a grace race, not a dead session`() {
+        // Cold-reload double-fire: the dying document's refresh is still in flight
+        // server-side when the new document issues its own. The loser's DELETE matches
+        // 0 rows and Hibernate raises StaleState at flush(). That surfaced as 409
+        // CONCURRENT_MODIFICATION, which the BFF did not whitelist → cookie deleted →
+        // logout. It is the same benign race the grace window exists for: the winner
+        // already rotated the cookie, so the client's retry-once recovers.
+        val user = testUser()
+        val storedToken = RefreshToken(
+            user = user,
+            tokenHash = "hash",
+            deviceId = "device-A",
+            expiresAt = Instant.now(clock).plusSeconds(3600),
+            createdAt = Instant.now(),
+        )
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
+        whenever(refreshTokenRepository.flush())
+            .thenThrow(OptimisticLockingFailureException("row already deleted by the winner"))
+
+        assertThrows(RefreshGraceConflictException::class.java) {
+            service.refresh(RefreshRequestDto(refreshToken = "raw", deviceId = "device-A"))
+        }
+    }
+
+    @Test
     fun `refresh from a different surface than the RT is rejected WITHOUT deleting the RT`() {
         val user = testUser()
         val storedToken = RefreshToken(
@@ -125,7 +151,11 @@ class RefreshTokenServiceTest {
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
 
-        assertThrows(BadCredentialsException::class.java) {
+        // NOT BadCredentialsException: that maps to 401, which made the BFF delete
+        // `qleex_rt` (every scope, incl. the legacy `.qleex.com`-shared one) and signed
+        // the user out of EVERY surface. The distinct exception maps to 409
+        // REFRESH_SURFACE_MISMATCH so the BFF keeps the cookie.
+        assertThrows(RefreshSurfaceMismatchException::class.java) {
             service.refresh(
                 RefreshRequestDto(refreshToken = "raw", deviceId = "device-A"),
                 requestSurface = AuthSurface.ADMIN,

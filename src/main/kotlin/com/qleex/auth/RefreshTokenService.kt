@@ -6,6 +6,8 @@ import com.qleex.auth.dto.TokenResponseDto
 import com.qleex.security.JwtService
 import com.qleex.users.repository.RefreshTokenRepository
 import io.micrometer.core.instrument.MeterRegistry
+import org.slf4j.LoggerFactory
+import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -35,11 +37,14 @@ class RefreshTokenService(
     private val clock: Clock,
 ) {
 
+    private val log = LoggerFactory.getLogger(javaClass)
+
     init {
         // Pre-register so Prometheus shows a clean 0 baseline (and alert rules on
         // rate(auth_refresh_reuse_revoked) don't read 'no data' before the first event).
         meterRegistry.counter("auth_refresh_grace_hit")
         meterRegistry.counter("auth_refresh_reuse_revoked")
+        meterRegistry.counter("auth_refresh_concurrent_rotation")
     }
 
     /**
@@ -47,7 +52,14 @@ class RefreshTokenService(
      * the original session's `sid` (V68 — logical session identity stable
      * across rotations).
      *
-     * Failure modes (all throw [BadCredentialsException], generic message):
+     * TERMINAL failures throw [BadCredentialsException] (→ 401, BFF deletes the
+     * cookie). NON-terminal ones must NOT: [RefreshGraceConflictException] (rotation
+     * race, incl. a concurrent same-RT rotation losing the DELETE) and
+     * [RefreshSurfaceMismatchException] (RT valid, wrong surface) both map to 409 so
+     * the BFF keeps `qleex_rt`. Classifying either as terminal logs the user out of
+     * every surface at once — the 2026-07 reload-logout bug.
+     *
+     * Terminal failure modes (all [BadCredentialsException], generic message):
      * - Token hash not found → check Redis for replay; if it's a known-used
      *   token, revoke ALL of the user's RTs + invalidate outstanding ATs
      *   (treats reuse as compromise per RFC 6749 §10.4).
@@ -56,7 +68,13 @@ class RefreshTokenService(
      *   theft bypass).
      * - Token was bound to device X but request presents device Y → reject.
      */
-    @Transactional(noRollbackFor = [BadCredentialsException::class, RefreshGraceConflictException::class])
+    @Transactional(
+        noRollbackFor = [
+            BadCredentialsException::class,
+            RefreshGraceConflictException::class,
+            RefreshSurfaceMismatchException::class,
+        ],
+    )
     fun refresh(dto: RefreshRequestDto, requestSurface: AuthSurface? = null): TokenResponseDto {
         val tokenHash = issuer.hashToken(dto.refreshToken)
         val refreshToken = refreshTokenRepository.findByTokenHash(tokenHash)
@@ -140,7 +158,11 @@ class RefreshTokenService(
                     mapOf("expected" to tokenSurface.name, "received" to requestSurface.name),
                 ),
             )
-            throw BadCredentialsException("Surface mismatch")
+            // NOT BadCredentials: the RT is intact and still valid on its own surface,
+            // so this must not reach the BFF as a terminal 401 — that made the BFF delete
+            // `qleex_rt` (including the legacy `.qleex.com`-shared scope), logging the user
+            // out of EVERY surface. 409 + REFRESH_SURFACE_MISMATCH tells it to keep the cookie.
+            throw RefreshSurfaceMismatchException()
         }
         // Carry the surface forward across rotation; upgrade a legacy NULL RT to the
         // request surface once it can be determined.
@@ -162,7 +184,22 @@ class RefreshTokenService(
         // carry-forward contract) would hit `refresh_tokens_session_id_unique`
         // and the whole rotation transaction would roll back with a 500 — every
         // refresh after login fails, page reload logs the user out.
-        refreshTokenRepository.flush()
+        // A concurrent rotation of the SAME RT (cold reload double-fire: the dying
+        // document's request is still in flight server-side when the new document
+        // issues its own) makes this DELETE match 0 rows — the winner already
+        // committed. Hibernate raises StaleStateException →
+        // ObjectOptimisticLockingFailureException, which the global handler mapped to
+        // 409 CONCURRENT_MODIFICATION; the BFF did not whitelist that code and deleted
+        // the cookie → logout. It is the same benign race the grace window exists for,
+        // so report it as such: the winner has already rotated the cookie and the
+        // client's retry-once picks up the fresh RT.
+        try {
+            refreshTokenRepository.flush()
+        } catch (e: OptimisticLockingFailureException) {
+            log.info("Concurrent rotation of the same RT — deferring to the winner: {}", e.message)
+            meterRegistry.counter("auth_refresh_concurrent_rotation").increment()
+            throw RefreshGraceConflictException()
+        }
 
         val rawRefreshToken = issuer.generateRawToken()
         // Carry sessionId forward — logical session identity must be stable

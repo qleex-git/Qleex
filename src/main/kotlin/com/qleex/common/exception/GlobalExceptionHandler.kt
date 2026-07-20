@@ -2,6 +2,7 @@ package com.qleex.common.exception
 
 import com.qleex.auth.ReAuthFailure
 import com.qleex.auth.RefreshGraceConflictException
+import com.qleex.auth.RefreshSurfaceMismatchException
 import com.qleex.auth.oauth.OAuthProviderDisabledException
 import com.qleex.auth.sender.SenderException
 import com.qleex.common.response.ApiResponse
@@ -66,6 +67,24 @@ class GlobalExceptionHandler {
         return ResponseEntity
             .status(HttpStatus.CONFLICT)
             .body(ApiResponse.error(ex.message ?: "Refresh retry", ErrorCode.REFRESH_GRACE_RETRY))
+    }
+
+    /**
+     * Refresh presented on the wrong surface — see [RefreshSurfaceMismatchException].
+     * Mapped to 409 (NOT 401) because the refresh token is still VALID on the surface
+     * it was minted for; only this request is out of scope. The BFF keys on the 409 +
+     * [ErrorCode.REFRESH_SURFACE_MISMATCH] to KEEP the `qleex_rt` cookie, which may be
+     * shared with the legitimate surface. Logged at info — it is an expected outcome
+     * of cross-surface navigation, not an error.
+     */
+    @ExceptionHandler(RefreshSurfaceMismatchException::class)
+    fun handleRefreshSurfaceMismatch(
+        ex: RefreshSurfaceMismatchException,
+    ): ResponseEntity<ApiResponse<Nothing>> {
+        log.info("Refresh surface mismatch (RT kept, request out of scope): {}", ex.message)
+        return ResponseEntity
+            .status(HttpStatus.CONFLICT)
+            .body(ApiResponse.error(ex.message ?: "Surface mismatch", ErrorCode.REFRESH_SURFACE_MISMATCH))
     }
 
     @ExceptionHandler(MethodArgumentNotValidException::class)

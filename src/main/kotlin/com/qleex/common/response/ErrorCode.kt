@@ -104,4 +104,16 @@ enum class ErrorCode {
      * [com.qleex.auth.RefreshGraceConflictException].
      */
     REFRESH_GRACE_RETRY,
+
+    /**
+     * /auth/refresh: the request surface (master/admin/support/client) differs from
+     * the surface the refresh token was minted for. The RT itself is INTACT and
+     * still valid on its own surface — this is a routing/scope failure, not a dead
+     * session. Returned as 409 (distinct from the 401 of terminal auth failures) so
+     * the BFF preserves `qleex_rt` instead of deleting it: the cookie may be shared
+     * with the surface where the session IS legitimate, and wiping it there logged
+     * the user out of every surface at once. See
+     * [com.qleex.auth.RefreshSurfaceMismatchException].
+     */
+    REFRESH_SURFACE_MISMATCH,
 }
