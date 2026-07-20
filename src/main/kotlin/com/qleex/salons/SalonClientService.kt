@@ -1,7 +1,6 @@
 package com.qleex.salons
 
 import com.qleex.bookings.repository.BookingRepository
-import com.qleex.common.TextNormalizer
 import com.qleex.clientnotes.ClientCrmAssembler
 import com.qleex.clientnotes.dto.BirthdayDto
 import com.qleex.clientnotes.dto.ClientVisitDto
@@ -9,6 +8,7 @@ import com.qleex.clientnotes.dto.MasterClientDto
 import com.qleex.clientnotes.dto.MasterClientProjection
 import com.qleex.clientnotes.enums.ClientSegment
 import com.qleex.clientnotes.enums.ClientSort
+import com.qleex.common.TextNormalizer
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.salons.repository.SalonMasterRepository

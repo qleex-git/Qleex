@@ -7,7 +7,6 @@ import com.qleex.security.JwtService
 import com.qleex.users.repository.RefreshTokenRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
-import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional

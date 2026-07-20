@@ -129,7 +129,7 @@ class CalDavClient {
             </c:comp-filter>
           </c:filter>
         </c:calendar-query>
-    """.trimIndent()
+        """.trimIndent()
 
     /** Strip any userinfo + query from a URL before logging (never leak credentials/tokens). */
     private fun redactUrl(url: String): String = url.substringBefore('?').replace(Regex("//[^@/]*@"), "//")

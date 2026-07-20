@@ -5,7 +5,6 @@ import com.qleex.calendarsync.dto.CalendarSyncAccountDto
 import com.qleex.calendarsync.dto.ConnectCalendarDto
 import com.qleex.calendarsync.entity.CalendarSyncAccount
 import com.qleex.calendarsync.enums.CalendarProvider
-import com.qleex.calendarsync.enums.SyncAccountStatus
 import com.qleex.calendarsync.enums.SyncDirection
 import com.qleex.calendarsync.repository.CalendarSyncAccountRepository
 import com.qleex.common.exception.BusinessRuleException

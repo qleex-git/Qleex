@@ -3,12 +3,12 @@ package com.qleex.bookings
 import com.qleex.bookings.dto.AssignSalonMasterDto
 import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.CancelBookingDto
-import com.qleex.bookings.dto.MoveBookingDto
 import com.qleex.bookings.dto.CreateBookingDto
-import com.qleex.bookings.dto.WalkInBookingDto
+import com.qleex.bookings.dto.MoveBookingDto
 import com.qleex.bookings.dto.RescheduleBookingDto
 import com.qleex.bookings.dto.RescheduleResultDto
 import com.qleex.bookings.dto.SlotDto
+import com.qleex.bookings.dto.WalkInBookingDto
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.clientnotes.dto.UpdateBookingNoteDto

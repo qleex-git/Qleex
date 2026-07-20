@@ -4,10 +4,10 @@ import com.qleex.bookings.repository.BookingRepository
 import com.qleex.chat.dto.AdminBookingChatMessageDto
 import com.qleex.chat.dto.ChatInboxPageDto
 import com.qleex.chat.dto.ChatInboxRowDto
-import com.qleex.chat.dto.ChatUnreadTotalDto
 import com.qleex.chat.dto.ChatMessageDto
 import com.qleex.chat.dto.ChatMessagesResponseDto
 import com.qleex.chat.dto.ChatThreadInfoDto
+import com.qleex.chat.dto.ChatUnreadTotalDto
 import com.qleex.chat.dto.MarkReadResultDto
 import com.qleex.chat.dto.OpenDirectChatResultDto
 import com.qleex.chat.dto.SendChatMessageDto
@@ -585,7 +585,7 @@ class ChatService(
         val recipientIsClient = user.id == masterUserId
         val recipientUser: User = if (recipientIsClient) (booking?.client ?: thread.client!!) else (booking?.master?.user ?: thread.masterUser!!)
         val recipientTgChatId = if (recipientIsClient) recipientUser.telegramClientChatId
-            else (recipientUser.telegramClientChatId ?: recipientUser.telegramMasterChatId)
+        else (recipientUser.telegramClientChatId ?: recipientUser.telegramMasterChatId)
         return sendIntoThread(
             thread, user, dto, v, now,
             recipientId = recipientUser.id!!, recipientTelegramChatId = recipientTgChatId,

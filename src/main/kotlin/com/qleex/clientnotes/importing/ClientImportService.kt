@@ -4,14 +4,13 @@ import com.qleex.audit.AuditService
 import com.qleex.auth.AccountContext
 import com.qleex.auth.registration.RegistrationService
 import com.qleex.clientnotes.StubClientFactory
-import com.qleex.users.enums.ContactKind
+import com.qleex.clientnotes.dto.UpsertClientNoteDto
 import com.qleex.clientnotes.importing.dto.ImportMapping
 import com.qleex.clientnotes.importing.dto.ImportOptions
 import com.qleex.clientnotes.importing.dto.ImportPreviewDto
 import com.qleex.clientnotes.importing.dto.ImportPreviewRowDto
 import com.qleex.clientnotes.importing.dto.ImportResultDto
 import com.qleex.clientnotes.importing.dto.ImportRevertResultDto
-import com.qleex.clientnotes.dto.UpsertClientNoteDto
 import com.qleex.clientnotes.importing.dto.ParsedClientRow
 import com.qleex.clientnotes.importing.entity.ImportBatch
 import com.qleex.clientnotes.importing.entity.ImportedVisit
@@ -27,6 +26,7 @@ import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.repository.MasterProfileRepository
 import com.qleex.users.entity.User
 import com.qleex.users.enums.AuthProvider
+import com.qleex.users.enums.ContactKind
 import com.qleex.users.repository.UserRepository
 import jakarta.persistence.EntityManager
 import jakarta.persistence.PersistenceContext
@@ -235,7 +235,6 @@ class ClientImportService(
         existing: Map<String, UUID>,
         options: ImportOptions,
     ): ImportResultDto {
-
         // The stub cap is enforced by StubClientFactory THROWING, and commit() is one transaction:
         // hitting it on row 340 of 500 would roll back the 339 clients already created plus every
         // tag and enrichment in this batch. Refuse up front instead, before anything is written —
@@ -726,7 +725,6 @@ class ClientImportService(
         const val MAX_FUZZY_ROWS = 10_000
         /** Prefix of the synthetic aggregate row a CLIENTS import writes; see attachHistory. */
         const val AGGREGATE_LABEL_PREFIX = "Импортированная история"
-
 
         // Delete import-created clients UNTOUCHED since the import. Every client_id table is guarded
         // (NOT EXISTS) so the DELETE never violates a RESTRICT/NO-ACTION FK (bookings, client_packages,
