@@ -268,9 +268,9 @@ class RefreshTokenService(
         // BFF→backend hop has no Origin).
         val savedRt = issuer.saveRefreshToken(
             user, rawRefreshToken, deviceId, inheritedSid, nextSurface,
-            // Rotation continues a session, so its start time is carried forward
-            // too — see the parameter's KDoc.
-            inheritCreatedAt = refreshToken.createdAt,
+            // Rotation CONTINUES this session, so its session-level columns
+            // (start time, last-used) carry over — see the parameter's KDoc.
+            superseding = refreshToken,
         )
 
         return TokenResponseDto(

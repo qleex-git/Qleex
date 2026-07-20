@@ -58,6 +58,31 @@ curl -sS -i -X POST https://qleex.com/api/auth/refresh \
 cookie (the `session` route never ran) → they must log in **once** more to get a
 durable session. This is expected, not a regression.
 
+## Logout — what it does and does NOT end (added 2026-07-20)
+
+`POST /api/v1/auth/logout` deletes the refresh-token row behind the presented RT.
+Before this existed, logout was cookie-only: the row stayed refreshable for its
+full 30 days, so anyone holding a copy of the RT kept minting access tokens after
+the user believed they were signed out.
+
+Three properties operators need to know:
+
+- **Access tokens survive up to 15 min.** There is no `sid`-keyed AT blocklist
+  (`revokeAllBefore` is per-USER and would kill the person's other sessions), so
+  an already-issued AT keeps working until it expires. Same honesty contract
+  `/me/sessions` documents — the UI must say «Сеанс будет завершён в течение 15
+  минут», never «выход выполнен на всех устройствах».
+- **The RT is deliberately NOT marked as used.** A stale tab replaying it after
+  logout is benign; marking it would trip reuse-detection and revoke the user's
+  OTHER sessions.
+- **The revoke hop is best-effort.** The BFF fires it and clears cookies without
+  waiting (a slow backend must never leave a cookie alive after the user left).
+  If it is skipped — rate limit, or the Redis breaker in `checkRateLimit` being
+  open, which fails closed — the frontend logs
+  `{"evt":"bff_logout_revoke_skipped"}`. A run of those means cookies are being
+  cleared while rows survive: grep for it whenever `auth_logout_session_revoked`
+  drops while sign-outs continue.
+
 ## The kill-switch / flag
 
 - `REFRESH_REUSE_LEEWAY_SECONDS` (Lockbox `qleex-prod-app-env`), default **20**.
@@ -73,6 +98,23 @@ durable session. This is expected, not a regression.
 - `auth_refresh_reuse_revoked` — real reuse → family revocation. **Alert on a
   spike** post-deploy (either a misbehaving leeway or an actual token-theft
   campaign).
+- `auth_refresh_device_changed` — a refresh presented a DIFFERENT non-null device
+  id than the RT was bound to. Since 2026-07 device binding is a **detection
+  signal, not a gate**: the session survives and the new id is adopted, so this
+  counter (plus the `REFRESH_DEVICE_MISMATCH` audit row) is the only thing left
+  watching that boundary. **Alert on a spike** — see `AuthDeviceIdChurn`. A
+  handful a week is normal (reinstalls, cleared storage); a burst on one account
+  is what a stolen-RT replay from another machine looks like. An ABSENT id is
+  deliberately silent: it is the WebKit-ITP storage wipe, it self-repeats every
+  refresh, and it is not an attack indicator.
+- `auth_refresh_concurrent_rotation` — a cold-reload double-fire lost the
+  rotation race. Benign and self-healing (409 → the BFF keeps the cookie), but a
+  sustained rate means clients are firing refreshes in parallel far more than
+  single-flight should allow.
+- `auth_logout_session_revoked` — server-side logouts that actually deleted a
+  row. Should track sign-out volume; a collapse to zero while users are still
+  signing out means the BFF→backend revoke hop is failing (grep the frontend logs
+  for `bff_logout_revoke_skipped`) and refresh-token rows are surviving logout.
 - FE (analytics): `auth_bootstrap{outcome}` (~1/load, mostly `authenticated`);
   `auth_force_logout` (SLI → should be ~0 after this fix).
 - Audit table: `audit_events.action = 'REFRESH_TOKEN_REUSE_DETECTED'` — should

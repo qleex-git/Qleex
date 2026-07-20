@@ -188,6 +188,17 @@ tasks.named<Test>("test") {
     useJUnitPlatform {
         excludeTags("integration")
     }
+    // The unit/slice suite has the SAME context-cache pressure the integration task
+    // documents below, and it was the only Test task left on Gradle's 512 MB default:
+    // every distinct @WebMvcTest / @DataJpaTest / mock-bean combination forks another
+    // cached ApplicationContext, they are all held for the whole run, and past ~50 the
+    // worker died with `OutOfMemoryError at AnnotationReader` mid-run. That surfaced as
+    // a cascade of "Failed to load ApplicationContext" failures in whichever class
+    // happened to be next (BookingControllerTest, most recently) plus a worker that
+    // then hung at 0% CPU — so `./gradlew test` could not complete on this machine at
+    // all, and the whole suite was written off as "known red". It is a heap ceiling,
+    // not a broken test.
+    maxHeapSize = "2g"
 }
 
 // --- Lint: ktlint ---

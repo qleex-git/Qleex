@@ -125,6 +125,14 @@ services:
     # before the container is OOM-killed. If it is ever hit, the fix is to raise
     # the bound (or split rate-limiting onto its own instance), never to evict.
     command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction"]
+    # Container ceiling ABOVE `maxmemory`, so Redis's own bound is provably the
+    # tighter constraint. Without it the claim above ("a loud write error long
+    # before the container is OOM-killed") is unverifiable: this VM shares its RAM
+    # with postgres/backend/frontend, and an AOF rewrite can transiently need
+    # roughly 2x the dataset — so the kernel OOM-killer could win the race and take
+    # the container down silently instead. 640m leaves ~25% headroom over the
+    # 512mb dataset bound. Raise BOTH together, never just one.
+    mem_limit: 640m
     volumes:
       - redis-data:/data
     healthcheck:

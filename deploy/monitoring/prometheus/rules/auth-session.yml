@@ -1,0 +1,84 @@
+# Session lifecycle (refresh rotation, device binding, logout) — alerts.
+#
+# Severity policy mirrors the rest of the auth domain:
+#   - critical → page on-call (Alertmanager email + Telegram-critical)
+#   - warning  → Slack #ops-watch + 4h email digest
+#   - info     → Grafana annotation only
+#
+# Threshold rationale + operator playbook: docs/runbooks/auth-session-resilience.md
+#
+# Metrics published by RefreshTokenService (all pre-registered in its `init` so
+# these rules read 0 rather than `no data` before the first event).
+#
+# Prometheus metric names follow Micrometer conventions: dots → underscores,
+# `_total` suffix on counters.
+
+groups:
+  - name: auth-session-critical
+    interval: 30s
+    rules:
+      - alert: AuthRefreshReuseSpike
+        # Real reuse detection → the whole token family is revoked, i.e. the user
+        # is signed out on every device. A handful is a stolen token; a burst is
+        # either a theft campaign or a bug in rotation itself. Either way someone
+        # has to look now — this is the only alert here that pages.
+        expr: |
+          sum(rate(auth_refresh_reuse_revoked_total[10m])) * 600 > 5
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: Refresh-token reuse detection firing repeatedly.
+          description: |
+            >5 family revocations in 10m. Each one signs a user out everywhere.
+            Check (1) whether they concentrate on one account (theft) or spread
+            across many (our bug — suspect the grace window or a client firing
+            parallel refreshes), (2) audit_events REFRESH_TOKEN_REUSE_DETECTED for
+            the actor ids, (3) app.jwt.refresh-reuse-leeway-seconds is still 20.
+            Runbook: docs/runbooks/auth-session-resilience.md
+
+  - name: auth-session-warning
+    interval: 30s
+    rules:
+      - alert: AuthDeviceIdChurn
+        # Device binding stopped being a gate in 2026-07 (it was signing out every
+        # returning Safari/iOS user whose script-writable storage ITP had wiped).
+        # The session now survives and the presented id is adopted, so THIS COUNTER
+        # IS THE ONLY THING LEFT WATCHING THAT BOUNDARY. Absent ids are silent by
+        # design; this fires only on a changed non-null id, which is what a stolen
+        # RT replayed from another machine looks like.
+        expr: |
+          sum(rate(auth_refresh_device_changed_total[1h])) * 3600 > 20
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Refresh tokens re-binding to new device ids unusually often.
+          description: |
+            >20 device-id changes in the last hour. Normal traffic produces a
+            handful a week (reinstalls, cleared storage). Cross-check
+            audit_events REFRESH_DEVICE_MISMATCH: many rows for ONE actor is a
+            replay from a second machine — revoke that user's sessions
+            (/api/v1/app/me/sessions) and force re-auth. Many actors at once
+            usually means a client release started sending a non-stable id.
+            Runbook: docs/runbooks/auth-session-resilience.md
+
+      - alert: AuthConcurrentRotationSustained
+        # A cold-reload double-fire losing the rotation race is benign and
+        # self-healing (409 → BFF keeps the cookie → client retries). A SUSTAINED
+        # rate is not: it means clients are firing refreshes in parallel well
+        # beyond what the single-flight + Web Lock should allow, so the fix is on
+        # the client, not here.
+        expr: |
+          sum(rate(auth_refresh_concurrent_rotation_total[15m])) * 900 > 50
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Refresh rotations are racing each other persistently.
+          description: |
+            >50 lost rotation races in 15m. Users are not harmed (the cookie
+            survives and the retry succeeds), but check the frontend single-flight
+            path: inflightRefresh dedup, the qleex-auth-refresh Web Lock, and
+            whether a recent release started refreshing outside refreshSession().
+            Runbook: docs/runbooks/auth-session-resilience.md

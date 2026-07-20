@@ -91,16 +91,16 @@ class RefreshTokenIssuer(
         // surface forward so a session keeps its surface across rotations. Null
         // result (non-browser / unknown) leaves the column null (legacy-style).
         surface: AuthSurface? = null,
-        // Start time of the session being continued. Supplied by the rotation path
-        // for the same reason sessionId is: a session's start is when the user
-        // signed in, not when they last refreshed. Without it `/me/sessions` claims
-        // every session began 15 minutes ago, and NewDeviceLoginNotifier — which
-        // reads this column to decide whether a device is already known — would see
-        // a freshly-rotated row as brand new.
-        inheritCreatedAt: Instant? = null,
+        // The row this one supersedes, when the caller already knows it: the
+        // rotation path passes the RT being rotated. Its session-level columns are
+        // carried over, for the same reason sessionId is — a rotation and a
+        // re-login on a known device both CONTINUE a session rather than start one.
+        superseding: RefreshToken? = null,
     ): RefreshToken {
         val boundSurface = surface ?: requestSurfaceResolver?.resolveCurrentOrNull()
-        val continued = if (inheritSessionId == null) adoptDeviceSession(user, deviceId, boundSurface) else null
+        // Login paths discover the superseded row themselves; rotation hands it in.
+        val continued = superseding
+            ?: if (inheritSessionId == null) adoptDeviceSession(user, deviceId, boundSurface) else null
         val saved = refreshTokenRepository.save(
             RefreshToken(
                 user = user,
@@ -114,7 +114,11 @@ class RefreshTokenIssuer(
                 // when they last reloaded, and NewDeviceLoginNotifier keys "is this
                 // device known" off exactly this — see the repository KDoc for
                 // existsDeviceRowCreatedBefore.
-                createdAt = inheritCreatedAt ?: continued?.createdAt ?: Instant.now(clock),
+                createdAt = continued?.createdAt ?: Instant.now(clock),
+                // Carried for the same reason: `/me/sessions` orders by lastUsedAt,
+                // so resetting it to NULL would drop a just-continued session to the
+                // bottom of the user's own session list.
+                lastUsedAt = continued?.lastUsedAt,
             ),
         )
         populateSessionMetadata(saved.sessionId)
