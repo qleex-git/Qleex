@@ -33,6 +33,14 @@ data class NewDeviceLoginEvent(
     val clientIp: String?,
     val userAgent: String?,
     val geonameHeader: Long?,
+    /**
+     * When the sign-in happened, stamped by the PUBLISHER. The listener runs on a
+     * bounded async executor and can therefore fire an arbitrary time later, so it
+     * must not compare anything against its own "now": under a backlog every row
+     * would look old and a genuine new-device alert would be silently suppressed —
+     * the wrong direction to fail for a takeover warning.
+     */
+    val occurredAt: Instant,
 )
 
 /**
@@ -52,8 +60,13 @@ data class NewDeviceLoginEvent(
  *
  * Detection contract:
  *  - Caller invokes AFTER `saveRefreshToken` so the just-inserted row IS
- *    counted. count == 1 → first time on this device → notify.
- *    count >= 2 → recurring login on a known device → silent.
+ *    visible. A row for this (user, device) that PREDATES the sign-in →
+ *    recurring login on a known device → silent. None → first time on this
+ *    device → notify.
+ *  - Age, not row count, is the signal: a re-login on a known device now
+ *    CONTINUES its session (RefreshTokenIssuer.saveRefreshToken deletes the
+ *    superseded row and carries its `createdAt` forward), so the count is back
+ *    to 1 on every re-login and a count-based test would alert every time.
  *  - count == 0 means a race / DB consistency gap; we treat as recurring
  *    (silent) so a transient inconsistency doesn't spam alerts.
  *
@@ -77,6 +90,16 @@ class NewDeviceLoginNotifier(
 ) {
     private val log = LoggerFactory.getLogger(NewDeviceLoginNotifier::class.java)
 
+    private companion object {
+        /**
+         * How far back a refresh-token row must have been created to count as
+         * evidence that the device was already known. Comfortably longer than a
+         * sign-in round-trip (so the row written by THIS login never qualifies)
+         * and far shorter than any plausible gap between two logins.
+         */
+        const val KNOWN_DEVICE_GRACE_SECONDS = 60L
+    }
+
     /**
      * Spring event entry point. Composed annotations:
      *  - `@TransactionalEventListener(AFTER_COMMIT)` — only fires once the
@@ -94,7 +117,10 @@ class NewDeviceLoginNotifier(
     @Async("auditExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     fun handle(event: NewDeviceLoginEvent) {
-        notifyIfFirstLogin(event.user, event.deviceId, event.clientIp, event.userAgent, event.geonameHeader)
+        notifyIfFirstLogin(
+            event.user, event.deviceId, event.clientIp, event.userAgent, event.geonameHeader,
+            occurredAt = event.occurredAt,
+        )
     }
 
     /**
@@ -115,6 +141,8 @@ class NewDeviceLoginNotifier(
         clientIp: String?,
         userAgent: String?,
         geonameHeader: Long?,
+        /** Sign-in time, NOT listener time — see [NewDeviceLoginEvent.occurredAt]. */
+        occurredAt: Instant = Instant.now(clock),
     ) {
         val userId = user.id ?: return
         if (deviceId.isNullOrBlank()) {
@@ -133,8 +161,21 @@ class NewDeviceLoginNotifier(
             return
         }
 
-        val count = try {
-            refreshTokenRepository.countByUserIdAndDeviceId(userId, deviceId)
+        // "Was this device already known BEFORE this sign-in?" — deliberately NOT
+        // derived from the row count any more. A re-login on a known device now
+        // CONTINUES its session (RefreshTokenIssuer.saveRefreshToken): the previous
+        // row is deleted and its createdAt carried forward, so the count is 1 again
+        // on every re-login and a count-based test would fire the "new device"
+        // alert every single time. A row that PREDATES this login is the stable
+        // signal — it survives both rotation and continuation (both carry `createdAt`
+        // forward). Measured from the SIGN-IN time, never the listener's own clock:
+        // this runs on a bounded async executor, and under a backlog "now" would make
+        // the row we just wrote look pre-existing and suppress a real alert. The
+        // grace margin only has to cover the login round-trip.
+        val knownDeviceCutoff = occurredAt.minusSeconds(KNOWN_DEVICE_GRACE_SECONDS)
+        val (count, knownDevice) = try {
+            refreshTokenRepository.countByUserIdAndDeviceId(userId, deviceId) to
+                refreshTokenRepository.existsDeviceRowCreatedBefore(userId, deviceId, knownDeviceCutoff)
         } catch (e: Exception) {
             // DB blip: fail-OPEN (no email sent). A missed alert on a transient DB
             // error is preferable to a false-positive spam burst caused by a count
@@ -156,7 +197,7 @@ class NewDeviceLoginNotifier(
         // ALWAYS resolves to NEW_DEVICE — reading the ZSET would burn a
         // ~1 ms Redis round-trip on the auth hot path for no behaviour
         // change (PR-37 review MED-1).
-        val recentGeos = if (count >= 2L && geonameHeader != null && geonameHeader > 0L) {
+        val recentGeos = if (count > 0L && knownDevice && geonameHeader != null && geonameHeader > 0L) {
             suspiciousActivitySignals.recentSignInGeos(userId)
         } else {
             emptySet()
@@ -166,8 +207,12 @@ class NewDeviceLoginNotifier(
             recentGeos.isNotEmpty() &&
             geonameHeader !in recentGeos
         val reason: SignInAlertReason? = when {
-            count == 1L -> SignInAlertReason.NEW_DEVICE
-            count >= 2L && isUnfamiliarGeo -> SignInAlertReason.UNFAMILIAR_LOCATION
+            // count == 0 stays the "the row I just wrote isn't visible yet" race and
+            // stays silent — otherwise a replication/consistency gap would look
+            // exactly like a brand-new device and spam the alert.
+            count == 0L -> null
+            !knownDevice -> SignInAlertReason.NEW_DEVICE
+            isUnfamiliarGeo -> SignInAlertReason.UNFAMILIAR_LOCATION
             else -> null
         }
         if (reason == null) {

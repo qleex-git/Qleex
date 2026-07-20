@@ -126,19 +126,69 @@ class RefreshTokenIssuerTest {
             expiresAt = Instant.now(clock).plusSeconds(3600),
             sessionId = existingSid,
             createdAt = Instant.now(clock),
+            id = UUID.randomUUID(),
         )
         whenever(refreshTokenRepository.findByUserIdAndDeviceIdNewestFirst(any(), any()))
             .thenReturn(listOf(previous))
+        whenever(refreshTokenRepository.deleteRowById(any())).thenReturn(1)
         whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
         val saved = issuer.saveRefreshToken(user, "raw", deviceId = "device-1")
 
         assertEquals(existingSid, saved.sessionId)
+        // The continued session keeps its ORIGINAL start time: /me/sessions must not
+        // claim the session began on this reload, and NewDeviceLoginNotifier keys
+        // "is this device already known" off exactly this timestamp.
+        assertEquals(previous.createdAt, saved.createdAt)
         // The superseded row must be gone BEFORE the insert — session_id is UNIQUE (V68).
+        // Conditional delete, not remove()+flush(): a concurrent login on the same
+        // device must be DETECTED via the row count, not raise StaleStateException
+        // (which poisons the transaction) or collide on the inherited session_id.
         val inOrder = inOrder(refreshTokenRepository)
-        inOrder.verify(refreshTokenRepository).delete(previous)
-        inOrder.verify(refreshTokenRepository).flush()
+        inOrder.verify(refreshTokenRepository).deleteRowById(previous.id!!)
         inOrder.verify(refreshTokenRepository).save(any<RefreshToken>())
+    }
+
+    @Test
+    fun `a concurrent login on the same device does not steal the winner's session`() {
+        // Double-submitted OTP / retried request / two tabs finishing a magic link:
+        // both reads see the same row, only one delete matches. The loser must mint a
+        // fresh sid rather than insert a second row on the winner's session_id
+        // (UNIQUE) or crash the login with a stale-state 500.
+        val user = testUser()
+        val contestedSid = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd")
+        val previous = RefreshToken(
+            user = user,
+            tokenHash = "old-hash",
+            deviceId = "device-1",
+            expiresAt = Instant.now(clock).plusSeconds(3600),
+            sessionId = contestedSid,
+            createdAt = Instant.now(clock),
+            id = UUID.randomUUID(),
+        )
+        whenever(refreshTokenRepository.findByUserIdAndDeviceIdNewestFirst(any(), any()))
+            .thenReturn(listOf(previous))
+        whenever(refreshTokenRepository.deleteRowById(any())).thenReturn(0) // the other login won
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        val saved = issuer.saveRefreshToken(user, "raw", deviceId = "device-1")
+
+        assertNotEquals(contestedSid, saved.sessionId)
+        assertEquals(Instant.now(clock), saved.createdAt) // a fresh session, freshly started
+    }
+
+    @Test
+    fun `a blank deviceId is not an identity — it never adopts another device's session`() {
+        // Nothing upstream guarantees uniqueness or even non-emptiness. Treating ""
+        // as a device would let a laptop login delete the row a phone created and
+        // sign the phone out at its next refresh.
+        val user = testUser()
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        issuer.saveRefreshToken(user, "raw", deviceId = "  ")
+
+        verify(refreshTokenRepository, never()).findByUserIdAndDeviceIdNewestFirst(any(), any())
+        verify(refreshTokenRepository, never()).deleteRowById(any())
     }
 
     @Test
@@ -152,6 +202,7 @@ class RefreshTokenIssuerTest {
             surface = "MASTER",
             sessionId = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc"),
             createdAt = Instant.now(clock),
+            id = UUID.randomUUID(),
         )
         whenever(refreshTokenRepository.findByUserIdAndDeviceIdNewestFirst(any(), any()))
             .thenReturn(listOf(otherSurface))
@@ -162,7 +213,7 @@ class RefreshTokenIssuerTest {
         val saved = issuer.saveRefreshToken(user, "raw", deviceId = "device-1")
 
         assertNotEquals(otherSurface.sessionId, saved.sessionId)
-        verify(refreshTokenRepository, never()).delete(any<RefreshToken>())
+        verify(refreshTokenRepository, never()).deleteRowById(any())
     }
 
     @Test

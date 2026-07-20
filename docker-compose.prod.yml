@@ -114,7 +114,17 @@ services:
     stop_grace_period: 30s
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD required}
-    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes"]
+    # `maxmemory-policy` is pinned EXPLICITLY rather than left at Redis's implicit
+    # default. It must stay `noeviction`: this instance holds `refresh:used:` keys
+    # (30-day RT reuse-detection markers, RFC 6749 §10.4) and the access-token
+    # blocklist. Any eviction policy would silently drop those under pressure and
+    # turn a stolen-token replay into a successful refresh — a security failure
+    # that leaves no trace. Rate-limit counters share the instance but are the
+    # cheap, disposable half; they are not worth trading detection for.
+    # The bound is explicit too, so pressure surfaces as a loud write error long
+    # before the container is OOM-killed. If it is ever hit, the fix is to raise
+    # the bound (or split rate-limiting onto its own instance), never to evict.
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction"]
     volumes:
       - redis-data:/data
     healthcheck:

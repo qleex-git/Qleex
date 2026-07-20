@@ -153,6 +153,49 @@ class AuthControllerTest {
     }
 
     @Test
+    fun `POST logout returns 200 and revokes the session`() {
+        whenever(authService.logout(any())).thenReturn(true)
+
+        mockMvc.perform(
+            post("/api/v1/auth/logout")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(RefreshRequestDto(refreshToken = "raw-rt")))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+
+        verify(authService).logout("raw-rt")
+    }
+
+    @Test
+    fun `POST logout returns the SAME 200 for an unknown token — never an existence oracle`() {
+        // The response must not differ by whether the token matched a live row,
+        // or the endpoint becomes a probe for which RTs are still valid.
+        whenever(authService.logout(any())).thenReturn(false)
+
+        mockMvc.perform(
+            post("/api/v1/auth/logout")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(RefreshRequestDto(refreshToken = "garbage")))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data").doesNotExist())
+    }
+
+    @Test
+    fun `POST logout rejects a blank refreshToken (400)`() {
+        mockMvc.perform(
+            post("/api/v1/auth/logout")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"refreshToken":""}""")
+        )
+            .andExpect(status().isBadRequest)
+
+        verify(authService, never()).logout(any())
+    }
+
+    @Test
     fun `POST phone verify returns tokens`() {
         val tokens = TokenResponseDto(accessToken = "access", refreshToken = "refresh", isNewUser = false)
         whenever(authService.verifyPhoneOtp(any(), any(), anyOrNull()))

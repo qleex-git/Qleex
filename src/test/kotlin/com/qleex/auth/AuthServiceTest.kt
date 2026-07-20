@@ -106,6 +106,11 @@ class AuthServiceTest {
     @BeforeEach
     fun setUp() {
         meterRegistry = SimpleMeterRegistry()
+        // Rotation reports a lost race via the conditional delete's row count; the
+        // Mockito default of 0 would read as "a concurrent rotation won" everywhere.
+        org.mockito.Mockito.lenient()
+            .`when`(refreshTokenRepository.deleteRowById(any()))
+            .thenReturn(1)
         authService = AuthService(
             consentService,
             otpCodeService,
@@ -495,6 +500,7 @@ class AuthServiceTest {
             deviceId = "device1",
             expiresAt = Instant.now().plusSeconds(3600),
             createdAt = Instant.now(),
+            id = UUID.randomUUID(),
         )
 
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(refreshToken)
@@ -506,7 +512,9 @@ class AuthServiceTest {
 
         assertEquals("new-access-token", result.accessToken)
         assertNotNull(result.refreshToken)
-        verify(refreshTokenRepository).delete(refreshToken)
+        // Conditional delete (row count decides), not remove()+flush() — see
+        // RefreshTokenRepository.deleteRowById.
+        verify(refreshTokenRepository).deleteRowById(refreshToken.id!!)
     }
 
     @Test
@@ -526,6 +534,7 @@ class AuthServiceTest {
             tokenHash = "hash",
             expiresAt = Instant.now().minusSeconds(3600),
             createdAt = Instant.now(),
+            id = UUID.randomUUID(),
         )
 
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(expiredToken)
@@ -547,6 +556,7 @@ class AuthServiceTest {
             deviceId = "device1",
             expiresAt = Instant.now().plusSeconds(3600),
             createdAt = Instant.now(),
+            id = UUID.randomUUID(),
         )
 
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(refreshToken)
@@ -583,6 +593,7 @@ class AuthServiceTest {
             deviceId = "device1",
             expiresAt = Instant.now().plusSeconds(3600),
             createdAt = Instant.now(),
+            id = UUID.randomUUID(),
         )
 
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(refreshToken)

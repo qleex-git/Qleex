@@ -24,6 +24,10 @@ class RefreshTokenReuseService(
     /** Sentinel for legacy refresh tokens that carry no device binding. */
     private val nullDevice = "_none_"
 
+    /** Separator between the device ids a grace marker accepts. `|` cannot appear
+     *  in a UUIDv4, which is what the client mints (`lib/device-id.ts`). */
+    private val deviceSep = "|"
+
     val leewayEnabled: Boolean get() = leewaySeconds > 0
 
     init {
@@ -64,12 +68,20 @@ class RefreshTokenReuseService(
      * rotation, so the exception is swallowed (worst case: a concurrent replay
      * isn't graced and gets the normal, safe rejection).
      */
-    fun markGrace(tokenHash: String, deviceId: String?) {
+    fun markGrace(tokenHash: String, vararg deviceIds: String?) {
         if (!leewayEnabled) return
         try {
+            // Record EVERY device id this rotation could legitimately be replayed
+            // with — the one the RT was bound to AND the one the client just
+            // presented. Rotation adopts the presented id, so storing only that one
+            // meant a racer still holding the previous id missed grace, fell through
+            // to reuse-detection and had the user's ENTIRE token family revoked.
+            // The population whose device id is in flux is exactly the one this
+            // window exists to protect.
+            val ids = deviceIds.map { it ?: nullDevice }.distinct()
             redisTemplate.opsForValue().set(
                 "$gracePrefix$tokenHash",
-                deviceId ?: nullDevice,
+                ids.joinToString(deviceSep),
                 Duration.ofSeconds(leewaySeconds),
             )
         } catch (e: Exception) {
@@ -87,7 +99,9 @@ class RefreshTokenReuseService(
         if (!leewayEnabled) return false
         return try {
             val stored = redisTemplate.opsForValue().get("$gracePrefix$tokenHash") ?: return false
-            stored == (presentedDeviceId ?: nullDevice)
+            // Markers written before this field became a list (in-flight during a
+            // deploy) hold a single id — splitting a single value yields itself.
+            (presentedDeviceId ?: nullDevice) in stored.split(deviceSep)
         } catch (e: Exception) {
             log.warn("grace marker read failed (treated as cache-miss, not reuse): {}", e.message)
             false

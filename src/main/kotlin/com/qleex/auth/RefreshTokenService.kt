@@ -159,26 +159,33 @@ class RefreshTokenService(
 
         val user = refreshToken.user
 
-        // Device binding is a DETECTION signal, never a hard gate. The device id is a
-        // non-secret bearer string living in the same storage as the refresh token, so
-        // an attacker who stole the RT stole it too — rejecting on mismatch catches
-        // almost no attackers while destroying real sessions. OWASP says exactly this
-        // about binding a session to client properties: "highly recommended" for
-        // detection, but it "cannot be used by web applications to trustingly defend"
+        // Device binding is a DETECTION signal, not a hard gate. OWASP is explicit
+        // that binding a session to client properties is "highly recommended" for
+        // detection but "cannot be used by web applications to trustingly defend"
         // against session attacks (Session Management Cheat Sheet).
         //
-        // The overwhelmingly common cause of a changed/absent id is a legitimate user
-        // losing client storage: Safari/WebKit ITP caps `document.cookie` cookies at 7
-        // days and wipes script-writable storage (incl. localStorage) after 7 days
-        // without interaction, while the server-set 30-day `qleex_rt` survives. The old
-        // behaviour DELETED the refresh token and returned a terminal 401 — an
-        // unrecoverable logout for every returning iOS user.
+        // Be precise about what that costs us, because the two halves differ:
+        //  - ABSENT id. Overwhelmingly a legitimate user who lost client storage:
+        //    WebKit ITP caps `document.cookie` cookies at 7 days and wipes
+        //    script-writable storage after 7 days without interaction, while the
+        //    server-set 30-day `qleex_rt` survives. Rejecting here was an
+        //    unrecoverable logout for every returning iOS user, and it is not a
+        //    meaningful signal — so it is silent, and the existing binding is kept.
+        //  - CHANGED id (non-null → different non-null). Weaker protection than the
+        //    old gate, honestly: `qleex_rt` is HttpOnly and server-set while the
+        //    device id lives in script-writable storage, so a pure cookie
+        //    exfiltration (proxy/CDN log leak, copied browser profile, backup) does
+        //    NOT hand the attacker the device id, and the gate did block that. What
+        //    it also did was sign out every returning user whose id churned. We keep
+        //    the session but record the change: one audit row per rotation where the
+        //    id actually changed, plus a counter to alert on.
         //
-        // So: record the change and ADOPT the presented id (`deviceId` below already
-        // falls back to the RT's own value). The audit rows stay — they ARE the signal.
-        if (refreshToken.deviceId != null && refreshToken.deviceId != dto.deviceId) {
+        // The changed case self-heals (the new id is adopted below), so it fires
+        // once — unlike the absent case, which would repeat on every refresh for 30
+        // days and drown the append-only audit log in ~2900 rows per affected user.
+        if (refreshToken.deviceId != null && dto.deviceId != null && refreshToken.deviceId != dto.deviceId) {
             auditService.log(
-                action = if (dto.deviceId == null) "REFRESH_DEVICE_MISSING" else "REFRESH_DEVICE_MISMATCH",
+                action = "REFRESH_DEVICE_MISMATCH",
                 actorId = user.id,
                 entityType = "AUTH",
                 metadata = objectMapper.writeValueAsString(
@@ -222,29 +229,33 @@ class RefreshTokenService(
         // Arm the reuse-grace window for this just-rotated token, bound to its device
         // (no-op when leeway=0). Absorbs the F5 / multi-tab / retry race without
         // family-revocation. See RefreshTokenReuseService.markGrace.
-        refreshTokenReuseService.markGrace(tokenHash, deviceId)
+        // Both ids: rotation ADOPTS the presented one, but a racer replaying this
+        // same RT may still be carrying the previous binding. Accepting only one of
+        // them turned a benign race into full family revocation.
+        refreshTokenReuseService.markGrace(tokenHash, deviceId, refreshToken.deviceId)
         // Capture sessionId BEFORE delete — Hibernate may detach the entity.
         val inheritedSid = refreshToken.sessionId
-        refreshTokenRepository.delete(refreshToken)
-        // Force the DELETE to flush BEFORE the INSERT below. Hibernate's default
-        // action order within a transaction is INSERT → DELETE, so without this
-        // flush the new RT row (carrying the same `session_id` per the V68
-        // carry-forward contract) would hit `refresh_tokens_session_id_unique`
-        // and the whole rotation transaction would roll back with a 500 — every
-        // refresh after login fails, page reload logs the user out.
-        // A concurrent rotation of the SAME RT (cold reload double-fire: the dying
-        // document's request is still in flight server-side when the new document
-        // issues its own) makes this DELETE match 0 rows — the winner already
-        // committed. Hibernate raises StaleStateException →
-        // ObjectOptimisticLockingFailureException, which the global handler mapped to
-        // 409 CONCURRENT_MODIFICATION; the BFF did not whitelist that code and deleted
-        // the cookie → logout. It is the same benign race the grace window exists for,
-        // so report it as such: the winner has already rotated the cookie and the
-        // client's retry-once picks up the fresh RT.
-        try {
-            refreshTokenRepository.flush()
-        } catch (e: OptimisticLockingFailureException) {
-            log.info("Concurrent rotation of the same RT — deferring to the winner: {}", e.message)
+        // The old row MUST be gone before the INSERT below: the new RT carries the
+        // same `session_id` (V68 carry-forward) and `refresh_tokens_session_id_unique`
+        // would otherwise roll the whole rotation back with a 500 — every refresh
+        // after login failing, page reload logging the user out.
+        //
+        // A CONDITIONAL delete, not remove()+flush(), because of the concurrent
+        // rotation of the same RT (cold-reload double-fire: the dying document's
+        // request is still in flight server-side when the new document issues its
+        // own). The loser's delete matches 0 rows. remove()+flush() signals that as
+        // Hibernate's StaleStateException — and Hibernate marks the JPA transaction
+        // ROLLBACK-ONLY when it does, regardless of Spring's `noRollbackFor`, so the
+        // 409 below would be swallowed by an UnexpectedRollbackException at commit
+        // and the client would see a 500 instead. Asking the DB how many rows
+        // matched keeps the transaction healthy and lets us report the race for what
+        // it is: benign. The winner has already rotated the cookie; the client's
+        // retry picks up the fresh RT.
+        val rowsDeleted = refreshTokenRepository.deleteRowById(
+            requireNotNull(refreshToken.id) { "persisted RT must have an id" },
+        )
+        if (rowsDeleted == 0) {
+            log.info("Concurrent rotation of the same RT — deferring to the winner")
             meterRegistry.counter("auth_refresh_concurrent_rotation").increment()
             throw RefreshGraceConflictException()
         }
@@ -255,7 +266,12 @@ class RefreshTokenService(
         // (see saveRefreshToken KDoc). Surface is carried forward too so the
         // rotated session keeps its surface binding (don't re-derive — the
         // BFF→backend hop has no Origin).
-        val savedRt = issuer.saveRefreshToken(user, rawRefreshToken, deviceId, inheritedSid, nextSurface)
+        val savedRt = issuer.saveRefreshToken(
+            user, rawRefreshToken, deviceId, inheritedSid, nextSurface,
+            // Rotation continues a session, so its start time is carried forward
+            // too — see the parameter's KDoc.
+            inheritCreatedAt = refreshToken.createdAt,
+        )
 
         return TokenResponseDto(
             accessToken = jwtService.generateAccessToken(

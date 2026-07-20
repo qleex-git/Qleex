@@ -95,8 +95,27 @@ class NewDeviceLoginNotifierTest {
     }
 
     @Test
-    fun `skip — count greater than 1 means recurring device`() {
+    fun `skip — a row predating this sign-in means a recurring device`() {
         whenever(refreshTokenRepository.countByUserIdAndDeviceId(eq(user.id!!), eq("dev-1"))).thenReturn(5L)
+        whenever(refreshTokenRepository.existsDeviceRowCreatedBefore(eq(user.id!!), eq("dev-1"), any()))
+            .thenReturn(true)
+
+        notifier.notifyIfFirstLogin(user, deviceId = "dev-1", clientIp = "1.2.3.4", userAgent = "ua", geonameHeader = null)
+
+        verify(lifecycleEmailService, never()).sendNewDeviceLogin(any(), any(), any(), any(), any(), any(), any(), anyOrNull(), any())
+        assertEquals(1.0, meterRegistry.counter("auth.new_device_login.notifier", "outcome", "skipped_recurring_device").count())
+    }
+
+    @Test
+    fun `skip — a re-login that CONTINUED its session must not re-alert (count is 1 again)`() {
+        // Regression guard. Session continuation deletes the superseded row and
+        // carries its createdAt forward, so a known device is back to exactly ONE
+        // row on every re-login. The old count == 1 test read that as "first ever
+        // sign-in on this device" and would have mailed a security alert every
+        // single time the user logged back in.
+        whenever(refreshTokenRepository.countByUserIdAndDeviceId(eq(user.id!!), eq("dev-1"))).thenReturn(1L)
+        whenever(refreshTokenRepository.existsDeviceRowCreatedBefore(eq(user.id!!), eq("dev-1"), any()))
+            .thenReturn(true)
 
         notifier.notifyIfFirstLogin(user, deviceId = "dev-1", clientIp = "1.2.3.4", userAgent = "ua", geonameHeader = null)
 
@@ -115,7 +134,7 @@ class NewDeviceLoginNotifierTest {
     }
 
     @Test
-    fun `send — count exactly 1 fires the email with the expected device + location labels`() {
+    fun `send — no row predating this sign-in fires the email with the expected device + location labels`() {
         whenever(refreshTokenRepository.countByUserIdAndDeviceId(eq(user.id!!), eq("dev-1"))).thenReturn(1L)
 
         notifier.notifyIfFirstLogin(
@@ -198,6 +217,10 @@ class NewDeviceLoginNotifierTest {
         // NOT mark the device-change signal (that's specifically for the
         // first-device entry-point per PR-36).
         whenever(refreshTokenRepository.countByUserIdAndDeviceId(eq(user.id!!), eq("dev-1"))).thenReturn(3L)
+        // A row that predates this sign-in = the device is already known. This, not
+        // the count, is what survives session continuation on re-login.
+        whenever(refreshTokenRepository.existsDeviceRowCreatedBefore(eq(user.id!!), eq("dev-1"), any()))
+            .thenReturn(true)
         whenever(suspiciousActivitySignals.recentSignInGeos(eq(user.id!!)))
             .thenReturn(setOf(524901L, 498817L)) // Moscow, St. Petersburg
 
@@ -234,6 +257,10 @@ class NewDeviceLoginNotifierTest {
         // mark. The cluster is still touched so the score (epoch-ms) refreshes
         // for the matching entry — keeps the oldest-eviction order honest.
         whenever(refreshTokenRepository.countByUserIdAndDeviceId(eq(user.id!!), eq("dev-1"))).thenReturn(3L)
+        // A row that predates this sign-in = the device is already known. This, not
+        // the count, is what survives session continuation on re-login.
+        whenever(refreshTokenRepository.existsDeviceRowCreatedBefore(eq(user.id!!), eq("dev-1"), any()))
+            .thenReturn(true)
         whenever(suspiciousActivitySignals.recentSignInGeos(eq(user.id!!)))
             .thenReturn(setOf(524901L, 498817L))
 
@@ -259,6 +286,10 @@ class NewDeviceLoginNotifierTest {
         // would alert here — the test simulates count >= 2 to isolate the
         // unfamiliar-geo path.
         whenever(refreshTokenRepository.countByUserIdAndDeviceId(eq(user.id!!), eq("dev-1"))).thenReturn(3L)
+        // A row that predates this sign-in = the device is already known. This, not
+        // the count, is what survives session continuation on re-login.
+        whenever(refreshTokenRepository.existsDeviceRowCreatedBefore(eq(user.id!!), eq("dev-1"), any()))
+            .thenReturn(true)
         whenever(suspiciousActivitySignals.recentSignInGeos(eq(user.id!!))).thenReturn(emptySet())
 
         notifier.notifyIfFirstLogin(
@@ -313,6 +344,10 @@ class NewDeviceLoginNotifierTest {
         // first-device path still works on its own. Mobile clients hitting
         // the API directly bypass the nginx GeoIP module.
         whenever(refreshTokenRepository.countByUserIdAndDeviceId(eq(user.id!!), eq("dev-1"))).thenReturn(3L)
+        // A row that predates this sign-in = the device is already known. This, not
+        // the count, is what survives session continuation on re-login.
+        whenever(refreshTokenRepository.existsDeviceRowCreatedBefore(eq(user.id!!), eq("dev-1"), any()))
+            .thenReturn(true)
 
         notifier.notifyIfFirstLogin(
             user = user, deviceId = "dev-1", clientIp = "1.2.3.4", userAgent = "ua", geonameHeader = null,

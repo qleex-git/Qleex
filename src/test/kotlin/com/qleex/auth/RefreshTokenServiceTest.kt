@@ -71,6 +71,11 @@ class RefreshTokenServiceTest {
             clock = clock,
             refreshTokenExpiration = 2_592_000_000L,
         )
+        // Rotation asks the DB how many rows its conditional delete matched; the
+        // default 0 would read as "a concurrent rotation won" in every test.
+        org.mockito.Mockito.lenient()
+            .`when`(refreshTokenRepository.deleteRowById(any()))
+            .thenReturn(1)
         service = RefreshTokenService(
             refreshTokenRepository = refreshTokenRepository,
             refreshTokenReuseService = refreshTokenReuseService,
@@ -95,6 +100,7 @@ class RefreshTokenServiceTest {
             deviceId = "device-A",
             expiresAt = Instant.now(clock).plusSeconds(3600),
             createdAt = Instant.now(),
+            id = UUID.randomUUID(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
 
@@ -129,7 +135,7 @@ class RefreshTokenServiceTest {
     }
 
     @Test
-    fun `device-bound token whose request omits deviceId still refreshes — REFRESH_DEVICE_MISSING audit only`() {
+    fun `device-bound token whose request omits deviceId still refreshes, and stays silent`() {
         // Device binding is a DETECTION signal, not a gate (OWASP Session Management).
         // The old behaviour deleted the RT and returned a terminal 401 — an
         // unrecoverable logout for every Safari/iOS user whose script-writable
@@ -141,6 +147,7 @@ class RefreshTokenServiceTest {
             deviceId = "device-A",
             expiresAt = Instant.now(clock).plusSeconds(3600),
             createdAt = Instant.now(),
+            id = UUID.randomUUID(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
         whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
@@ -148,10 +155,15 @@ class RefreshTokenServiceTest {
 
         service.refresh(RefreshRequestDto(refreshToken = "raw", deviceId = null))
 
-        verify(auditService).log(
+        // Silent BY DESIGN. An absent id keeps the existing binding, so the condition
+        // would be true again on the next refresh, and the next — one audit row every
+        // ~15 minutes for 30 days (~2900 per affected user) into an append-only
+        // hash-chained table, plus a counter that climbs forever and signals nothing.
+        // The ITP-wiped-storage case this covers is not an attack indicator anyway.
+        verify(auditService, never()).log(
             action = eq("REFRESH_DEVICE_MISSING"),
-            actorId = eq(user.id),
-            entityType = eq("AUTH"),
+            actorId = anyOrNull(),
+            entityType = anyOrNull(),
             entityId = anyOrNull(),
             metadata = anyOrNull(),
             ipAddress = anyOrNull(),
@@ -159,7 +171,7 @@ class RefreshTokenServiceTest {
             reason = anyOrNull(),
             requestId = anyOrNull(),
         )
-        assertEquals(1.0, meterRegistry.counter("auth_refresh_device_changed").count())
+        assertEquals(0.0, meterRegistry.counter("auth_refresh_device_changed").count())
 
         // Rotation happened, and with nothing presented the existing binding is kept.
         val saved = argumentCaptor<RefreshToken>()
@@ -180,6 +192,7 @@ class RefreshTokenServiceTest {
             deviceId = "device-A",
             expiresAt = Instant.now(clock).plusSeconds(3600),
             createdAt = Instant.now(),
+            id = UUID.randomUUID(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
         whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
@@ -204,7 +217,10 @@ class RefreshTokenServiceTest {
         verify(refreshTokenRepository).save(saved.capture())
         assertEquals("device-B", saved.firstValue.deviceId)
         // The grace marker must follow the id the client will present next.
-        verify(refreshTokenReuseService).markGrace(any(), eq("device-B"))
+        // Grace accepts BOTH ids — the adopted one and the binding the racer may
+        // still be carrying. Recording only the new one made a benign replay miss
+        // grace and revoke the user's entire token family.
+        verify(refreshTokenReuseService).markGrace(any(), eq("device-B"), eq("device-A"))
     }
 
     @Test
@@ -216,6 +232,7 @@ class RefreshTokenServiceTest {
             deviceId = "device-A",
             expiresAt = Instant.now(clock).plusSeconds(3600),
             createdAt = Instant.now(),
+            id = UUID.randomUUID(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
         whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
@@ -252,14 +269,21 @@ class RefreshTokenServiceTest {
             deviceId = "device-A",
             expiresAt = Instant.now(clock).plusSeconds(3600),
             createdAt = Instant.now(),
+            id = UUID.randomUUID(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
-        whenever(refreshTokenRepository.flush())
-            .thenThrow(OptimisticLockingFailureException("row already deleted by the winner"))
+        // The winner already removed the row, so the conditional delete matches none.
+        // It MUST be reported by row count rather than by letting remove()+flush()
+        // raise StaleStateException: Hibernate marks the transaction rollback-only
+        // when it does that — regardless of `noRollbackFor` — so this 409 would be
+        // replaced by an UnexpectedRollbackException 500 at commit time.
+        whenever(refreshTokenRepository.deleteRowById(any())).thenReturn(0)
 
         assertThrows(RefreshGraceConflictException::class.java) {
             service.refresh(RefreshRequestDto(refreshToken = "raw", deviceId = "device-A"))
         }
+        verify(refreshTokenRepository, never()).save(any<RefreshToken>())
+        assertEquals(1.0, meterRegistry.counter("auth_refresh_concurrent_rotation").count())
     }
 
     @Test
@@ -272,6 +296,7 @@ class RefreshTokenServiceTest {
             expiresAt = Instant.now(clock).plusSeconds(3600),
             surface = "MASTER",
             createdAt = Instant.now(),
+            id = UUID.randomUUID(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
 
@@ -312,6 +337,7 @@ class RefreshTokenServiceTest {
             expiresAt = Instant.now(clock).plusSeconds(3600),
             surface = "MASTER",
             createdAt = Instant.now(),
+            id = UUID.randomUUID(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
         whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
@@ -338,6 +364,7 @@ class RefreshTokenServiceTest {
             expiresAt = Instant.now(clock).plusSeconds(3600),
             surface = null, // pre-V27 row
             createdAt = Instant.now(),
+            id = UUID.randomUUID(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
         whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
@@ -364,6 +391,7 @@ class RefreshTokenServiceTest {
             expiresAt = Instant.now(clock).plusSeconds(3600),
             sessionId = originalSid,
             createdAt = Instant.now(),
+            id = UUID.randomUUID(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
         whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
@@ -417,14 +445,14 @@ class RefreshTokenServiceTest {
     }
 
     @Test
-    fun `rotation flushes the DELETE of the old row BEFORE inserting the new one`() {
+    fun `rotation deletes the old row BEFORE inserting the new one`() {
         // Regression: V68 added a UNIQUE constraint on refresh_tokens.session_id.
         // Hibernate's default action order within a transaction is INSERT → DELETE,
         // so the new RT row (carrying the same session_id by V68 carry-forward)
         // would hit `refresh_tokens_session_id_unique` and roll the whole rotation
         // transaction back with a 500 — every refresh after login failed, F5 logged
-        // the user out. An explicit `flush()` between delete and save forces the
-        // DELETE to land first.
+        // the user out. The conditional delete issues the statement immediately,
+        // landing the DELETE first.
         val user = testUser()
         val originalSid = UUID.fromString("22222222-2222-2222-2222-222222222222")
         val storedToken = RefreshToken(
@@ -434,6 +462,7 @@ class RefreshTokenServiceTest {
             expiresAt = Instant.now(clock).plusSeconds(3600),
             sessionId = originalSid,
             createdAt = Instant.now(),
+            id = UUID.randomUUID(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
         whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
@@ -442,8 +471,7 @@ class RefreshTokenServiceTest {
         service.refresh(RefreshRequestDto(refreshToken = "raw", deviceId = "device-A"))
 
         val inOrder: InOrder = inOrder(refreshTokenRepository)
-        inOrder.verify(refreshTokenRepository).delete(storedToken)
-        inOrder.verify(refreshTokenRepository).flush()
+        inOrder.verify(refreshTokenRepository).deleteRowById(storedToken.id!!)
         inOrder.verify(refreshTokenRepository).save(any<RefreshToken>())
     }
 
@@ -456,6 +484,7 @@ class RefreshTokenServiceTest {
             deviceId = null,
             expiresAt = Instant.now(clock).plusSeconds(3600),
             createdAt = Instant.now(),
+            id = UUID.randomUUID(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
         whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
@@ -516,6 +545,7 @@ class RefreshTokenServiceTest {
             deviceId = "device-A",
             expiresAt = Instant.now(clock).plusSeconds(3600),
             createdAt = Instant.now(),
+            id = UUID.randomUUID(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
         whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
@@ -524,6 +554,6 @@ class RefreshTokenServiceTest {
         service.refresh(RefreshRequestDto(refreshToken = "raw", deviceId = "device-A"))
 
         verify(refreshTokenReuseService).markAsUsed(any(), any())
-        verify(refreshTokenReuseService).markGrace(any(), eq("device-A"))
+        verify(refreshTokenReuseService).markGrace(any(), eq("device-A"), eq("device-A"))
     }
 }

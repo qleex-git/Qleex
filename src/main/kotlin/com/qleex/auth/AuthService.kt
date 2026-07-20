@@ -48,6 +48,7 @@ import org.springframework.web.context.request.RequestContextHolder
 import org.springframework.web.context.request.ServletRequestAttributes
 import tools.jackson.databind.ObjectMapper
 import java.time.Clock
+import java.time.Instant
 import java.util.UUID
 
 @Service
@@ -536,7 +537,9 @@ class AuthService(
             val clientIp = request?.let { clientIpResolver?.resolve(it) }
             val userAgent = request?.getHeader("User-Agent")
             val geonameHeader = request?.getHeader(GeoIpResolver.GEONAME_HEADER)?.toLongOrNull()
-            publisher.publishEvent(NewDeviceLoginEvent(user, deviceId, clientIp, userAgent, geonameHeader))
+            publisher.publishEvent(
+                NewDeviceLoginEvent(user, deviceId, clientIp, userAgent, geonameHeader, Instant.now(clock)),
+            )
         } catch (e: Exception) {
             // Belt-and-braces — capture phase mustn't break the auth response.
             // Listener's own try/catch handles SES errors.
@@ -570,12 +573,24 @@ class AuthService(
     // synthesises a raw instance Spring AOP cannot proxy, so the
     // inner @Transactional is silently skipped. THIS annotation is the
     // authoritative transactional boundary for that path.
-    @Transactional(noRollbackFor = [BadCredentialsException::class, RefreshGraceConflictException::class])
+    // The exception list MUST stay in sync with RefreshTokenService.refresh: this
+    // is the OUTER, physical boundary, so its rules win. Omitting
+    // RefreshSurfaceMismatchException here would roll the transaction back on a
+    // failure the whole design treats as recoverable.
+    @Transactional(
+        noRollbackFor = [
+            BadCredentialsException::class,
+            RefreshGraceConflictException::class,
+            RefreshSurfaceMismatchException::class,
+        ],
+    )
     fun refresh(dto: RefreshRequestDto, requestSurface: AuthSurface? = null): TokenResponseDto =
         rotation.refresh(dto, requestSurface)
 
     /** Server side of logout — revokes the session behind [rawRefreshToken]. See
-     *  [RefreshTokenService.logout]. */
+     *  [RefreshTokenService.logout]. Annotated for the same reason as [refresh]:
+     *  on the fallback path the inner @Transactional cannot be proxied. */
+    @Transactional
     fun logout(rawRefreshToken: String): Boolean = rotation.logout(rawRefreshToken)
 
     // Phase C1.6 — user-creation + registration flow lives in

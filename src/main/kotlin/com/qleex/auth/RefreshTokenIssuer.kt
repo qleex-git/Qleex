@@ -91,18 +91,30 @@ class RefreshTokenIssuer(
         // surface forward so a session keeps its surface across rotations. Null
         // result (non-browser / unknown) leaves the column null (legacy-style).
         surface: AuthSurface? = null,
+        // Start time of the session being continued. Supplied by the rotation path
+        // for the same reason sessionId is: a session's start is when the user
+        // signed in, not when they last refreshed. Without it `/me/sessions` claims
+        // every session began 15 minutes ago, and NewDeviceLoginNotifier — which
+        // reads this column to decide whether a device is already known — would see
+        // a freshly-rotated row as brand new.
+        inheritCreatedAt: Instant? = null,
     ): RefreshToken {
         val boundSurface = surface ?: requestSurfaceResolver?.resolveCurrentOrNull()
-        val sessionId = inheritSessionId ?: adoptDeviceSession(user, deviceId, boundSurface)
+        val continued = if (inheritSessionId == null) adoptDeviceSession(user, deviceId, boundSurface) else null
         val saved = refreshTokenRepository.save(
             RefreshToken(
                 user = user,
                 tokenHash = hashToken(rawToken),
                 deviceId = deviceId,
                 expiresAt = Instant.now(clock).plusMillis(refreshTokenExpiration),
-                sessionId = sessionId,
+                sessionId = inheritSessionId ?: continued?.sessionId ?: UUID.randomUUID(),
                 surface = boundSurface?.name,
-                createdAt = Instant.now(clock),
+                // A CONTINUED session keeps its original start time: `/me/sessions`
+                // should say when the user actually signed in on this device, not
+                // when they last reloaded, and NewDeviceLoginNotifier keys "is this
+                // device known" off exactly this — see the repository KDoc for
+                // existsDeviceRowCreatedBefore.
+                createdAt = inheritCreatedAt ?: continued?.createdAt ?: Instant.now(clock),
             ),
         )
         populateSessionMetadata(saved.sessionId)
@@ -128,18 +140,41 @@ class RefreshTokenIssuer(
      * The DELETE is flushed before the caller's INSERT: `refresh_tokens.session_id`
      * is UNIQUE (V68), so the old row must be gone before the new one lands.
      */
-    private fun adoptDeviceSession(user: User, deviceId: String?, surface: AuthSurface?): UUID {
+    private fun adoptDeviceSession(user: User, deviceId: String?, surface: AuthSurface?): RefreshToken? {
         val userId = user.id
-        if (deviceId == null || userId == null) return UUID.randomUUID()
-        val previous = refreshTokenRepository
+        // BLANK is not an identity. Nothing upstream guarantees the id is unique or
+        // even non-empty, and treating "" as a device would merge every client that
+        // sends it: a laptop login would adopt-and-delete the row a phone created,
+        // silently signing the phone out at its next refresh.
+        if (deviceId.isNullOrBlank() || userId == null) return null
+        val matching = refreshTokenRepository
             .findByUserIdAndDeviceIdNewestFirst(userId, deviceId)
-            .firstOrNull { it.surface == surface?.name }
-            ?: return UUID.randomUUID()
-        val inherited = previous.sessionId
-        refreshTokenRepository.delete(previous)
-        refreshTokenRepository.flush()
-        log.debug("Re-login on a known device — continuing session {}", inherited)
-        return inherited
+            .filter { it.surface == surface?.name }
+        if (matching.isEmpty()) return null
+
+        // Delete EVERY matching row, not just the newest: accounts predating this
+        // change carry the 5–6 rows per device that it exists to clean up, and
+        // leaving the rest behind would keep /me/sessions noisy forever.
+        //
+        // Conditional deletes, so a concurrent login on the same device (OTP
+        // double-submit, retried request, two tabs finishing a magic link) is
+        // DETECTED rather than crashed into: remove()+flush() would raise
+        // StaleStateException — poisoning the transaction — or let both inserts
+        // race onto the same inherited sid and hit refresh_tokens_session_id_unique.
+        // Whoever deletes the newest row owns its session; the loser mints a fresh
+        // one, which is the pre-existing behaviour and costs nothing but an extra
+        // row.
+        val newest = matching.first()
+        val ownsNewest = refreshTokenRepository.deleteRowById(
+            requireNotNull(newest.id) { "persisted RT must have an id" },
+        ) == 1
+        matching.drop(1).forEach { stale -> stale.id?.let(refreshTokenRepository::deleteRowById) }
+        if (!ownsNewest) {
+            log.debug("Concurrent login on the same device — leaving the winner's session alone")
+            return null
+        }
+        log.debug("Re-login on a known device — continuing session {}", newest.sessionId)
+        return newest
     }
 
     /**
