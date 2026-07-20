@@ -1,6 +1,7 @@
 package com.qleex.auth.dto
 
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Size
 
 /**
  * Response of staff login STEP 1 (`/auth/staff/login`).
@@ -25,6 +26,9 @@ data class StaffWebauthnLoginDto(
     val preAuthToken: String,
     /** Browser assertion JSON (from @simplewebauthn startAuthentication); required only on verify. */
     val assertion: String? = null,
+    // Bounded: persisted verbatim into refresh_tokens.device_id and adopted on
+    // rotation — see RefreshRequestDto for the full rationale.
+    @field:Size(max = 128)
     val deviceId: String? = null,
 )
 
@@ -34,6 +38,9 @@ data class StaffRecoveryLoginDto(
     val preAuthToken: String,
     @field:NotBlank
     val recoveryCode: String,
+    // Bounded: persisted verbatim into refresh_tokens.device_id and adopted on
+    // rotation — see RefreshRequestDto for the full rationale.
+    @field:Size(max = 128)
     val deviceId: String? = null,
 )
 
@@ -43,6 +50,9 @@ data class StaffLoginVerifyDto(
     val preAuthToken: String,
     @field:NotBlank
     val code: String,
+    // Bounded: persisted verbatim into refresh_tokens.device_id and adopted on
+    // rotation — see RefreshRequestDto for the full rationale.
+    @field:Size(max = 128)
     val deviceId: String? = null,
 )
 

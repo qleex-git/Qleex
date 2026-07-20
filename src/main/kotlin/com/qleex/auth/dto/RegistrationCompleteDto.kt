@@ -18,6 +18,9 @@ data class RegistrationCompleteDto(
     @field:Size(min = 32, max = 128)
     val pendingToken: String,
 
+    // Bounded: persisted verbatim into refresh_tokens.device_id and adopted on
+    // rotation — see RefreshRequestDto for the full rationale.
+    @field:Size(max = 128)
     val deviceId: String? = null,
 
     @field:Valid

@@ -20,6 +20,9 @@ data class MagicLinkVerifyDto(
     val token: String,
 
     @field:Size(max = 256)
+    // Bounded: persisted verbatim into refresh_tokens.device_id and adopted on
+    // rotation — see RefreshRequestDto for the full rationale.
+    @field:Size(max = 128)
     val deviceId: String? = null,
 
     @field:Valid
