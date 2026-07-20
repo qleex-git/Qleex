@@ -8,6 +8,7 @@ import com.qleex.clientnotes.importing.dto.ImportResultDto
 import com.qleex.clientnotes.importing.dto.ImportRevertResultDto
 import com.qleex.clientnotes.importing.enums.ImportMode
 import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.upload.UploadScanGuard
 import com.qleex.common.response.ApiResponse
 import com.qleex.users.entity.User
 import org.springframework.http.HttpHeaders
@@ -43,6 +44,7 @@ class ClientImportController(
     private val clientImportService: ClientImportService,
     private val clientImportInspector: ClientImportInspector,
     private val importTemplateService: ImportTemplateService,
+    private val uploadScanGuard: UploadScanGuard,
     private val objectMapper: ObjectMapper,
 ) {
 
@@ -57,10 +59,10 @@ class ClientImportController(
         @RequestParam(name = "mapping", required = false) mapping: String?,
         @RequestParam(name = "options", required = false) options: String?,
     ): ResponseEntity<ApiResponse<ImportInspectDto>> {
-        if (file.isEmpty) throw BusinessRuleException("Файл не выбран")
+        val bytes = scanned(file, user)
         return ResponseEntity.ok(
             ApiResponse.success(
-                clientImportInspector.inspect(file.bytes, parseMapping(mapping), parseOptions(options).mode),
+                clientImportInspector.inspect(bytes, parseMapping(mapping), parseOptions(options).mode),
             ),
         )
     }
@@ -72,12 +74,12 @@ class ClientImportController(
         @RequestParam(name = "mapping", required = false) mapping: String?,
         @RequestParam(name = "options", required = false) options: String?,
     ): ResponseEntity<ApiResponse<ImportPreviewDto>> {
-        if (file.isEmpty) throw BusinessRuleException("Файл не выбран")
+        val bytes = scanned(file, user)
         // The preview needs the options too: VISITS mode classifies rows completely differently, so a
         // preview computed in the wrong mode would show the master an outcome the commit won't produce.
         return ResponseEntity.ok(
             ApiResponse.success(
-                clientImportService.preview(user, file.bytes, parseMapping(mapping), parseOptions(options)),
+                clientImportService.preview(user, bytes, parseMapping(mapping), parseOptions(options)),
             ),
         )
     }
@@ -100,11 +102,11 @@ class ClientImportController(
         @RequestParam(name = "mapping", required = false) mapping: String?,
         @RequestParam(name = "options", required = false) options: String?,
     ): ResponseEntity<ApiResponse<ImportResultDto>> {
-        if (file.isEmpty) throw BusinessRuleException("Файл не выбран")
+        val bytes = scanned(file, user)
         return ResponseEntity.ok(
             ApiResponse.success(
                 clientImportService.commit(
-                    user, file.bytes, idempotencyKey, consentConfirmed,
+                    user, bytes, idempotencyKey, consentConfirmed,
                     parseMapping(mapping), parseOptions(options),
                 ),
             ),
@@ -153,6 +155,19 @@ class ClientImportController(
      * The mapping arrives as a JSON string in a multipart field (the body itself is the file). A
      * malformed value is the caller's error, so it becomes a 409 business error rather than a 500.
      */
+    /**
+     * Reads the upload once and puts it through the scanner before ANY parser sees it (G13).
+     *
+     * `file.bytes` is re-read on every access, so taking it once here also stops the same upload being
+     * materialised twice per request. With no scanner configured this is a no-op — see [UploadScanGuard].
+     */
+    private fun scanned(file: MultipartFile, user: User): ByteArray {
+        if (file.isEmpty) throw BusinessRuleException("Файл не выбран")
+        val bytes = file.bytes
+        uploadScanGuard.require(bytes, CLIENT_IMPORT_CONTEXT, user.id)
+        return bytes
+    }
+
     private fun parseMapping(raw: String?): ImportMapping? {
         val json = raw?.takeIf { it.isNotBlank() } ?: return null
         val mapping = try {
@@ -184,5 +199,6 @@ class ClientImportController(
 
     private companion object {
         const val XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        const val CLIENT_IMPORT_CONTEXT = "client-import"
     }
 }

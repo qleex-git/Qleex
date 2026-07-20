@@ -4,10 +4,12 @@ import com.qleex.clientnotes.importing.dto.ImportMapping
 import com.qleex.clientnotes.importing.enums.ImportSource
 import com.qleex.common.exception.BusinessRuleException
 import org.apache.commons.csv.CSVFormat
+import org.apache.poi.EncryptedDocumentException
 import org.apache.poi.openxml4j.util.ZipSecureFile
 import org.apache.poi.ss.usermodel.DataFormatter
 import org.apache.poi.ss.usermodel.Sheet
 import org.apache.poi.ss.usermodel.Workbook
+import org.apache.poi.hssf.usermodel.HSSFWorkbook
 import org.apache.poi.util.IOUtils
 import org.apache.poi.xssf.usermodel.XSSFWorkbook
 import org.springframework.stereotype.Component
@@ -43,8 +45,12 @@ class XlsxClientParser(
         val sheetIndex = chooseSheet(wb, mapping)
         val csv = toCsv(wb.getSheetAt(sheetIndex), MAX_SERIALIZED_ROWS)
         csvClientParser.parse(csv.toByteArray(), mapping)
-            .copy(format = ImportSource.XLSX, sheetIndex = sheetIndex)
+            .copy(format = formatOf(bytes), sheetIndex = sheetIndex)
     }
+
+    /** Which Excel container this is — the two are indistinguishable downstream but not in the audit. */
+    fun formatOf(bytes: ByteArray): ImportSource =
+        if (isOle2(bytes)) ImportSource.XLS else ImportSource.XLSX
 
     /**
      * Everything `/inspect` needs from a workbook, read in ONE pass: the sheet list, which sheet we
@@ -114,24 +120,44 @@ class XlsxClientParser(
         return widest.coerceIn(1, CsvClientParser.MAX_COLS)
     }
 
-    private fun <T> withWorkbook(bytes: ByteArray, block: (XSSFWorkbook) -> T): T {
+    private fun <T> withWorkbook(bytes: ByteArray, block: (Workbook) -> T): T {
         if (bytes.isEmpty()) throw BusinessRuleException("Файл пуст")
         if (bytes.size > CsvClientParser.MAX_FILE_BYTES) {
             throw BusinessRuleException("Файл слишком большой (макс ${CsvClientParser.MAX_FILE_BYTES / 1024 / 1024} МБ)")
         }
         applyPoiHardening()
         return try {
-            XSSFWorkbook(ByteArrayInputStream(bytes)).use { wb ->
+            openWorkbook(bytes).use { wb ->
                 if (wb.numberOfSheets == 0) throw BusinessRuleException("В файле нет листов")
                 block(wb)
             }
         } catch (e: BusinessRuleException) {
             throw e
+        } catch (_: EncryptedDocumentException) {
+            // A password-protected book is not a broken book, and telling the master to "save as CSV"
+            // when the real problem is the password sends them in circles.
+            throw BusinessRuleException("Файл защищён паролем — снимите пароль в Excel и загрузите снова")
         } catch (_: Exception) {
-            // Malformed / non-OOXML / encrypted / over-cap entry → friendly error (never a 500).
+            // Malformed / non-Excel / over-cap entry → friendly error (never a 500).
             throw BusinessRuleException("Не удалось прочитать Excel-файл — проверьте формат или сохраните как CSV")
         }
     }
+
+    /**
+     * Legacy `.xls` (OLE2 compound file) reads through HSSF, modern `.xlsx` (OOXML/ZIP) through XSSF.
+     * Both are real inputs here: Арника's ONLY published template is `ШаблонКлиенты.xls`, and 1С's
+     * "Сохранить как" still offers the old format. Routing is by MAGIC BYTES, never by filename.
+     *
+     * HSSF has no ZIP layer, so the zip-bomb caps do not apply to it — its bound is the 10 MB input
+     * cap plus POI's byte-array override, and cells are still read through [DataFormatter] only, so
+     * neither formulas nor any VBA an old book may carry are ever evaluated.
+     */
+    private fun openWorkbook(bytes: ByteArray): Workbook =
+        if (isOle2(bytes)) HSSFWorkbook(ByteArrayInputStream(bytes)) else XSSFWorkbook(ByteArrayInputStream(bytes))
+
+    /** OLE2 compound-document signature — the `.xls` container. */
+    private fun isOle2(bytes: ByteArray): Boolean =
+        bytes.size >= OLE2_MAGIC.size && OLE2_MAGIC.indices.all { bytes[it] == OLE2_MAGIC[it] }
 
     /** Global POI/ZipSecureFile caps (idempotent). Import is the only POI user → safe to set process-wide. */
     private fun applyPoiHardening() {
@@ -147,6 +173,10 @@ class XlsxClientParser(
         const val MAX_SHEETS_SCANNED = 8
         const val MAX_ENTRY_SIZE = 64L * 1024 * 1024 // a single decompressed zip entry can't exceed 64 MB
         const val MAX_BYTE_ARRAY = 64 * 1024 * 1024 // POI's largest single byte-array allocation
+        val OLE2_MAGIC = byteArrayOf(
+            0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte(),
+            0xA1.toByte(), 0xB1.toByte(), 0x1A, 0xE1.toByte(),
+        )
     }
 }
 

@@ -9,6 +9,14 @@ spring:
     multipart:
       max-file-size: 11MB
       max-request-size: 12MB
+      # Keep the upload in memory. The default threshold is 0, which means EVERY multipart part is
+      # spooled to a temp FILE — and this feature is documented and audited on the promise that a file
+      # full of other people's names, phones and birthdays exists only in memory.
+      # In production the damage was bounded by luck rather than by design: the container runs
+      # read_only with /tmp on a 256 MB tmpfs, so the bytes stayed in RAM — while still materialising
+      # as a file, sharing that tmpfs with heap dumps. Everywhere else (local dev, CI) it was a real
+      # disk write. Above max-request-size ⇒ the spool path is unreachable by construction.
+      file-size-threshold: 12MB
 
   threads:
     virtual:
@@ -749,6 +757,16 @@ app:
   # together with the frontend NEXT_PUBLIC_STUB_CLAIM_ENABLED — a phone-stub whose owner's UI can't
   # claim it would never surface to that user. (app.clients.stub-contacts / .import keep their code
   # defaults — only the stub-claim sub-key is configured here.)
+  # Antivirus for direct uploads (G13). OFF by default — see docs/runbooks/upload-scanning.md for
+  # why clamd does not run on the production VM today and what to change when it does.
+  uploads:
+    scan:
+      enabled: ${UPLOAD_SCAN_ENABLED:false}
+      host: ${UPLOAD_SCAN_HOST:clamav}
+      port: ${UPLOAD_SCAN_PORT:3310}
+      # Once enabled, a silent scanner blocks the upload rather than waving it through.
+      fail-closed: ${UPLOAD_SCAN_FAIL_CLOSED:true}
+
   clients:
     stub-claim:
       enabled: ${STUB_CLAIM_ENABLED:false}
