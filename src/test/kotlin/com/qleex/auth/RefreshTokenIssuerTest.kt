@@ -14,6 +14,8 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.inOrder
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import java.time.Clock
@@ -108,6 +110,70 @@ class RefreshTokenIssuerTest {
 
         val saved = issuer.saveRefreshToken(user, "raw", deviceId = null, inheritSessionId = null)
         assertNotNull(saved.sessionId)
+    }
+
+    @Test
+    fun `a re-login on a known device continues its session instead of opening a second one`() {
+        // Every login used to mint a fresh sid and leave the old row live — one
+        // browser showed 5-6 indistinguishable "active sessions" per day, and
+        // "revoke this device" had to guess which was real.
+        val user = testUser()
+        val existingSid = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+        val previous = RefreshToken(
+            user = user,
+            tokenHash = "old-hash",
+            deviceId = "device-1",
+            expiresAt = Instant.now(clock).plusSeconds(3600),
+            sessionId = existingSid,
+            createdAt = Instant.now(clock),
+        )
+        whenever(refreshTokenRepository.findByUserIdAndDeviceIdNewestFirst(any(), any()))
+            .thenReturn(listOf(previous))
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        val saved = issuer.saveRefreshToken(user, "raw", deviceId = "device-1")
+
+        assertEquals(existingSid, saved.sessionId)
+        // The superseded row must be gone BEFORE the insert — session_id is UNIQUE (V68).
+        val inOrder = inOrder(refreshTokenRepository)
+        inOrder.verify(refreshTokenRepository).delete(previous)
+        inOrder.verify(refreshTokenRepository).flush()
+        inOrder.verify(refreshTokenRepository).save(any<RefreshToken>())
+    }
+
+    @Test
+    fun `a session on ANOTHER surface is never adopted (surfaces stay isolated)`() {
+        val user = testUser()
+        val otherSurface = RefreshToken(
+            user = user,
+            tokenHash = "old-hash",
+            deviceId = "device-1",
+            expiresAt = Instant.now(clock).plusSeconds(3600),
+            surface = "MASTER",
+            sessionId = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc"),
+            createdAt = Instant.now(clock),
+        )
+        whenever(refreshTokenRepository.findByUserIdAndDeviceIdNewestFirst(any(), any()))
+            .thenReturn(listOf(otherSurface))
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        // No resolver wired → this login resolves to a null surface, which must not
+        // match the MASTER row.
+        val saved = issuer.saveRefreshToken(user, "raw", deviceId = "device-1")
+
+        assertNotEquals(otherSurface.sessionId, saved.sessionId)
+        verify(refreshTokenRepository, never()).delete(any<RefreshToken>())
+    }
+
+    @Test
+    fun `without a deviceId there is nothing to match on — a fresh session is minted`() {
+        val user = testUser()
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        val saved = issuer.saveRefreshToken(user, "raw", deviceId = null)
+
+        assertNotNull(saved.sessionId)
+        verify(refreshTokenRepository, never()).findByUserIdAndDeviceIdNewestFirst(any(), any())
     }
 
     @Test

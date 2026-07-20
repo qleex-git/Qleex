@@ -33,6 +33,21 @@ interface RefreshTokenRepository : JpaRepository<RefreshToken, UUID> {
     /** V68 — lookup by stable per-session UUID (used for `/me/sessions` matching + metadata bumps). */
     fun findBySessionId(sessionId: UUID): RefreshToken?
 
+    /**
+     * Rows for ([userId], [deviceId]), newest first — feeds the "a re-login on a
+     * known device continues its session" rule in
+     * [com.qleex.auth.RefreshTokenIssuer.saveRefreshToken]. Ordered by `createdAt`
+     * (not `lastUsedAt`, which is NULL until the first refresh).
+     */
+    @Query(
+        "SELECT rt FROM RefreshToken rt WHERE rt.user.id = :userId AND rt.deviceId = :deviceId " +
+            "ORDER BY rt.createdAt DESC",
+    )
+    fun findByUserIdAndDeviceIdNewestFirst(
+        @Param("userId") userId: UUID,
+        @Param("deviceId") deviceId: String,
+    ): List<RefreshToken>
+
     /** Active session list for [userId], freshest first. */
     fun findAllByUserIdOrderByLastUsedAtDesc(userId: UUID): List<RefreshToken>
 

@@ -8,9 +8,11 @@ import com.qleex.users.entity.RefreshToken
 import com.qleex.users.repository.RefreshTokenRepository
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -80,6 +82,50 @@ class RefreshTokenServiceTest {
             meterRegistry = meterRegistry,
             clock = clock,
         )
+    }
+
+    @Test
+    fun `logout deletes the session row so the RT stops being refreshable`() {
+        // Logout was cookie-only: the row survived its full 30 days, so a captured
+        // RT kept minting access tokens after the user signed out.
+        val user = testUser()
+        val storedToken = RefreshToken(
+            user = user,
+            tokenHash = "hash",
+            deviceId = "device-A",
+            expiresAt = Instant.now(clock).plusSeconds(3600),
+            createdAt = Instant.now(),
+        )
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
+
+        assertTrue(service.logout("raw"))
+
+        verify(refreshTokenRepository).delete(storedToken)
+        verify(auditService).log(
+            action = eq("LOGOUT"),
+            actorId = eq(user.id),
+            entityType = eq("AUTH"),
+            entityId = anyOrNull(),
+            metadata = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+        // NOT marked as used: a stale tab replaying this token after logout is
+        // benign, and marking it would trip reuse-detection on the OTHER sessions.
+        verify(refreshTokenReuseService, never()).markAsUsed(any(), any())
+    }
+
+    @Test
+    fun `logout on an unknown token is silent and idempotent (never an existence oracle)`() {
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(null)
+
+        assertFalse(service.logout("garbage"))
+
+        verify(refreshTokenRepository, never()).delete(any<RefreshToken>())
+        verify(accessTokenBlocklistService, never()).revokeAllBefore(any())
+        verify(refreshTokenRepository, never()).deleteAllByUserId(any())
     }
 
     @Test

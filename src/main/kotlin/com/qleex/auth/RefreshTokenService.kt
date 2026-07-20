@@ -46,6 +46,46 @@ class RefreshTokenService(
         meterRegistry.counter("auth_refresh_reuse_revoked")
         meterRegistry.counter("auth_refresh_concurrent_rotation")
         meterRegistry.counter("auth_refresh_device_changed")
+        meterRegistry.counter("auth_logout_session_revoked")
+    }
+
+    /**
+     * End the session this refresh token belongs to — the server side of logout.
+     *
+     * Until now "logout" was purely cosmetic: the BFF dropped the `qleex_rt`
+     * cookie and the row stayed live for its full 30 days. Anyone who had captured
+     * the RT (shared machine, sync'd browser profile, backup) could keep minting
+     * access tokens long after the user believed they were signed out, and every
+     * login left another row behind — a single device accumulated 5–6 "active
+     * sessions" a day in `/me/sessions`.
+     *
+     * Deliberately NOT [markAsUsed]: a stale tab replaying this token after logout
+     * is a benign race, and marking it would trip reuse-detection and revoke the
+     * user's OTHER sessions. Deleting the row is enough — the next refresh finds
+     * nothing and gets the normal 401.
+     *
+     * Idempotent and silent about existence: an unknown/garbage token returns
+     * normally, so the endpoint can't be used to probe which RTs are live.
+     * Outstanding access tokens still work until they expire (≤15 min) — the same
+     * honesty contract `/me/sessions` documents.
+     *
+     * @return true when a row was actually deleted (for metrics/tests, never for
+     *         the HTTP response).
+     */
+    @Transactional
+    fun logout(rawRefreshToken: String): Boolean {
+        val row = refreshTokenRepository.findByTokenHash(issuer.hashToken(rawRefreshToken)) ?: return false
+        val userId = row.user.id
+        val sessionId = row.sessionId
+        refreshTokenRepository.delete(row)
+        meterRegistry.counter("auth_logout_session_revoked").increment()
+        auditService.log(
+            action = "LOGOUT",
+            actorId = userId,
+            entityType = "AUTH",
+            metadata = objectMapper.writeValueAsString(mapOf("sessionId" to sessionId.toString())),
+        )
+        return true
     }
 
     /**

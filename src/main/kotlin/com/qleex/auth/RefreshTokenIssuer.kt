@@ -93,19 +93,53 @@ class RefreshTokenIssuer(
         surface: AuthSurface? = null,
     ): RefreshToken {
         val boundSurface = surface ?: requestSurfaceResolver?.resolveCurrentOrNull()
+        val sessionId = inheritSessionId ?: adoptDeviceSession(user, deviceId, boundSurface)
         val saved = refreshTokenRepository.save(
             RefreshToken(
                 user = user,
                 tokenHash = hashToken(rawToken),
                 deviceId = deviceId,
                 expiresAt = Instant.now(clock).plusMillis(refreshTokenExpiration),
-                sessionId = inheritSessionId ?: UUID.randomUUID(),
+                sessionId = sessionId,
                 surface = boundSurface?.name,
                 createdAt = Instant.now(clock),
             ),
         )
         populateSessionMetadata(saved.sessionId)
         return saved
+    }
+
+    /**
+     * A sign-in on a device+surface that already has a session CONTINUES that
+     * session instead of opening a second one: the superseded row is deleted and
+     * its `sessionId` carried into the new row.
+     *
+     * Without this every login minted a fresh sid and left the previous row live —
+     * one browser on one day showed 5–6 entries in `/me/sessions`, none of which
+     * the user could tell apart, and "revoke this device" had to guess which of
+     * them was real. A logical session is (user, device, surface); re-authenticating
+     * on the same one is a continuation, not a new session.
+     *
+     * Scoped by surface because sessions are deliberately isolated per surface
+     * (client/master/admin/support each keep their own host-only cookie), and by
+     * user so a shared device never merges two people's sessions. With no device id
+     * (legacy/non-browser callers) there is nothing to match on — mint a fresh sid.
+     *
+     * The DELETE is flushed before the caller's INSERT: `refresh_tokens.session_id`
+     * is UNIQUE (V68), so the old row must be gone before the new one lands.
+     */
+    private fun adoptDeviceSession(user: User, deviceId: String?, surface: AuthSurface?): UUID {
+        val userId = user.id
+        if (deviceId == null || userId == null) return UUID.randomUUID()
+        val previous = refreshTokenRepository
+            .findByUserIdAndDeviceIdNewestFirst(userId, deviceId)
+            .firstOrNull { it.surface == surface?.name }
+            ?: return UUID.randomUUID()
+        val inherited = previous.sessionId
+        refreshTokenRepository.delete(previous)
+        refreshTokenRepository.flush()
+        log.debug("Re-login on a known device — continuing session {}", inherited)
+        return inherited
     }
 
     /**

@@ -358,6 +358,22 @@ class AuthController(
     }
 
     /**
+     * Revoke the session behind the presented refresh token — the server side of
+     * logout, which until now did not exist: the BFF only dropped the cookie, so
+     * the row stayed refreshable for its full 30 days and every login left another
+     * "active session" behind.
+     *
+     * The RT itself is the credential (a signed-out client has no access token to
+     * present), and the response is a constant 200 whether or not the token
+     * matched — this endpoint must never become an oracle for which RTs are live.
+     */
+    @PostMapping("/logout")
+    fun logout(@Valid @RequestBody dto: RefreshRequestDto): ResponseEntity<ApiResponse<Nothing?>> {
+        authService.logout(dto.refreshToken)
+        return ResponseEntity.ok(ApiResponse.success(null))
+    }
+
+    /**
      * Staff login STEP 1 — email + password. On success sends the email-OTP and returns a
      * pre-auth token (step 2 verifies the OTP). Break-glass (`app.auth.staff.otp-required=false`)
      * returns tokens directly.

@@ -574,6 +574,10 @@ class AuthService(
     fun refresh(dto: RefreshRequestDto, requestSurface: AuthSurface? = null): TokenResponseDto =
         rotation.refresh(dto, requestSurface)
 
+    /** Server side of logout — revokes the session behind [rawRefreshToken]. See
+     *  [RefreshTokenService.logout]. */
+    fun logout(rawRefreshToken: String): Boolean = rotation.logout(rawRefreshToken)
+
     // Phase C1.6 — user-creation + registration flow lives in
     // RegistrationService. Lazy fallback synthesises an instance from the
     // already-injected deps so positional test fixtures stay compatible.
