@@ -45,3 +45,17 @@ node_modules/
 # Per-environment secret bundles produced by gen-secrets.sh and provision-postbox.sh
 # (DKIM CNAME tokens, webhook HMAC secret tfvars, etc.). NEVER committed.
 .secrets/
+
+### Claude Code — per-machine state ###
+# settings.local.json holds absolute paths and a permission allowlist specific to
+# one workstation; it churned on every session and rewrote itself wholesale when the
+# project moved Windows -> Mac. .claude/projects/ is agent memory whose real home is
+# ~/.claude/projects/ — what lived here was a stray duplicate.
+# Shared, reviewable agent config stays tracked: CLAUDE.md and .claude/rules/.
+.claude/settings.local.json
+.claude/settings.json
+.claude/projects/
+
+### OpenTofu / Terraform ###
+# Local backup copies made by hand before regenerating a provider lock.
+*.hcl.OLD

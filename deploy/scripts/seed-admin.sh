@@ -53,8 +53,10 @@ WITH existing AS (
   WHERE provider = 'EMAIL' AND provider_user_id = :'email' AND account_context = 'CLIENT'
 ),
 new_user AS (
-  INSERT INTO users (id, name, role, account_context, status, must_change_password, password_hash, created_at, updated_at)
-  SELECT gen_random_uuid(), :'name', 'SUPER_ADMIN', 'CLIENT', 'ACTIVE', true, :'pwhash', now(), now()
+  -- NB: `users` has no `updated_at` column (see V1__baseline.sql) — only created_at.
+  -- Listing it here made the whole seed abort with `column "updated_at" ... does not exist`.
+  INSERT INTO users (id, name, role, account_context, status, must_change_password, password_hash, created_at)
+  SELECT gen_random_uuid(), :'name', 'SUPER_ADMIN', 'CLIENT', 'ACTIVE', true, :'pwhash', now()
   WHERE NOT EXISTS (SELECT 1 FROM existing)
   RETURNING id
 )

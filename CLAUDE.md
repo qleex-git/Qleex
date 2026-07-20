@@ -11,16 +11,39 @@ is retired.
 One-time Mac setup gaps (verify before the first `tofu apply` / go-live):
 - `yc` is installed (`/Users/kirill/yandex-cloud/bin/yc`) but the profile is
   empty → run `yc init` to authenticate.
-- `tofu` v1.12.0 + `~/.config/opentofu/tofurc` (Yandex mirror) are ready, but
-  the tofu config (`.tf`), S3 backend creds, and `prod.tfvars` are NOT yet on
-  this Mac — bring them over before `tofu apply`.
 - No AWS CLI → `brew install awscli` (needed by `provision-postbox.sh`).
 - No SSH keypair → `ssh-keygen` + register the pubkey with the VM.
+
+**OpenTofu mirror gotcha.** The `.tf` config, state and `terraform.tfvars` ARE
+on this Mac (`infra/terraform/environments/prod/`). Direct registry access is
+blocked, so everything goes through the Yandex mirror — but OpenTofu on macOS
+reads `~/.tofurc`, NOT the XDG path `~/.config/opentofu/tofurc`. With the config
+in the XDG location only, every `tofu init` fails with *"host
+registry.terraform.io does not offer a OpenTofu provider registry"*. Keep the
+copy at `~/.tofurc` (or export `TF_CLI_CONFIG_FILE`).
+
+Second gotcha: `tofu providers lock` **ignores the mirror in the config file** —
+it needs the flag explicitly. The prod lock is checked in with hashes for BOTH
+platforms (Mac workstation + linux_amd64 VM/CI); regenerate it the same way, or
+a lock made on one platform breaks the other:
+
+```bash
+tofu providers lock -net-mirror=https://terraform-mirror.yandexcloud.net/ \
+  -platform=darwin_arm64 -platform=linux_amd64
+```
+
+Strip any hash-less `registry.opentofu.org/*` blocks that command adds — the
+config pins `registry.terraform.io/*` sources on purpose, and an entry without
+hashes silently disables checksum verification for that provider.
 
 See the go-live sequence: the launch toolkit is `deploy/scripts/*`
 (`bootstrap-vm.sh`, `cert-bootstrap.sh`, `provision-postbox.sh`,
 `publish-dns-cloudflare.sh`, `check-email-dns.sh`, `seed-admin.sh`,
 `smoke-test.sh`, `install-backup-cold.sh`).
+
+Building images from the Mac without CI → `Dockerfile.runtime` (runtime-only,
+host-built artifact). Prerequisites and the reason it exists:
+`docs/runbooks/manual-deploy-runtime-image.md`.
 
 ## Email templating — shared package (added 2026-05-18, ADR 0012 Phase 5)
 
@@ -52,59 +75,25 @@ instructions in the runbook above.
 ## Commands
 
 ```bash
-# Запустить PostgreSQL (обязательно перед стартом приложения)
+# PostgreSQL обязателен ДО старта приложения — иначе Flyway валится на старте
 docker-compose up -d
-
-# Запустить приложение с локальным профилем
 ./gradlew bootRun --args='--spring.profiles.active=local'
-
-# Собрать
-./gradlew build
-
-# Запустить все тесты
-./gradlew test
-
-# Запустить один тестовый класс
-./gradlew test --tests "com.qleex.auth.AuthServiceTest"
 ```
 
-## Стек
-
-| Компонент | Версия |
-|---|---|
-| Kotlin | 2.1.10, JVM target 23 (JDK 25) |
-| Spring Boot | 4.0.3 |
-| Spring Framework | 7.0.5 |
-| Gradle | 9.3.1 |
-| PostgreSQL | 18 (порт 5433 в Docker) |
-| Flyway | 11.x (через Boot BOM) |
-| Jackson | 3.x (tools.jackson, через Boot BOM) |
-| jjwt | 0.12.6 |
-| nimbus-jose-jwt | 10.0.1 |
+Остальное — стандартные gradle-таски. Версии стека смотри в `build.gradle.kts`
+и `gradle/libs.versions.toml`; из неочевидного: Kotlin JVM target явно запинен
+`JVM_23` (JDK 25 не поддерживается Kotlin 2.1.10), PostgreSQL слушает **5433**,
+не 5432.
 
 ## Архитектура
 
 **Qleex** — Kotlin + Spring Boot 4 backend для платформы мгновенной записи к бьюти-мастерам. API-first: один backend обслуживает Telegram Mini App (MVP), Web, Android, iOS, Admin и Support.
 
-### Структура пакетов (`com.qleexx`)
-
-| Пакет | Содержимое |
-|---|---|
-| `common/response` | `ApiResponse<T>` — единая обёртка всех ответов `{ success, data?, message?, error? }` |
-| `common/exception` | `GlobalExceptionHandler`, `NotFoundException` (404), `BusinessRuleException` (409) |
-| `security/` | `JwtService`, `JwtAuthFilter`, `SecurityConfig` — stateless JWT-пайплайн |
-| `auth/` | `AuthController`, `AuthService`, `TelegramAuthService` — основной auth-модуль |
-| `auth/otp/` | `OtpCodeService`, `OtpCode`, `OtpCodeRepository`, `OtpType` — единый OTP-сервис (SHA-256 hash, rate limit) |
-| `auth/sender/` | `SmsSender`/`EmailSender` интерфейсы + `MockSmsSender`/`MockEmailSender` реализации |
-| `auth/telegram/` | `TelegramLoginService`, `TelegramLoginSession`, `TelegramLoginSessionRepository`, `TelegramLoginStatus` — deep-link auth |
-| `auth/oauth/` | `GoogleOAuthService`, `AppleOAuthService`, `OAuthProperties`, `OAuthProviderDisabledException` — OAuth (OFF по умолчанию) |
-| `users/` | `User`, `UserAuthIdentity`, `RefreshToken`, `TelegramLinkToken`, enum-ы, репозитории, `WhoamiController` |
-| `masters/` | Профили мастеров, услуги, расписание, портфолио: `MasterProfileService`, `MasterController` |
-| `bookings/` | Бронирования, статусы, слоты: `BookingService`, `BookingController` |
-| `bot/` | Telegram Bot: `TelegramBotClient`, `NotificationService`, `TelegramUpdatePoller`, `TelegramUpdateHandler`, `ReminderScheduler` |
-| `audit/` | `AuditEvent`, `AuditRepository`, `AuditService` — append-only лог действий |
-| `admin/` | `AdminController` — ADMIN-only эндпоинты |
-| `support/` | `SupportController` — SUPPORT/ADMIN эндпоинты |
+Модули лежат в `src/main/kotlin/com/qleex/<модуль>/` по структуре
+`entity/`, `repository/`, `dto/`, `enums/` + сервис и контроллер в корне пакета —
+состав смотри через `ls`. Из неочевидного: `common/response/ApiResponse<T>` —
+единая обёртка ВСЕХ ответов, `common/exception` маппит `NotFoundException` в 404
+и `BusinessRuleException` в 409.
 
 ### Auth-флоу
 
@@ -154,36 +143,10 @@ Access token: JWT с `role` claim, живёт 15 мин. Refresh token: случ
 
 Роли: `CLIENT`, `MASTER`, `ADMIN`, `SUPPORT`. Провайдеры: `PHONE`, `EMAIL`, `TELEGRAM`, `GOOGLE`, `APPLE`.
 
-### Эндпоинты Masters
-
-```
-GET  /api/v1/public/masters                         — список мастеров (?city=)
-GET  /api/v1/public/masters/{id}                    — профиль мастера
-GET  /api/v1/public/masters/{id}/slots?date=&serviceId=  — свободные слоты
-
-POST   /api/v1/app/masters/me                       — создать профиль (MASTER)
-PUT    /api/v1/app/masters/me                       — обновить профиль (MASTER)
-GET    /api/v1/app/masters/me                       — свой профиль (MASTER)
-POST   /api/v1/app/masters/me/services              — добавить услугу
-PUT    /api/v1/app/masters/me/services/{id}         — обновить услугу
-DELETE /api/v1/app/masters/me/services/{id}         — скрыть услугу (soft delete)
-PUT    /api/v1/app/masters/me/schedule              — заменить расписание целиком
-POST   /api/v1/app/masters/me/portfolio             — добавить фото (max 20)
-DELETE /api/v1/app/masters/me/portfolio/{id}        — удалить фото
-```
-
-### Эндпоинты Bookings
-
-```
-POST   /api/v1/app/bookings                         — создать бронь (CLIENT)
-GET    /api/v1/app/bookings                         — свои брони (CLIENT или MASTER)
-GET    /api/v1/app/bookings/{id}                    — конкретная бронь
-DELETE /api/v1/app/bookings/{id}                    — отменить (CLIENT)
-POST   /api/v1/app/bookings/{id}/confirm            — подтвердить (MASTER)
-POST   /api/v1/app/bookings/{id}/cancel             — отменить (MASTER)
-POST   /api/v1/app/bookings/{id}/complete           — завершить (MASTER)
-POST   /api/v1/app/bookings/{id}/no-show            — отметить неявку (MASTER)
-```
+Список эндпоинтов — в контроллерах (`MasterController`, `BookingController`)
+и в Swagger UI на `/swagger-ui.html`; здесь не дублируется, чтобы не разъезжался.
+Неочевидные ограничения: услуги удаляются мягко (soft delete), расписание
+заменяется целиком одним PUT, портфолио — максимум 20 фото.
 
 Статусы брони: `PENDING → CONFIRMED → COMPLETED / NO_SHOW`, `PENDING/CONFIRMED → CANCELLED`.
 

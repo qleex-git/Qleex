@@ -1,0 +1,24 @@
+# Manual-deploy runtime-only image (no CI). The Spring fat jar is built on the host and is
+# arch-independent, so the amd64 image is just JRE + COPY — no emulated in-container Gradle
+# compile and no buildkit network dependency for the app build. Mirrors the runtime stage of
+# the canonical multi-stage Dockerfile (same base digest, user, healthcheck, entrypoint).
+FROM eclipse-temurin:23-jre-alpine@sha256:88593498863c64b43be16e8357a3c70ea475fc20a93bf1e07f4609213a357c87
+WORKDIR /app
+
+RUN apk --no-cache upgrade
+
+# OTel agent COPYied from the local build (opt-in; OTEL_JAVAAGENT_ENABLED=false by default) —
+# avoids the GitHub release ADD that the canonical Dockerfile uses.
+COPY build/libs/opentelemetry-javaagent.jar /app/opentelemetry-javaagent.jar
+COPY build/libs/app.jar app.jar
+
+RUN addgroup -S -g 1001 qleex \
+    && adduser -S -u 1001 -G qleex -h /app qleex \
+    && chown -R qleex:qleex /app
+USER qleex
+
+ENV OTEL_JAVAAGENT_ENABLED=false
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD wget -q -O- http://localhost:8080/actuator/health || exit 1
+ENTRYPOINT ["sh", "-c", "if [ \"$OTEL_JAVAAGENT_ENABLED\" = \"true\" ]; then exec java -javaagent:/app/opentelemetry-javaagent.jar -jar app.jar; else exec java -jar app.jar; fi"]

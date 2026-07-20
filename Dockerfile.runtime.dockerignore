@@ -1,0 +1,5 @@
+# Per-Dockerfile ignore (BuildKit honors <dockerfile>.dockerignore over .dockerignore).
+# The runtime-only image needs ONLY the host-built jars — send a minimal context.
+*
+!build/libs/app.jar
+!build/libs/opentelemetry-javaagent.jar
