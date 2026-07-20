@@ -39,7 +39,7 @@ import java.util.UUID
  * AuthServiceTest exercises the high-level happy-path / device-mismatch
  * / reuse-detection / expired paths via delegation. This class covers
  * the edge cases AuthServiceTest doesn't:
- *  - REFRESH_DEVICE_MISSING audit row (token was bound, request omits deviceId).
+ *  - device binding as a detection signal: audit row + counter, never a rejection.
  *  - sessionId carry-forward across rotation (V68 contract).
  *  - access-token blocklist invocation on reuse detection.
  *  - issuer.hashToken being called with the raw refresh token.
@@ -83,7 +83,11 @@ class RefreshTokenServiceTest {
     }
 
     @Test
-    fun `device-bound token rejects request that omits deviceId — REFRESH_DEVICE_MISSING audit`() {
+    fun `device-bound token whose request omits deviceId still refreshes — REFRESH_DEVICE_MISSING audit only`() {
+        // Device binding is a DETECTION signal, not a gate (OWASP Session Management).
+        // The old behaviour deleted the RT and returned a terminal 401 — an
+        // unrecoverable logout for every Safari/iOS user whose script-writable
+        // storage was wiped by ITP while the server-set 30-day qleex_rt survived.
         val user = testUser()
         val storedToken = RefreshToken(
             user = user,
@@ -93,12 +97,11 @@ class RefreshTokenServiceTest {
             createdAt = Instant.now(),
         )
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
-        assertThrows(BadCredentialsException::class.java) {
-            service.refresh(RefreshRequestDto(refreshToken = "raw", deviceId = null))
-        }
+        service.refresh(RefreshRequestDto(refreshToken = "raw", deviceId = null))
 
-        verify(refreshTokenRepository).delete(storedToken)
         verify(auditService).log(
             action = eq("REFRESH_DEVICE_MISSING"),
             actorId = eq(user.id),
@@ -110,7 +113,82 @@ class RefreshTokenServiceTest {
             reason = anyOrNull(),
             requestId = anyOrNull(),
         )
-        verify(refreshTokenReuseService, never()).markAsUsed(any(), any())
+        assertEquals(1.0, meterRegistry.counter("auth_refresh_device_changed").count())
+
+        // Rotation happened, and with nothing presented the existing binding is kept.
+        val saved = argumentCaptor<RefreshToken>()
+        verify(refreshTokenRepository).save(saved.capture())
+        assertEquals("device-A", saved.firstValue.deviceId)
+    }
+
+    @Test
+    fun `changed deviceId is adopted on rotation, not rejected — REFRESH_DEVICE_MISMATCH audit`() {
+        // Same rationale: the id is a non-secret bearer string kept in the same
+        // storage as the RT, so rejecting on mismatch catches almost no attackers
+        // while destroying real sessions. Adopt the presented id so a device that
+        // legitimately lost its storage re-binds instead of drifting forever.
+        val user = testUser()
+        val storedToken = RefreshToken(
+            user = user,
+            tokenHash = "hash",
+            deviceId = "device-A",
+            expiresAt = Instant.now(clock).plusSeconds(3600),
+            createdAt = Instant.now(),
+        )
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        service.refresh(RefreshRequestDto(refreshToken = "raw", deviceId = "device-B"))
+
+        verify(auditService).log(
+            action = eq("REFRESH_DEVICE_MISMATCH"),
+            actorId = eq(user.id),
+            entityType = eq("AUTH"),
+            entityId = anyOrNull(),
+            metadata = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+        assertEquals(1.0, meterRegistry.counter("auth_refresh_device_changed").count())
+
+        val saved = argumentCaptor<RefreshToken>()
+        verify(refreshTokenRepository).save(saved.capture())
+        assertEquals("device-B", saved.firstValue.deviceId)
+        // The grace marker must follow the id the client will present next.
+        verify(refreshTokenReuseService).markGrace(any(), eq("device-B"))
+    }
+
+    @Test
+    fun `a matching deviceId writes no device audit row and no counter`() {
+        val user = testUser()
+        val storedToken = RefreshToken(
+            user = user,
+            tokenHash = "hash",
+            deviceId = "device-A",
+            expiresAt = Instant.now(clock).plusSeconds(3600),
+            createdAt = Instant.now(),
+        )
+        whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(storedToken)
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("at")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
+
+        service.refresh(RefreshRequestDto(refreshToken = "raw", deviceId = "device-A"))
+
+        verify(auditService, never()).log(
+            action = eq("REFRESH_DEVICE_MISMATCH"),
+            actorId = anyOrNull(),
+            entityType = anyOrNull(),
+            entityId = anyOrNull(),
+            metadata = anyOrNull(),
+            ipAddress = anyOrNull(),
+            userAgent = anyOrNull(),
+            reason = anyOrNull(),
+            requestId = anyOrNull(),
+        )
+        assertEquals(0.0, meterRegistry.counter("auth_refresh_device_changed").count())
     }
 
     @Test

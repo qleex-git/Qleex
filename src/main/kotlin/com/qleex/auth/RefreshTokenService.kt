@@ -45,6 +45,7 @@ class RefreshTokenService(
         meterRegistry.counter("auth_refresh_grace_hit")
         meterRegistry.counter("auth_refresh_reuse_revoked")
         meterRegistry.counter("auth_refresh_concurrent_rotation")
+        meterRegistry.counter("auth_refresh_device_changed")
     }
 
     /**
@@ -118,28 +119,33 @@ class RefreshTokenService(
 
         val user = refreshToken.user
 
-        // Device binding: when the token was originally bound to a device, enforce it.
-        // (a) Legacy tokens without deviceId remain refreshable (backwards compat).
-        // (b) If token was bound but request omits deviceId — reject (prevents theft bypass).
-        // (c) If token was bound and request presents a different deviceId — reject.
-        if (refreshToken.deviceId != null) {
-            if (dto.deviceId == null) {
-                refreshTokenRepository.delete(refreshToken)
-                auditService.log(action = "REFRESH_DEVICE_MISSING", actorId = user.id, entityType = "AUTH")
-                throw BadCredentialsException("Device binding required")
-            }
-            if (refreshToken.deviceId != dto.deviceId) {
-                refreshTokenRepository.delete(refreshToken)
-                auditService.log(
-                    action = "REFRESH_DEVICE_MISMATCH",
-                    actorId = user.id,
-                    entityType = "AUTH",
-                    metadata = objectMapper.writeValueAsString(
-                        mapOf("expected" to refreshToken.deviceId, "received" to dto.deviceId),
-                    ),
-                )
-                throw BadCredentialsException("Device mismatch")
-            }
+        // Device binding is a DETECTION signal, never a hard gate. The device id is a
+        // non-secret bearer string living in the same storage as the refresh token, so
+        // an attacker who stole the RT stole it too — rejecting on mismatch catches
+        // almost no attackers while destroying real sessions. OWASP says exactly this
+        // about binding a session to client properties: "highly recommended" for
+        // detection, but it "cannot be used by web applications to trustingly defend"
+        // against session attacks (Session Management Cheat Sheet).
+        //
+        // The overwhelmingly common cause of a changed/absent id is a legitimate user
+        // losing client storage: Safari/WebKit ITP caps `document.cookie` cookies at 7
+        // days and wipes script-writable storage (incl. localStorage) after 7 days
+        // without interaction, while the server-set 30-day `qleex_rt` survives. The old
+        // behaviour DELETED the refresh token and returned a terminal 401 — an
+        // unrecoverable logout for every returning iOS user.
+        //
+        // So: record the change and ADOPT the presented id (`deviceId` below already
+        // falls back to the RT's own value). The audit rows stay — they ARE the signal.
+        if (refreshToken.deviceId != null && refreshToken.deviceId != dto.deviceId) {
+            auditService.log(
+                action = if (dto.deviceId == null) "REFRESH_DEVICE_MISSING" else "REFRESH_DEVICE_MISMATCH",
+                actorId = user.id,
+                entityType = "AUTH",
+                metadata = objectMapper.writeValueAsString(
+                    mapOf("expected" to refreshToken.deviceId, "received" to dto.deviceId),
+                ),
+            )
+            meterRegistry.counter("auth_refresh_device_changed").increment()
         }
 
         // Cross-surface isolation: a refresh whose request surface differs from the
@@ -168,7 +174,9 @@ class RefreshTokenService(
         // request surface once it can be determined.
         val nextSurface = tokenSurface ?: requestSurface
 
-        val deviceId = refreshToken.deviceId ?: dto.deviceId
+        // Prefer the id the client just presented so a device that legitimately lost
+        // its storage re-binds instead of drifting forever off the original value.
+        val deviceId = dto.deviceId ?: refreshToken.deviceId
         val userId = requireNotNull(user.id) { "refreshed user must have a DB-assigned id" }
         refreshTokenReuseService.markAsUsed(tokenHash, userId)
         // Arm the reuse-grace window for this just-rotated token, bound to its device

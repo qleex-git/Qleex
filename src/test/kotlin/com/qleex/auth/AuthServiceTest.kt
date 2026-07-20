@@ -537,7 +537,9 @@ class AuthServiceTest {
     }
 
     @Test
-    fun `refresh throws on device mismatch`() {
+    fun `refresh survives a device mismatch and re-binds to the presented id`() {
+        // Device binding is a detection signal, not a gate — see RefreshTokenService
+        // and RefreshTokenServiceTest for the full rationale (OWASP + WebKit ITP).
         val user = testUser()
         val refreshToken = RefreshToken(
             user = user,
@@ -548,12 +550,16 @@ class AuthServiceTest {
         )
 
         whenever(refreshTokenRepository.findByTokenHash(any())).thenReturn(refreshToken)
+        whenever(jwtService.generateAccessToken(eq(user), anyOrNull(), anyOrNull())).thenReturn("new-access-token")
+        whenever(refreshTokenRepository.save(any<RefreshToken>())).thenAnswer { it.arguments[0] }
 
         val dto = RefreshRequestDto(refreshToken = "raw-token", deviceId = "device2")
-        assertThrows(BadCredentialsException::class.java) {
-            authService.refresh(dto)
-        }
-        verify(refreshTokenRepository).delete(refreshToken)
+        val result = authService.refresh(dto)
+
+        assertEquals("new-access-token", result.accessToken)
+        val saved = argumentCaptor<RefreshToken>()
+        verify(refreshTokenRepository).save(saved.capture())
+        assertEquals("device2", saved.firstValue.deviceId)
     }
 
     @Test
