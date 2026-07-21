@@ -101,14 +101,17 @@ class ReferralServiceTest {
         return ms
     }
 
-    private fun testBooking(status: BookingStatus = BookingStatus.COMPLETED): Booking {
+    private fun testBooking(
+        status: BookingStatus = BookingStatus.COMPLETED,
+        priceKopecks: Long = 200_000,
+    ): Booking {
         val booking = Booking(
             client = invitee, master = testMasterProfile(), service = testMasterService(),
             startsAt = Instant.parse("2025-06-01T09:00:00Z"),
             endsAt = Instant.parse("2025-06-01T10:00:00Z"),
             status = status,
             paymentMode = PaymentMode.FULL_CARD,
-            servicePriceSnapshotKopecks = 200_000,
+            servicePriceSnapshotKopecks = priceKopecks,
             depositPercentSnapshot = 20,
         )
         setId(booking, bookingId)
@@ -174,7 +177,7 @@ class ReferralServiceTest {
     @Test
     fun `claim rejects own referral code`() {
         whenever(referralRepository.findByInviteeId(inviteeId)).thenReturn(null)
-        whenever(bookingRepository.countByClientIdAndStatus(inviteeId, BookingStatus.COMPLETED)).thenReturn(0L)
+        whenever(bookingRepository.countByClientIdAndStatusNot(inviteeId, BookingStatus.CANCELLED)).thenReturn(0L)
         // owner == caller — a distinct lifecycle moment from PromoCodeService.SELF_USE_NOT_ALLOWED,
         // which fires at booking time. Here we refuse to even create the attribution row.
         whenever(promoCodeRepository.findByCode("SELFCODE")).thenReturn(friendPromo(code = "SELFCODE", owner = invitee))
@@ -203,7 +206,7 @@ class ReferralServiceTest {
     @Test
     fun `claim rejects a user who already has a completed booking`() {
         whenever(referralRepository.findByInviteeId(inviteeId)).thenReturn(null)
-        whenever(bookingRepository.countByClientIdAndStatus(inviteeId, BookingStatus.COMPLETED)).thenReturn(1L)
+        whenever(bookingRepository.countByClientIdAndStatusNot(inviteeId, BookingStatus.CANCELLED)).thenReturn(1L)
 
         assertCode(ErrorCode.REFERRAL_NOT_ELIGIBLE) { service.claim(invitee, "FRIEND7X") }
         verify(referralRepository, never()).save(any())
@@ -212,7 +215,7 @@ class ReferralServiceTest {
     @Test
     fun `claim rejects an unknown code`() {
         whenever(referralRepository.findByInviteeId(inviteeId)).thenReturn(null)
-        whenever(bookingRepository.countByClientIdAndStatus(inviteeId, BookingStatus.COMPLETED)).thenReturn(0L)
+        whenever(bookingRepository.countByClientIdAndStatusNot(inviteeId, BookingStatus.CANCELLED)).thenReturn(0L)
         whenever(promoCodeRepository.findByCode("NOPE123")).thenReturn(null)
 
         assertCode(ErrorCode.REFERRAL_CODE_INVALID) { service.claim(invitee, "NOPE123") }
@@ -227,7 +230,7 @@ class ReferralServiceTest {
     @Test
     fun `claim rejects a non-referral promo code`() {
         whenever(referralRepository.findByInviteeId(inviteeId)).thenReturn(null)
-        whenever(bookingRepository.countByClientIdAndStatus(inviteeId, BookingStatus.COMPLETED)).thenReturn(0L)
+        whenever(bookingRepository.countByClientIdAndStatusNot(inviteeId, BookingStatus.CANCELLED)).thenReturn(0L)
         whenever(promoCodeRepository.findByCode("MARCH20"))
             .thenReturn(friendPromo(code = "MARCH20", type = PromoCodeType.MARKETING, owner = referrer))
 
@@ -237,7 +240,7 @@ class ReferralServiceTest {
     @Test
     fun `claim rejects a disabled referral code`() {
         whenever(referralRepository.findByInviteeId(inviteeId)).thenReturn(null)
-        whenever(bookingRepository.countByClientIdAndStatus(inviteeId, BookingStatus.COMPLETED)).thenReturn(0L)
+        whenever(bookingRepository.countByClientIdAndStatusNot(inviteeId, BookingStatus.CANCELLED)).thenReturn(0L)
         whenever(promoCodeRepository.findByCode("FRIEND7X"))
             .thenReturn(friendPromo(status = PromoCodeStatus.DISABLED))
 
@@ -247,9 +250,9 @@ class ReferralServiceTest {
     @Test
     fun `claim persists an ATTRIBUTED referral and audits it`() {
         whenever(referralRepository.findByInviteeId(inviteeId)).thenReturn(null)
-        whenever(bookingRepository.countByClientIdAndStatus(inviteeId, BookingStatus.COMPLETED)).thenReturn(0L)
+        whenever(bookingRepository.countByClientIdAndStatusNot(inviteeId, BookingStatus.CANCELLED)).thenReturn(0L)
         whenever(promoCodeRepository.findByCode("FRIEND7X")).thenReturn(friendPromo())
-        whenever(referralRepository.save(any<Referral>())).thenAnswer { it.arguments[0] }
+        whenever(referralRepository.saveAndFlush(any<Referral>())).thenAnswer { it.arguments[0] }
         whenever(paymentsFeatureFlag.isEnabled).thenReturn(false)
 
         val result = service.claim(invitee, "friend7x") // lower-case normalises
@@ -257,7 +260,7 @@ class ReferralServiceTest {
         assertEquals(ReferralStatus.ATTRIBUTED, result.status)
         // Honesty requirement: rewards/discounts cannot be spent while payments are off.
         assertFalse(result.spendable)
-        verify(referralRepository).save(
+        verify(referralRepository).saveAndFlush(
             argThat<Referral> {
                 referrer.id == referrerId && invitee.id == inviteeId && status == ReferralStatus.ATTRIBUTED
             },
@@ -272,10 +275,10 @@ class ReferralServiceTest {
     @Test
     fun `claim race - unique violation surfaces as a domain error, never a 500`() {
         whenever(referralRepository.findByInviteeId(inviteeId)).thenReturn(null)
-        whenever(bookingRepository.countByClientIdAndStatus(inviteeId, BookingStatus.COMPLETED)).thenReturn(0L)
+        whenever(bookingRepository.countByClientIdAndStatusNot(inviteeId, BookingStatus.CANCELLED)).thenReturn(0L)
         whenever(promoCodeRepository.findByCode("FRIEND7X")).thenReturn(friendPromo())
         // The loser of the race hits uq_referrals_invitee.
-        whenever(referralRepository.save(any<Referral>()))
+        whenever(referralRepository.saveAndFlush(any<Referral>()))
             .thenThrow(DataIntegrityViolationException("uq_referrals_invitee"))
 
         assertCode(ErrorCode.REFERRAL_ALREADY_CLAIMED) { service.claim(invitee, "FRIEND7X") }
@@ -291,13 +294,13 @@ class ReferralServiceTest {
             ),
         ).thenReturn(null)
         whenever(promoCodeRepository.findByCode(any())).thenReturn(null)
-        whenever(promoCodeRepository.save(any<PromoCode>())).thenAnswer { it.arguments[0] }
+        whenever(promoCodeRepository.saveAndFlush(any<PromoCode>())).thenAnswer { it.arguments[0] }
         whenever(referralRepository.findAllByReferrerIdOrderByCreatedAtDesc(referrerId)).thenReturn(emptyList())
         whenever(paymentsFeatureFlag.isEnabled).thenReturn(false)
 
         val dto = service.myReferral(referrer)
 
-        verify(promoCodeRepository).save(
+        verify(promoCodeRepository).saveAndFlush(
             argThat<PromoCode> { type == PromoCodeType.REFERRAL_FRIEND && owner?.id == referrerId },
         )
         assertTrue(dto.code.matches(Regex("^[A-Z0-9_-]{3,32}$")), "code must satisfy the promo_codes CHECK: ${dto.code}")
@@ -408,6 +411,66 @@ class ReferralServiceTest {
 
         verify(promoCodeRepository, never()).save(any<PromoCode>())
         assertEquals(ReferralStatus.REJECTED, referral.status)
+    }
+
+    // A reward used to be earned by ANY completed booking, at any price. With settlement
+    // happening off-platform, "completed" costs an attacker nothing to manufacture — a
+    // 1 ₽ service marked done mints a percentage discount. The qualifying booking must
+    // therefore clear a floor of its own.
+    @Test
+    fun `a token-priced qualifying booking does not earn a reward`() {
+        val referral = attributedReferral()
+        whenever(bookingRepository.findById(bookingId))
+            .thenReturn(Optional.of(testBooking(priceKopecks = 100)))
+        whenever(referralRepository.findByInviteeId(inviteeId)).thenReturn(referral)
+        whenever(referralRepository.save(any<Referral>())).thenAnswer { it.arguments[0] }
+
+        service.onBookingCompleted(bookingId)
+
+        verify(promoCodeRepository, never()).save(any<PromoCode>())
+        assertEquals(ReferralStatus.REJECTED, referral.status)
+    }
+
+    @Test
+    fun `a booking at exactly the qualifying floor does earn a reward`() {
+        val props = ReferralProperties(enabled = true)
+        serviceWith(props)
+        val referral = attributedReferral()
+        whenever(bookingRepository.findById(bookingId))
+            .thenReturn(Optional.of(testBooking(priceKopecks = props.minQualifyingOrderKopecks)))
+        whenever(referralRepository.findByInviteeId(inviteeId)).thenReturn(referral)
+        whenever(promoCodeRepository.findByCode(any())).thenReturn(null)
+        whenever(promoCodeRepository.save(any<PromoCode>())).thenAnswer { it.arguments[0] }
+        whenever(referralRepository.save(any<Referral>())).thenAnswer { it.arguments[0] }
+
+        service.onBookingCompleted(bookingId)
+
+        assertEquals(ReferralStatus.REWARDED, referral.status)
+    }
+
+    // A percentage discount with no ceiling is an open cheque on an expensive service.
+    @Test
+    fun `the minted reward carries a money ceiling by default`() {
+        val referral = attributedReferral()
+        arrangeQualifyingBooking(referral)
+        val captor = argumentCaptor<PromoCode>()
+
+        service.onBookingCompleted(bookingId)
+
+        verify(promoCodeRepository).save(captor.capture())
+        assertNotNull(captor.firstValue.discountCapKopecks, "награда без потолка = открытый чек")
+    }
+
+    // Attribution must be CAUSAL: a code applied after the visit was already booked did
+    // not cause that visit, so it must not credit the referrer.
+    @Test
+    fun `claim is refused when the invitee already has a live booking`() {
+        whenever(referralRepository.findByInviteeId(inviteeId)).thenReturn(null)
+        whenever(bookingRepository.countByClientIdAndStatusNot(inviteeId, BookingStatus.CANCELLED))
+            .thenReturn(1L)
+
+        assertCode(ErrorCode.REFERRAL_NOT_ELIGIBLE) { service.claim(invitee, "FRIEND10") }
+        verify(referralRepository, never()).save(any())
     }
 
     @Test

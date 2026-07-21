@@ -116,9 +116,12 @@ class ReferralService(
                 ErrorCode.REFERRAL_WINDOW_EXPIRED,
             )
         }
-        if (bookingRepository.countByClientIdAndStatus(userId, BookingStatus.COMPLETED) > 0) {
+        // Любая НЕ отменённая запись, а не только завершённая: атрибуция обязана быть
+        // причинной. Код, применённый поверх уже созданной записи, эту запись не вызвал —
+        // иначе реферер получал бы награду за визит, к которому не имеет отношения.
+        if (bookingRepository.countByClientIdAndStatusNot(userId, BookingStatus.CANCELLED) > 0) {
             throw BusinessRuleException(
-                "Реферальный код доступен только до первой завершённой записи",
+                "Реферальный код доступен только до первой записи",
                 ErrorCode.REFERRAL_NOT_ELIGIBLE,
             )
         }
@@ -146,7 +149,11 @@ class ReferralService(
             updatedAt = now,
         )
         try {
-            referralRepository.save(referral)
+            // saveAndFlush, а НЕ save: id генерируется приложением (GenerationType.UUID),
+            // поэтому persist() не заставляет Hibernate сходить в БД, INSERT откладывается
+            // до авто-flush на коммите — то есть УЖЕ ПОСЛЕ выхода из метода, и этот catch
+            // никогда бы не сработал. Проигравший гонку получал бы 500 вместо 409.
+            referralRepository.saveAndFlush(referral)
         } catch (e: DataIntegrityViolationException) {
             // Гонку двух параллельных claim закрывает uq_referrals_invitee.
             // Проигравший должен получить доменную ошибку, а не 500.
@@ -205,7 +212,7 @@ class ReferralService(
         // each and harvest a reward per account. Rejecting (rather than dropping the
         // event) is deliberate: REJECTED is terminal, so the same invitee is not
         // re-evaluated on every subsequent completed booking.
-        val rejection = rewardRejectionReason(referral, now)
+        val rejection = rewardRejectionReason(referral, now, booking.servicePriceSnapshotKopecks)
         if (rejection != null) {
             referral.status = ReferralStatus.REJECTED
             referral.updatedAt = now
@@ -275,10 +282,14 @@ class ReferralService(
      * Why a reward must NOT be minted, or `null` when it may. Returns a stable machine
      * reason so the audit trail says which control fired.
      */
-    private fun rewardRejectionReason(referral: Referral, now: Instant): String? {
+    private fun rewardRejectionReason(referral: Referral, now: Instant, qualifyingPriceKopecks: Long): String? {
         // A suspended/banned/deleted referrer is not paid — the account is exactly the
         // one a fraud review would have frozen.
         if (referral.referrer.status != UserStatus.ACTIVE) return "REFERRER_NOT_ACTIVE"
+
+        // Settlement happens off-platform, so "completed" is cheap to manufacture: a
+        // token-priced service marked done would otherwise mint a percentage discount.
+        if (qualifyingPriceKopecks < properties.minQualifyingOrderKopecks) return "QUALIFYING_ORDER_TOO_SMALL"
 
         val referrerId = referral.referrer.id ?: return "REFERRER_UNKNOWN"
 
@@ -319,7 +330,9 @@ class ReferralService(
             updatedAt = now,
         )
         return try {
-            promoCodeRepository.save(promo)
+            // saveAndFlush по той же причине, что и в claim(): без явного flush нарушение
+            // uq_promo_referral_friend_owner всплыло бы только на коммите, мимо этого catch.
+            promoCodeRepository.saveAndFlush(promo)
         } catch (e: DataIntegrityViolationException) {
             // uq_promo_referral_friend_owner — два параллельных GET /me.
             log.info("Concurrent invite-code creation for user {} — reusing the winner", userId, e)

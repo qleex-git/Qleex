@@ -379,6 +379,10 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.client.id = :clientId AND b.status = :status")
     fun countByClientIdAndStatus(@Param("clientId") clientId: UUID, @Param("status") status: BookingStatus): Long
 
+    /** «Есть ли у клиента хоть одна живая запись» — реферальная атрибуция требует причинности. */
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.client.id = :clientId AND b.status <> :status")
+    fun countByClientIdAndStatusNot(@Param("clientId") clientId: UUID, @Param("status") status: BookingStatus): Long
+
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.client.id = :clientId AND b.master.id = :masterId AND b.status = :status")
     fun countByClientIdAndMasterIdAndStatus(@Param("clientId") clientId: UUID, @Param("masterId") masterId: UUID, @Param("status") status: BookingStatus): Long
 

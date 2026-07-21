@@ -73,7 +73,17 @@ class LandingAggregateService(
          * disappearing chip would announce «мало записей»), and it would keep
          * the leak open for a single high-volume master in an empty city.
          */
-        const val MIN_MASTERS_FOR_BOOKING_COUNT = 3
+        /*
+         * Раньше было 3, поднято после ревью безопасности 2026-07-21.
+         *
+         * Порог k-анонимности должен переживать не только естественную группу, но и
+         * СФАБРИКОВАННУЮ. При floor=3 атакующий регистрирует два подставных профиля
+         * мастера в том же городе и категории, что и цель, которая сейчас ниже порога,
+         * доводит счётчик ровно до 3 — и раскрытая цифра, поскольку у подставных нулевая
+         * загрузка, оказывается ТОЧНЫМ объёмом цели за 90 дней. При floor=5 ту же атаку
+         * нужно вести четырьмя одобренными профилями, а модерация — платный барьер.
+         */
+        const val MIN_MASTERS_FOR_BOOKING_COUNT = 5
 
         /** ADR 0007 — API speaks Int rubles, storage speaks Long kopecks. */
         private fun Long?.toRubles(): Int? = this?.let { (it / 100).toInt() }
