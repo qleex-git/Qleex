@@ -77,7 +77,12 @@ class RescheduleCommandService(
         // Assert new slot BEFORE cancelling old booking to avoid losing slot on failure.
         // Exclude the current booking from overlap check — it will be cancelled next.
         val endsAt = dto.startsAt.plusSeconds(totalDurationSeconds)
-        slotAvailabilityService.assertBookable(master, dto.startsAt, endsAt, excludeBookingId = booking.id)
+        // salonMaster: a salon booking must be re-validated against the SALON MASTER's
+        // calendar (the successor row keeps the same salon master), not the owner's.
+        slotAvailabilityService.assertBookable(
+            master, dto.startsAt, endsAt,
+            excludeBookingId = booking.id, salonMaster = booking.salonMaster,
+        )
         // feature #13 — anti-burnout daily cap (client shield). Exclude this booking so a same-day
         // reschedule nets zero; only a reschedule INTO a different already-full day is rejected.
         bookingDailyCapGuard?.assertWithinDailyCap(master, dto.startsAt, excludeBookingId = booking.id)
@@ -231,7 +236,13 @@ class RescheduleCommandService(
                     recommendedDepositPercent = depositRisk?.recommendedDepositPercent,
                     rescheduleCount = oldBooking.rescheduleCount + 1,
                     bookingNumber = bookingRepository.nextBookingNumber(),
-                )
+                    // Carry the salon master onto the successor. Without this a rescheduled
+                    // salon booking silently detached from the salon master: it vanished from
+                    // that master's calendar, stopped being covered by the
+                    // `no_salon_master_double_booking` EXCLUDE, and the slot it was validated
+                    // against (the salon master's, see assertBookable above) was not the one
+                    // it ended up occupying.
+                ).also { it.salonMaster = oldBooking.salonMaster }
             )
         } catch (ex: DataIntegrityViolationException) {
             if (BookingConstraintHelper.isOverlapViolation(ex))

@@ -186,7 +186,7 @@ class BookingMoveServiceTest {
         service.moveBooking(masterUser, bookingId, moveDto(newStart, validateOnly = true))
 
         verify(bookingRepository, never()).findByIdForUpdateWithEnrichment(any())
-        verify(slotAvailabilityService).assertBookable(eq(booking.master), eq(newStart), any(), eq(bookingId))
+        verify(slotAvailabilityService).assertBookable(eq(booking.master), eq(newStart), any(), eq(bookingId), anyOrNull())
         assertEquals(bookingStartsAt, booking.startsAt)
         verify(bookingRepository, never()).saveAndFlush(any<Booking>())
         verify(outboxService, never()).publish(any())
@@ -248,6 +248,7 @@ class BookingMoveServiceTest {
         assertEquals(bookingStartsAt.plusSeconds(newMinutes * 60L), booking.endsAt, "endsAt follows durationMinutes")
         verify(slotAvailabilityService).assertBookable(
             eq(booking.master), eq(bookingStartsAt), eq(bookingStartsAt.plusSeconds(newMinutes * 60L)), eq(bookingId),
+            anyOrNull(),
         )
         verify(bookingRepository).saveAndFlush(any<Booking>())
     }

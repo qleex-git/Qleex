@@ -86,17 +86,85 @@ class SlotAvailabilityService(
      * Asserts that a specific time window is bookable for the given master.
      * Uses the same schedule/overlap/buffer rules as [getAvailableSlots].
      *
+     * ## Whose calendar, whose rules
+     *
+     * When [salonMaster] is non-null the booking is being taken for a virtual salon
+     * master, and the two questions come apart:
+     *
+     *  - **whose CALENDAR** — the salon master's own weekly schedule, date exceptions,
+     *    vacation, cleanup buffer and time blocks. That is exactly what
+     *    [getAvailableSlotsForSalonMaster] enumerates from, so passing [salonMaster]
+     *    here is what keeps the listed set and the bookable set the same set. Validating
+     *    the salon OWNER's window instead (as this method did unconditionally before)
+     *    both rejected honestly-offered slots on days the owner does not work and
+     *    accepted times the salon master does not work.
+     *  - **whose RULES** — the salon (i.e. the owner's `MasterProfile`) still owns the
+     *    booking: lead time / max advance, the daily cap, deposit-by-risk, moderation and
+     *    tax gates all stay on [master] at their existing call sites, and the owner-level
+     *    overlap check below is kept deliberately — every salon booking carries
+     *    `master_id = owner`, so the `no_master_double_booking` gist EXCLUDE applies to it
+     *    at the DB level regardless. Dropping the read-time mirror would only trade a
+     *    clear 409 for a constraint-violation 409 further down.
+     *
      * @throws BusinessRuleException if the slot is not available
      */
-    fun assertBookable(master: MasterProfile, startsAt: Instant, endsAt: Instant, excludeBookingId: UUID? = null) {
+    fun assertBookable(
+        master: MasterProfile,
+        startsAt: Instant,
+        endsAt: Instant,
+        excludeBookingId: UUID? = null,
+        // Trailing-default: positional constructions and the ~dozen individual-master
+        // call sites stay byte-identical in behaviour.
+        salonMaster: com.qleex.salons.entity.SalonMaster? = null,
+    ) {
         val zone = resolveZone(master.timezone)
         val date = startsAt.atZone(zone).toLocalDate()
 
-        // 1. Validate within schedule (vacation > exception > weekly)
-        validateWithinSchedule(master, zone, date, startsAt, endsAt)
+        // 1. Validate within schedule (vacation > exception > weekly) — of whoever's
+        //    calendar this booking actually occupies.
+        if (salonMaster != null) {
+            validateWithinSalonMasterCalendar(salonMaster, zone, date, startsAt, endsAt, excludeBookingId)
+        } else {
+            validateWithinSchedule(master, zone, date, startsAt, endsAt)
+        }
 
-        // 2. Check no overlap with existing bookings + buffer
+        // 2. Check no overlap with existing bookings + buffer (owner-level; mirrors the
+        //    `no_master_double_booking` EXCLUDE, which salon bookings are subject to too)
         checkNoOverlap(master, zone, date, startsAt, endsAt, excludeBookingId)
+    }
+
+    /**
+     * Salon-master half of [assertBookable]. Builds the SAME [SlotEngine.SlotSearchContext]
+     * that [getAvailableSlotsForSalonMaster] lists from and asks the engine why the requested
+     * window is not bookable — so read and write cannot drift apart by construction.
+     */
+    private fun validateWithinSalonMasterCalendar(
+        salonMaster: com.qleex.salons.entity.SalonMaster,
+        zone: ZoneId,
+        date: LocalDate,
+        startsAt: Instant,
+        endsAt: Instant,
+        excludeBookingId: UUID?,
+    ) {
+        val ctx = buildSalonMasterDayContext(
+            salonMaster = salonMaster,
+            zone = zone,
+            date = date,
+            durationSeconds = endsAt.epochSecond - startsAt.epochSecond,
+            excludeBookingId = excludeBookingId,
+        )
+        val violation = slotEngine.findViolation(ctx, startsAt, endsAt) ?: return
+        throw BusinessRuleException(
+            when (violation) {
+                SlotEngine.Violation.VACATION -> "Мастер салона в отпуске в этот день"
+                SlotEngine.Violation.DAY_OFF -> "У мастера салона выходной в этот день"
+                SlotEngine.Violation.NO_SCHEDULE,
+                SlotEngine.Violation.OUTSIDE_WINDOW,
+                -> "Выбранное время вне рабочих часов мастера салона"
+                SlotEngine.Violation.BOOKING_OVERLAP -> "Выбранный временной слот уже занят"
+                SlotEngine.Violation.TIME_BLOCK -> "Это время заблокировано мастером салона"
+            },
+        )
     }
 
     /**
@@ -125,14 +193,37 @@ class SlotAvailabilityService(
             ?: throw BusinessRuleException("Профиль владельца салона не найден")
         val zone = resolveZone(ownerProfile.timezone)
 
+        val ctx = buildSalonMasterDayContext(salonMaster, zone, date, durationSeconds)
+
+        return slotEngine.findSlotsForDay(ctx, date)
+    }
+
+    /**
+     * The one place a salon master's day is turned into an engine context.
+     *
+     * Shared by the listing path ([getAvailableSlotsForSalonMaster]) and the write path
+     * ([assertBookable] with a salon master) — that sharing IS the read/write parity
+     * guarantee, not a convenience.
+     */
+    private fun buildSalonMasterDayContext(
+        salonMaster: com.qleex.salons.entity.SalonMaster,
+        zone: ZoneId,
+        date: LocalDate,
+        durationSeconds: Long,
+        excludeBookingId: UUID? = null,
+    ): SlotEngine.SlotSearchContext {
+        val salonMasterId = salonMaster.id!!
         val schedules = salonMasterScheduleRepository.findAllBySalonMasterId(salonMasterId)
         val dayStart = date.atStartOfDay(zone).toInstant()
         val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
+        // Already excludes CANCELLED (see the repository query); excludeBookingId lets the
+        // booking being moved/rescheduled step out of its own way.
         val existingBookings = bookingRepository.findBySalonMasterInRange(salonMasterId, dayStart, dayEnd)
+            .let { if (excludeBookingId != null) it.filter { b -> b.id != excludeBookingId } else it }
         val exception = salonMasterExceptionRepository.findBySalonMasterIdAndExceptionDate(salonMasterId, date)
         val blocks = salonMasterTimeBlockRepository.findOverlappingRange(salonMasterId, dayStart, dayEnd)
 
-        val ctx = SlotEngine.SlotSearchContext(
+        return SlotEngine.SlotSearchContext(
             zone = zone,
             now = Instant.now(clock),
             durationSeconds = durationSeconds,
@@ -157,8 +248,6 @@ class SlotAvailabilityService(
             slotStepMinutes = salonMaster.slotStepMinutes.toLong(),
             slotType = salonMaster.slotType,
         )
-
-        return slotEngine.findSlotsForDay(ctx, date)
     }
 
     // ── Private helpers ──────────────────────────────────────────────────────

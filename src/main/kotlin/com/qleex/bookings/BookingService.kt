@@ -188,7 +188,27 @@ class BookingService(
 
         val endsAt = dto.startsAt.plusSeconds(bundle.totalDurationSeconds)
 
-        slotAvailabilityService.assertBookable(master, dto.startsAt, endsAt)
+        // Resolve+validate the salon master BEFORE the slot assertion (it used to sit just
+        // above the INSERT): a booking taken for a salon master occupies the SALON MASTER's
+        // calendar, so assertBookable has to be told whose calendar to validate. Resolving it
+        // here also keeps the row hitting the DB with salon_master_id already set, which is
+        // what makes the V23 `no_salon_master_double_booking` EXCLUDE GIST fire atomically
+        // with the first INSERT — no race window between an INSERT with NULL salon_master_id
+        // and a follow-up UPDATE that sets it.
+        // Ownership is validated so a client can never attach a salonMaster of another salon.
+        val salonMaster = if (dto.salonMasterId != null && master.profileType == MasterProfileType.SALON_OWNER) {
+            val sm = salonMasterRepository.findById(dto.salonMasterId)
+                .orElseThrow { BusinessRuleException("Мастер салона не найден") }
+            if (!sm.isActive) throw BusinessRuleException("Мастер салона неактивен")
+            if (sm.salon.owner.id != master.user.id) {
+                throw BusinessRuleException("Мастер салона не принадлежит вашему салону")
+            }
+            sm
+        } else {
+            null
+        }
+
+        slotAvailabilityService.assertBookable(master, dto.startsAt, endsAt, salonMaster = salonMaster)
         // feature #13 — anti-burnout daily cap (client shield). Fail fast before any payment work.
         bookingDailyCapGuard?.assertWithinDailyCap(master, dto.startsAt)
 
@@ -227,24 +247,6 @@ class BookingService(
         }
 
         val primaryResolved = bundle.resolvedItems.first()
-
-        // Resolve+validate salon master BEFORE INSERT so the booking
-        // row hits the DB with salon_master_id already set. This makes
-        // the V23 `no_salon_master_double_booking` EXCLUDE GIST fire
-        // atomically with the first INSERT — no race window between
-        // INSERT (with NULL salon_master_id) and a follow-up UPDATE
-        // that sets it.
-        val salonMaster = if (dto.salonMasterId != null && master.profileType == MasterProfileType.SALON_OWNER) {
-            val sm = salonMasterRepository.findById(dto.salonMasterId)
-                .orElseThrow { BusinessRuleException("Мастер салона не найден") }
-            if (!sm.isActive) throw BusinessRuleException("Мастер салона неактивен")
-            if (sm.salon.owner.id != master.user.id) {
-                throw BusinessRuleException("Мастер салона не принадлежит вашему салону")
-            }
-            sm
-        } else {
-            null
-        }
 
         // feature #1 «Депозит по риску» — deterministic client-reliability decision (own flag; null
         // when off). Drives depositPercentSnapshot; the actual charge stays gated by paymentsEnabled.

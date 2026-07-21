@@ -107,11 +107,11 @@ class SalonMasterService(
     @Transactional
     fun replaceSchedule(owner: User, masterId: UUID, slots: List<SalonMasterScheduleDto>): List<SalonMasterScheduleDto> {
         val master = getOwnedMaster(owner, masterId)
-        slots.forEach { slot ->
-            if (!slot.endTime.isAfter(slot.startTime)) {
-                throw BusinessRuleException("Время окончания должно быть позже начала (${slot.dayOfWeek})")
-            }
-        }
+        // Same whole-week shape gate as the individual master's PUT — a salon master's
+        // week is replaced the same way and feeds the same SlotEngine.
+        com.qleex.masters.WeeklyScheduleValidator.validate(
+            slots.map { com.qleex.masters.WeeklyScheduleValidator.Window(it.dayOfWeek, it.startTime, it.endTime) },
+        )
         scheduleRepository.deleteAllBySalonMasterId(master.id!!)
         val saved = slots.map { slot ->
             scheduleRepository.save(

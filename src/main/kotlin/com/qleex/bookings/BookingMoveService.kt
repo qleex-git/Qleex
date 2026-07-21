@@ -83,7 +83,12 @@ class BookingMoveService(
         }
 
         // Genuinely new move → validate the target slot (schedule window + overlap, self-excluded).
-        slotAvailabilityService.assertBookable(booking.master, newStartsAt, newEndsAt, excludeBookingId = booking.id)
+        // salonMaster: a salon booking occupies the SALON MASTER's calendar — validate the
+        // move against that calendar, the one the salon slot listing is computed from.
+        slotAvailabilityService.assertBookable(
+            booking.master, newStartsAt, newEndsAt,
+            excludeBookingId = booking.id, salonMaster = booking.salonMaster,
+        )
 
         val oldStartsAt = booking.startsAt
         val oldEndsAt = booking.endsAt
@@ -164,7 +169,10 @@ class BookingMoveService(
             .orElseThrow { NotFoundException("Запись не найдена") }
         requireOwnedAndMovable(user, booking)
         val newEndsAt = dto.startsAt.plusSeconds(resolveDurationSeconds(booking, dto))
-        slotAvailabilityService.assertBookable(booking.master, dto.startsAt, newEndsAt, excludeBookingId = booking.id)
+        slotAvailabilityService.assertBookable(
+            booking.master, dto.startsAt, newEndsAt,
+            excludeBookingId = booking.id, salonMaster = booking.salonMaster,
+        )
         return bookingReadEnrichmentService.assembleDto(booking)
     }
 

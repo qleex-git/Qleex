@@ -97,15 +97,11 @@ class WalkInBookingService(
         val service = bundle.services.first()
         val endsAt = dto.startsAt.plusSeconds(bundle.totalDurationSeconds)
 
-        // Same slot authority as a normal booking — a walk-in cannot double-book the master.
-        slotAvailabilityService.assertBookable(master, dto.startsAt, endsAt)
-
-        val primaryResolved = bundle.resolvedItems.first()
-
         // T0.4 — salon walk-in: a SALON_OWNER may log a walk-in for one of their salon's masters.
         // Mirrors BookingService.createBooking: the booking stays on the owner's profile (already
-        // `master`), the service/schedule/overlap use the owner path; we only additionally set
-        // salon_master_id so the no_salon_master_double_booking GIST fires atomically on INSERT.
+        // `master`) and setting salon_master_id here (before the INSERT) is what makes the
+        // no_salon_master_double_booking GIST fire atomically. Resolved BEFORE the slot assertion
+        // because the calendar the walk-in occupies is the SALON MASTER's, not the owner's.
         // Ownership is validated so a master can never attach a salonMaster that isn't theirs.
         val salonMaster = if (dto.salonMasterId != null && master.profileType == MasterProfileType.SALON_OWNER) {
             val sm = salonMasterRepository.findById(dto.salonMasterId)
@@ -118,6 +114,11 @@ class WalkInBookingService(
         } else {
             null
         }
+
+        // Same slot authority as a normal booking — a walk-in cannot double-book the master.
+        slotAvailabilityService.assertBookable(master, dto.startsAt, endsAt, salonMaster = salonMaster)
+
+        val primaryResolved = bundle.resolvedItems.first()
 
         val booking = try {
             bookingRepository.saveAndFlush(

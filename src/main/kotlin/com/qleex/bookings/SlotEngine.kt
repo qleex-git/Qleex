@@ -168,6 +168,56 @@ class SlotEngine(private val clock: Clock) {
         }
     }
 
+    /**
+     * Why a given [startsAt, endsAt) is NOT bookable inside [ctx], or `null` when it is.
+     *
+     * The write-path counterpart of [findSlotsForDay]: it re-uses the very same day
+     * resolution (vacation > exception > weekly window) and the very same overlap /
+     * buffer / time-block predicates, so a caller that builds ONE context and asks both
+     * questions cannot get a "listed but unbookable" (or "bookable but never listed")
+     * divergence out of the engine.
+     *
+     * Deliberately NOT checked here: lead time, max-advance and the daily cap. Those are
+     * policy owned by the party taking the booking, not properties of the calendar being
+     * validated — the caller applies them (see `BookingService.validateBookingLeadTime`
+     * and `BookingDailyCapGuard`).
+     */
+    fun findViolation(ctx: SlotSearchContext, startsAt: Instant, endsAt: Instant): Violation? {
+        val date = startsAt.atZone(ctx.zone).toLocalDate()
+        val availability = resolveDayForContext(ctx, date)
+        if (!availability.available) {
+            return when (availability.closedReason) {
+                com.qleex.masters.enums.ClosedReason.VACATION -> Violation.VACATION
+                com.qleex.masters.enums.ClosedReason.DAY_OFF -> Violation.DAY_OFF
+                else -> Violation.NO_SCHEDULE
+            }
+        }
+
+        // Anchored to instants on `date` rather than wall-clock LocalTime, for the same
+        // reason validateWithinSchedule is: a duration that pushes the end past midnight
+        // must fall OUTSIDE the same-day window, not wrap to an early-morning value.
+        val withinWindow = availability.windows.any { w ->
+            val windowStart = date.atTime(w.start).atZone(ctx.zone).toInstant()
+            val windowEnd = date.atTime(w.end).atZone(ctx.zone).toInstant()
+            !startsAt.isBefore(windowStart) && !endsAt.isAfter(windowEnd)
+        }
+        if (!withinWindow) return Violation.OUTSIDE_WINDOW
+
+        // Same asymmetric buffer as the listing path: the cleanup buffer extends the END of
+        // an existing booking, so a new booking may start exactly `buffer` after it ends.
+        val overlapsBooking = ctx.bookings.any { b ->
+            b.startsAt < endsAt && b.endsAt.plusSeconds(ctx.bufferSeconds) > startsAt
+        }
+        if (overlapsBooking) return Violation.BOOKING_OVERLAP
+
+        val overlapsBlock = ctx.timeBlocks.any { b -> b.startsAt < endsAt && b.endsAt > startsAt }
+        if (overlapsBlock) return Violation.TIME_BLOCK
+
+        return null
+    }
+
+    enum class Violation { VACATION, DAY_OFF, NO_SCHEDULE, OUTSIDE_WINDOW, BOOKING_OVERLAP, TIME_BLOCK }
+
     fun findFirstSlot(ctx: SlotSearchContext, from: LocalDate, lookaheadDays: Int): SlotDto? {
         var date = from
         val limit = from.plusDays(lookaheadDays.toLong())

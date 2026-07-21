@@ -30,16 +30,6 @@ import java.time.ZoneId
 import java.util.UUID
 import com.qleex.masters.enums.DayOfWeek as QDayOfWeek
 
-private fun QDayOfWeek.russianName(): String = when (this) {
-    QDayOfWeek.MONDAY -> "понедельник"
-    QDayOfWeek.TUESDAY -> "вторник"
-    QDayOfWeek.WEDNESDAY -> "среда"
-    QDayOfWeek.THURSDAY -> "четверг"
-    QDayOfWeek.FRIDAY -> "пятница"
-    QDayOfWeek.SATURDAY -> "суббота"
-    QDayOfWeek.SUNDAY -> "воскресенье"
-}
-
 @Service
 class MasterScheduleCommandService(
     private val masterProfileRepository: MasterProfileRepository,
@@ -62,11 +52,11 @@ class MasterScheduleCommandService(
     @CacheEvict(value = ["masters-list", "master-profile"], allEntries = true)
     fun replaceSchedule(user: User, dto: UpsertScheduleDto): List<MasterScheduleDto> {
         val profile = masterProfileService.getMasterProfileByUser(user)
-        dto.slots.forEach { slot ->
-            if (!slot.endTime.isAfter(slot.startTime)) {
-                throw BusinessRuleException("Время окончания должно быть позже начала (${slot.dayOfWeek.russianName()})")
-            }
-        }
+        // Whole-week shape gate (per-window direction + no intra-day overlap). Runs BEFORE
+        // the delete-then-insert below, so a rejected payload leaves the stored week intact.
+        WeeklyScheduleValidator.validate(
+            dto.slots.map { WeeklyScheduleValidator.Window(it.dayOfWeek, it.startTime, it.endTime) },
+        )
         masterScheduleRepository.deleteAllByMasterId(profile.id!!)
         val saved = dto.slots.map { slot ->
             masterScheduleRepository.save(

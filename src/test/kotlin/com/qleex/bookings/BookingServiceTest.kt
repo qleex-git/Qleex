@@ -449,7 +449,7 @@ class BookingServiceTest {
         val ms = testMasterService(master)
         val startsAt = Instant.parse("2025-06-02T06:00:00Z") // Monday 6am, before 9am schedule
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(slotAvailabilityService.assertBookable(any(), any(), any(), anyOrNull()))
+        whenever(slotAvailabilityService.assertBookable(any(), any(), any(), anyOrNull(), anyOrNull()))
             .thenThrow(BusinessRuleException("Selected time is outside the master's working hours"))
 
         assertThrows(BusinessRuleException::class.java) {
@@ -465,7 +465,7 @@ class BookingServiceTest {
         val startsAt = Instant.parse("2025-06-02T10:00:00Z") // Monday
 
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(slotAvailabilityService.assertBookable(any(), any(), any(), anyOrNull()))
+        whenever(slotAvailabilityService.assertBookable(any(), any(), any(), anyOrNull(), anyOrNull()))
             .thenThrow(BusinessRuleException("The selected time slot is already taken"))
 
         assertThrows(BusinessRuleException::class.java) {
@@ -869,7 +869,7 @@ class BookingServiceTest {
         val result = bookingService.createBooking(clientUser, CreateBookingDto(masterId, serviceId, startsAt))
 
         assertEquals(bookingId, result.id)
-        verify(slotAvailabilityService).assertBookable(eq(master), eq(startsAt), any(), anyOrNull())
+        verify(slotAvailabilityService).assertBookable(eq(master), eq(startsAt), any(), anyOrNull(), anyOrNull())
     }
 
     // --- Min lead time (S9) ---
@@ -928,7 +928,7 @@ class BookingServiceTest {
 
         whenever(bookingRepository.countLateCancellationsByClientSince(eq(clientId), any())).thenReturn(0L)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(master))
-        whenever(slotAvailabilityService.assertBookable(any(), any(), any(), anyOrNull()))
+        whenever(slotAvailabilityService.assertBookable(any(), any(), any(), anyOrNull(), anyOrNull()))
             .thenThrow(BusinessRuleException("Master has invalid timezone configuration"))
 
         assertThrows(BusinessRuleException::class.java) {
@@ -1557,7 +1557,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
         // Slot is taken — SlotAvailabilityService rejects BEFORE cancel (bug fix: assert slot first)
-        whenever(slotAvailabilityService.assertBookable(any(), any(), any(), anyOrNull()))
+        whenever(slotAvailabilityService.assertBookable(any(), any(), any(), anyOrNull(), anyOrNull()))
             .thenThrow(BusinessRuleException("The selected time slot is already taken"))
 
         assertThrows(BusinessRuleException::class.java) {
@@ -1629,7 +1629,7 @@ class BookingServiceTest {
         whenever(bookingRepository.findByIdForUpdate(bookingId)).thenReturn(Optional.of(booking))
 
         // Slot is taken — SlotAvailabilityService rejects BEFORE cancel (bug fix: assert slot first)
-        whenever(slotAvailabilityService.assertBookable(any(), any(), any(), anyOrNull()))
+        whenever(slotAvailabilityService.assertBookable(any(), any(), any(), anyOrNull(), anyOrNull()))
             .thenThrow(BusinessRuleException("The selected time slot is already taken"))
 
         assertThrows(BusinessRuleException::class.java) {
