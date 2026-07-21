@@ -1,6 +1,7 @@
 package com.qleex.bookings
 
 import com.qleex.bookings.dto.SlotDto
+import com.qleex.bookings.enums.SlotType
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
@@ -93,6 +94,8 @@ class NextSlotService(
                 recurringBreakExpander.expandSlices(masterId, now, bookingRangeEnd, master.timezone),
             minLeadTimeMinutes = master.minAdvanceMinutes.toLong(),
             maxBookingsPerDay = master.effectiveDailyBookingCap, // feature #13
+            slotStepMinutes = master.slotStepMinutes.toLong(), // «шаг записи»
+            slotType = master.slotType, // «тип слотов»
         )
 
         return slotEngine.findFirstSlot(ctx, today, MAX_LOOKAHEAD_DAYS)
@@ -104,6 +107,15 @@ class NextSlotService(
         timezones: Map<UUID, String>,
         vacations: Map<UUID, Pair<LocalDate?, LocalDate?>>,
         buffers: Map<UUID, Int>,
+        // «Шаг записи» per master (master_profiles.slot_step_minutes). A missing entry falls
+        // back to the engine default; callers that have the projection MUST pass it, otherwise
+        // the reported "next date" can be one the master's real grid cannot produce.
+        slotSteps: Map<UUID, Int>,
+        // «Тип слотов» per master (master_profiles.slot_type). Same contract and same
+        // reason as slotSteps above: the "next available date" this returns is rendered
+        // on the catalog card, so it must be produced by the master's real candidate set.
+        // A missing entry falls back to FIXED, the historical grid.
+        slotTypes: Map<UUID, SlotType>,
     ): Map<UUID, Instant?> {
         if (masterIds.isEmpty()) return emptyMap()
 
@@ -167,6 +179,8 @@ class NextSlotService(
                 bookings = bookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
                 timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) } +
                     (breakSlicesByMaster[masterId] ?: emptyList()),
+                slotStepMinutes = (slotSteps[masterId] ?: SlotEngine.DEFAULT_SLOT_STEP_MINUTES.toInt()).toLong(),
+                slotType = slotTypes[masterId] ?: SlotType.FIXED,
                 // TODO feature #13 — the catalog "next available date" does not yet honour the daily
                 // cap (would need a per-master cap map threaded in from MasterCatalogService). Lowest-
                 // impact surface (forward-looking next-date); /slots + the write-guard backstop it.

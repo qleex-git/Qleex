@@ -144,6 +144,18 @@ class SlotAvailabilityService(
             exceptionsByDate = if (exception != null) mapOf(date to exception) else emptyMap(),
             bookings = existingBookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) },
             timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) },
+            // «Шаг записи» + «тип слотов» — the salon master's OWN grid (V84/V85), not the
+            // engine default and deliberately not the salon owner's: the owner's profile
+            // configures the owner's calendar, not that of every master in the salon.
+            //
+            // This is the single engine entry point for salon masters — the public
+            // /public/salons/{id}/masters/{smId}/slots endpoint, SalonCatalogService's
+            // "any master" aggregation and CrossMasterRecoveryService all call it — so
+            // no salon surface can end up on a different grid from any other. That is
+            // what rules out the "catalog says free, profile cannot book" divergence the
+            // individual-master probe had to be fixed for.
+            slotStepMinutes = salonMaster.slotStepMinutes.toLong(),
+            slotType = salonMaster.slotType,
         )
 
         return slotEngine.findSlotsForDay(ctx, date)
@@ -192,6 +204,11 @@ class SlotAvailabilityService(
             // feature #13 — hide all slots on a day already at the master's daily cap (individual
             // masters only; salon-owner caps would be salon-wide → out of scope, see MasterProfile).
             maxBookingsPerDay = master.effectiveDailyBookingCap,
+            // «Шаг записи» — the master's own grid cadence (default 15 = legacy behaviour).
+            slotStepMinutes = master.slotStepMinutes.toLong(),
+            // «Тип слотов» — FIXED (default) = that even grid; PACKED = starts anchored on
+            // the ends of the day's existing bookings.
+            slotType = master.slotType,
         )
     }
 

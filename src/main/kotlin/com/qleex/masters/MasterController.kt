@@ -34,6 +34,7 @@ import com.qleex.masters.dto.ScheduleExceptionDto
 import com.qleex.masters.dto.ServiceVariantDto
 import com.qleex.masters.dto.SetBufferDto
 import com.qleex.masters.dto.SetMaxBookingsPerDayDto
+import com.qleex.masters.dto.SetSlotStepDto
 import com.qleex.masters.dto.SetVacationDto
 import com.qleex.masters.dto.SetVacationResultDto
 import com.qleex.masters.dto.SlugCheckDto
@@ -397,6 +398,34 @@ class MasterController(
         @Valid @RequestBody dto: SetMaxBookingsPerDayDto,
     ): ResponseEntity<ApiResponse<MasterProfileDto>> =
         ResponseEntity.ok(ApiResponse.success(masterProfileService.updateMaxBookingsPerDay(user, dto.maxBookingsPerDay)))
+
+    /**
+     * Targeted «шаг записи» (slot cadence) update. Same reason as /buffer above: the
+     * schedule page — where the master looks for this control, next to the buffer and the
+     * daily cap — must be able to set the step without sending a partial
+     * UpsertMasterProfileDto through the full-replace PUT, which wiped
+     * address/geo/socials/specialization. Mutates ONLY slotStepMinutes.
+     *
+     * Unlike the full-replace PUT (where a null slotStepMinutes means "field omitted,
+     * keep as is"), here the field is REQUIRED — the endpoint is called precisely to set
+     * it, so null is rejected rather than silently ignored (see [SetSlotStepDto]).
+     *
+     * Also carries «тип слотов» (`slotType`), which is OPTIONAL and preserve-on-omit.
+     * It lives here rather than on a `/slot-type` sibling because step and type are one
+     * control group — they are read together, changed together, and a type-only endpoint
+     * that could not see the step would reintroduce partial-write ambiguity. Bodies sent
+     * before the type existed (`{"slotStepMinutes":30}`) remain valid and leave the type
+     * untouched.
+     */
+    @PutMapping("/api/v1/app/masters/me/slot-step")
+    @PreAuthorize("hasRole('MASTER')")
+    fun updateSlotStep(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: SetSlotStepDto,
+    ): ResponseEntity<ApiResponse<MasterProfileDto>> =
+        ResponseEntity.ok(
+            ApiResponse.success(masterProfileService.updateSlotStepMinutes(user, dto.slotStepMinutes!!, dto.slotType)),
+        )
 
     /**
      * Sprint 4 — master signup wizard step «выбор формы регистрации».

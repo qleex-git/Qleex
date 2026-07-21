@@ -1,6 +1,8 @@
 package com.qleex.masters.dto
 
+import com.qleex.bookings.enums.SlotType
 import com.qleex.common.validation.ValidPublicUrl
+import com.qleex.common.validation.ValidSlotStep
 import com.qleex.masters.enums.GeoSource
 import com.qleex.masters.enums.MasterProfileType
 import com.qleex.masters.enums.PrecisionLevel
@@ -53,6 +55,14 @@ data class UpsertMasterProfileDto(
     // feature #13 anti-burnout cap. 0 = explicit "no limit" (stored as NULL); 1..50 = daily cap.
     // Null = field omitted (preserve-on-omit, like serviceRadiusKm).
     @field:Min(0) @field:Max(50) val maxBookingsPerDay: Int? = null,
+    // «Шаг записи» — offset between candidate free slots, minutes. One of 5/10/15/20/30/60.
+    // Null = field omitted → preserve-on-omit (like bufferMinutes/minAdvanceMinutes);
+    // on create it falls back to the 15-minute default.
+    @field:ValidSlotStep val slotStepMinutes: Int? = null,
+    // «Тип слотов» — FIXED (even grid) / PACKED (starts hug existing bookings).
+    // Null = field omitted → preserve-on-omit; on create it falls back to FIXED.
+    // No custom validator needed: an unknown name fails Jackson enum deserialization.
+    val slotType: SlotType? = null,
     val profileType: MasterProfileType? = null,
     /**
      * "Моего города нет в списке" — the master picked a real (DaData-verified) city

@@ -1,5 +1,6 @@
 package com.qleex.masters.entity
 
+import com.qleex.bookings.enums.SlotType
 import com.qleex.masters.enums.AddressVerificationStatus
 import com.qleex.masters.enums.GeoSource
 import com.qleex.masters.enums.PrecisionLevel
@@ -174,6 +175,27 @@ class MasterProfile(
     // feature #13 — anti-burnout daily booking cap (null = unlimited). 1..50.
     @Column(name = "max_bookings_per_day")
     var maxBookingsPerDay: Int? = null,
+
+    /**
+     * «Шаг записи» — offset between two candidate free slots, in MINUTES.
+     * Allowed: 5 / 10 / 15 / 20 / 30 / 60 (enforced by `@ValidSlotStep` on the
+     * upsert DTO and by the `master_profiles_slot_step_minutes_check` DB CHECK).
+     * Default 15 = the grid the engine hardcoded before this setting existed.
+     * Consumed by [com.qleex.bookings.SlotEngine.SlotSearchContext.slotStepMinutes].
+     */
+    @Column(name = "slot_step_minutes", nullable = false)
+    var slotStepMinutes: Int = 15,
+
+    /**
+     * «Тип слотов» — which candidate starts the engine enumerates. FIXED (default)
+     * = the even [slotStepMinutes] grid from the window start; PACKED = starts
+     * anchored on the ends of the bookings already in the window. Enforced by the
+     * `master_profiles_slot_type_check` CHECK (V85).
+     * Consumed by [com.qleex.bookings.SlotEngine.SlotSearchContext.slotType].
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "slot_type", nullable = false)
+    var slotType: SlotType = SlotType.FIXED,
 
     @Column(name = "avg_response_minutes")
     var avgResponseMinutes: Double? = null,

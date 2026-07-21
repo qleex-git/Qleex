@@ -1,6 +1,7 @@
 package com.qleex.bookings
 
 import com.qleex.bookings.dto.SlotDto
+import com.qleex.bookings.enums.SlotType
 import com.qleex.masters.DayAvailability
 import com.qleex.masters.ScheduleExceptionData
 import com.qleex.masters.TimeWindow
@@ -18,7 +19,14 @@ class SlotEngine(private val clock: Clock) {
     private val log = LoggerFactory.getLogger(javaClass)
 
     companion object {
-        const val SLOT_STEP_MINUTES = 15L
+        /**
+         * Grid step used when the master has not configured one (and for surfaces that
+         * cannot carry the per-master value — see [SlotSearchContext.slotStepMinutes]).
+         * Matches the `master_profiles.slot_step_minutes` column default, so an existing
+         * master's grid is byte-identical to what it was before the setting existed.
+         */
+        const val DEFAULT_SLOT_STEP_MINUTES = 15L
+
         const val MIN_LEAD_TIME_MINUTES = 30L
     }
 
@@ -43,6 +51,23 @@ class SlotEngine(private val clock: Clock) {
         // this many bookings, the day is full → no slots are offered (mirrors the create-side
         // reject). Each SlotSearchContext builder must set this from master.maxBookingsPerDay.
         val maxBookingsPerDay: Int? = null,
+        // «Шаг записи» — the offset between two candidate slot starts, in MINUTES
+        // (Long: it is multiplied into seconds below, like every other duration here).
+        // Set from MasterProfile.slotStepMinutes; defaults to the engine's historical
+        // 15-minute grid so any surface that cannot resolve the master's profile keeps
+        // today's behaviour exactly. Each working window (incl. split days and a
+        // CUSTOM_HOURS exception window) is stepped independently from its own start,
+        // so the grid is anchored on the window, never on midnight.
+        val slotStepMinutes: Long = DEFAULT_SLOT_STEP_MINUTES,
+        // «Тип слотов» — WHICH starts are enumerated inside a window. FIXED (the
+        // default) is the even grid stepped by slotStepMinutes above; PACKED anchors
+        // candidates on the ends of the bookings already in the window. Set from
+        // MasterProfile.slotType / SalonMaster.slotType. Defaults to FIXED so any
+        // surface that cannot resolve the owner keeps today's behaviour exactly.
+        // The type changes ONLY the candidate starts — buffer, lead time, the daily
+        // cap, time blocks and the DB-level anti-double-booking guard are applied to
+        // each candidate identically in both modes.
+        val slotType: SlotType = SlotType.FIXED,
     )
 
     data class BookingSlice(val startsAt: Instant, val endsAt: Instant)
@@ -61,17 +86,25 @@ class SlotEngine(private val clock: Clock) {
         ctx.maxBookingsPerDay?.let { cap -> if (dayBookings.size >= cap) return emptyList() }
         val dayBlocks = ctx.timeBlocks.filter { it.startsAt < dayEnd && it.endsAt > dayStart }
 
-        val stepSeconds = SLOT_STEP_MINUTES * 60
+        // Defensive floor: a non-positive step would spin the candidate loop forever.
+        // Validation + the DB CHECK already bound this to the allowed set.
+        val stepSeconds = maxOf(1L, ctx.slotStepMinutes) * 60
         val effectiveLeadMinutes = maxOf(MIN_LEAD_TIME_MINUTES, ctx.minLeadTimeMinutes)
         val leadTimeCutoff = ctx.now.plus(effectiveLeadMinutes, ChronoUnit.MINUTES)
         val slots = mutableListOf<SlotDto>()
 
         for (window in availability.windows) {
             val windowStart = date.atTime(window.start).atZone(ctx.zone).toInstant()
-            var candidateStart = windowStart
             val blockEnd = date.atTime(window.end).atZone(ctx.zone).toInstant()
 
-            while (!candidateStart.plusSeconds(ctx.durationSeconds).isAfter(blockEnd)) {
+            // Bookings that fall inside THIS working window. Used both to anchor the
+            // PACKED candidates and to score gaps — in both cases a booking sitting in
+            // a later, disconnected window (split-day schedule) must not participate.
+            val windowBookings = dayBookings.filter {
+                it.startsAt < blockEnd && it.endsAt > windowStart
+            }
+
+            for (candidateStart in candidateStarts(ctx, windowStart, blockEnd, windowBookings, stepSeconds)) {
                 val candidateEnd = candidateStart.plusSeconds(ctx.durationSeconds)
                 if (candidateStart >= leadTimeCutoff) {
                     val overlaps = dayBookings.any { b ->
@@ -80,13 +113,7 @@ class SlotEngine(private val clock: Clock) {
                         b.startsAt < candidateEnd && b.endsAt > candidateStart
                     }
                     if (!overlaps) {
-                        // Gap score for smart-recommendation ranking. Score the candidate
-                        // ONLY against bookings inside this working window — otherwise a
-                        // booking in a later, disconnected window (split-day schedule)
-                        // becomes a spurious "next neighbour" and inflates the gap.
-                        val windowBookings = dayBookings.filter {
-                            it.startsAt < blockEnd && it.endsAt > windowStart
-                        }
+                        // Gap score for smart-recommendation ranking.
                         val gapScore = SlotScoring.computeGapScore(
                             candidateStart, candidateEnd, windowBookings,
                             ctx.bufferSeconds, windowStart, blockEnd,
@@ -94,11 +121,51 @@ class SlotEngine(private val clock: Clock) {
                         slots.add(SlotDto(candidateStart, candidateEnd, gapScore = gapScore))
                     }
                 }
-                candidateStart = candidateStart.plusSeconds(stepSeconds)
             }
         }
 
         return slots
+    }
+
+    /**
+     * The candidate starts «тип слотов» enumerates for one working window, ascending.
+     *
+     * This is the ONLY thing [SlotType] changes. Whatever comes out here is then put
+     * through the identical lead-time / booking-overlap / buffer / time-block filter,
+     * so no mode can widen what is bookable — a mode can only propose a different set
+     * of starts to test.
+     *
+     * Every candidate is guaranteed to fit the window (`start + duration <= windowEnd`)
+     * and to start no earlier than the window.
+     */
+    private fun candidateStarts(
+        ctx: SlotSearchContext,
+        windowStart: Instant,
+        windowEnd: Instant,
+        windowBookings: List<BookingSlice>,
+        stepSeconds: Long,
+    ): List<Instant> {
+        val fits = { start: Instant ->
+            !start.isBefore(windowStart) && !start.plusSeconds(ctx.durationSeconds).isAfter(windowEnd)
+        }
+        return when (ctx.slotType) {
+            // Even grid anchored on the window start — byte-identical to the loop this
+            // replaced: same first candidate, same increment, same termination test.
+            SlotType.FIXED ->
+                generateSequence(windowStart) { it.plusSeconds(stepSeconds) }
+                    .takeWhile { !it.plusSeconds(ctx.durationSeconds).isAfter(windowEnd) }
+                    .toList()
+
+            // "Прилипание": the window start (the day has to be able to begin) plus the
+            // first legal moment after each booking already in the window. `+ buffer`
+            // because a start earlier than that would be rejected by the overlap test
+            // below anyway — anchoring on the raw end would just emit a dead candidate.
+            // No bookings yet → exactly one candidate, the window start (see [SlotType.PACKED]).
+            SlotType.PACKED -> {
+                val anchors = windowBookings.map { it.endsAt.plusSeconds(ctx.bufferSeconds) }
+                (listOf(windowStart) + anchors).filter(fits).distinct().sorted()
+            }
+        }
     }
 
     fun findFirstSlot(ctx: SlotSearchContext, from: LocalDate, lookaheadDays: Int): SlotDto? {

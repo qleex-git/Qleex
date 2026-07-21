@@ -3,6 +3,7 @@ package com.qleex.masters
 import com.qleex.TestSecurityArgumentResolver
 import com.qleex.bookings.SlotAvailabilityService
 import com.qleex.bookings.dto.SlotDto
+import com.qleex.bookings.enums.SlotType
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ErrorCode
@@ -234,6 +235,109 @@ class MasterControllerTest {
                 .content("""{"displayName":"Updated","city":"Moscow"}""")
         )
             .andExpect(status().isOk)
+    }
+
+    // --- «шаг записи»: targeted PUT /api/v1/app/masters/me/slot-step ---
+
+    @Test
+    fun `PUT slot-step returns 200 and passes the step through`() {
+        whenever(masterProfileService.updateSlotStepMinutes(any(), eq(30), anyOrNull()))
+            .thenReturn(sampleProfileDto().copy(slotStepMinutes = 30))
+
+        mockMvc.perform(
+            put("/api/v1/app/masters/me/slot-step")
+                .with(mockUser(Role.MASTER))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"slotStepMinutes":30}""")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.slotStepMinutes").value(30))
+
+        verify(masterProfileService).updateSlotStepMinutes(any(), eq(30), anyOrNull())
+    }
+
+    // --- «тип слотов» rides the same endpoint (optional, preserve-on-omit) ---
+
+    @Test
+    fun `PUT slot-step carries slotType when present and null when omitted`() {
+        whenever(masterProfileService.updateSlotStepMinutes(any(), eq(30), anyOrNull()))
+            .thenReturn(sampleProfileDto().copy(slotStepMinutes = 30, slotType = SlotType.PACKED))
+
+        mockMvc.perform(
+            put("/api/v1/app/masters/me/slot-step")
+                .with(mockUser(Role.MASTER))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"slotStepMinutes":30,"slotType":"PACKED"}""")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.slotType").value("PACKED"))
+
+        verify(masterProfileService).updateSlotStepMinutes(any(), eq(30), eq(SlotType.PACKED))
+
+        // Backward compatibility: the body shipped before the type existed still
+        // validates and reaches the service with a null type → "preserve as is".
+        mockMvc.perform(
+            put("/api/v1/app/masters/me/slot-step")
+                .with(mockUser(Role.MASTER))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"slotStepMinutes":30}""")
+        )
+            .andExpect(status().isOk)
+
+        verify(masterProfileService).updateSlotStepMinutes(any(), eq(30), eq(null))
+    }
+
+    @Test
+    fun `PUT slot-step returns 400 for an unknown slotType`() {
+        mockMvc.perform(
+            put("/api/v1/app/masters/me/slot-step")
+                .with(mockUser(Role.MASTER))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"slotStepMinutes":30,"slotType":"SPREAD"}""")
+        )
+            .andExpect(status().isBadRequest)
+
+        verify(masterProfileService, never()).updateSlotStepMinutes(any(), any(), anyOrNull())
+    }
+
+    @Test
+    fun `PUT slot-step returns 400 for a value outside the allowed set`() {
+        mockMvc.perform(
+            put("/api/v1/app/masters/me/slot-step")
+                .with(mockUser(Role.MASTER))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"slotStepMinutes":7}""")
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.errorCode").value(ErrorCode.VALIDATION_ERROR.name))
+
+        verify(masterProfileService, never()).updateSlotStepMinutes(any(), any(), anyOrNull())
+    }
+
+    @Test
+    fun `PUT slot-step returns 400 when the field is null or omitted`() {
+        // Unlike the full-replace PUT (preserve-on-omit), this endpoint exists ONLY to set
+        // the step — an absent value must be rejected, never silently ignored.
+        mockMvc.perform(
+            put("/api/v1/app/masters/me/slot-step")
+                .with(mockUser(Role.MASTER))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"slotStepMinutes":null}""")
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.errorCode").value(ErrorCode.VALIDATION_ERROR.name))
+
+        mockMvc.perform(
+            put("/api/v1/app/masters/me/slot-step")
+                .with(mockUser(Role.MASTER))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{}""")
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.errorCode").value(ErrorCode.VALIDATION_ERROR.name))
+
+        verify(masterProfileService, never()).updateSlotStepMinutes(any(), any(), anyOrNull())
     }
 
     @Test

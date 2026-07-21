@@ -5,6 +5,7 @@ import com.qleex.bookings.MasterSlotProbe
 import com.qleex.bookings.NextSlotService
 import com.qleex.bookings.SlotEngine
 import com.qleex.bookings.dto.SlotDto
+import com.qleex.bookings.enums.SlotType
 import com.qleex.common.exception.NotFoundException
 import com.qleex.location.LandmarkService
 import com.qleex.location.MasterPrivacyProjection
@@ -195,6 +196,8 @@ class MasterCatalogService(
             timezones = candidates.associate { it.getId() to it.getTimezone() },
             vacations = candidates.associate { it.getId() to (it.getVacationStart() to it.getVacationEnd()) },
             buffers = candidates.associate { it.getId() to it.getBufferMinutes() },
+            slotSteps = candidates.associate { it.getId() to it.getSlotStepMinutes() },
+            slotTypes = candidates.associate { it.getId() to SlotType.valueOf(it.getSlotType()) },
         )
         val suggestedNextDate = candidateNextSlots.entries
             .mapNotNull { (mid, instant) ->
@@ -221,6 +224,16 @@ class MasterCatalogService(
                 bufferSeconds = proj.getBufferMinutes() * 60L,
                 vacationStart = proj.getVacationStart(),
                 vacationEnd = proj.getVacationEnd(),
+                // «Шаг записи» — the master's real grid, NOT the engine default. A finer probe
+                // grid is not merely "more generous": it enumerates candidate starts that do not
+                // exist on the master's grid (a booking only blocks the candidates it overlaps),
+                // so a 15-min probe can report "free today" for a 60-min-step master who has
+                // nothing bookable → false positive on the catalog card.
+                slotStepMinutes = proj.getSlotStepMinutes().toLong(),
+                // …and the type, for the same reason: on PACKED the master's real grid is
+                // "window start + the end of each existing booking", so a FIXED probe would
+                // enumerate mid-window starts that the profile page never offers.
+                slotType = SlotType.valueOf(proj.getSlotType()),
                 // TODO feature #13 — catalog availability does not yet honour the daily cap; the
                 // MasterSearchProjection would need getMaxBookingsPerDay()+getProfileType() (effective
                 // = individual-only). Deferred (forward-looking surface); /slots + write-guard backstop.
@@ -460,6 +473,8 @@ class MasterCatalogService(
             timezones = projections.associate { it.getId() to it.getTimezone() },
             vacations = projections.associate { it.getId() to (it.getVacationStart() to it.getVacationEnd()) },
             buffers = projections.associate { it.getId() to it.getBufferMinutes() },
+            slotSteps = projections.associate { it.getId() to it.getSlotStepMinutes() },
+            slotTypes = projections.associate { it.getId() to SlotType.valueOf(it.getSlotType()) },
         )
 
         val today = LocalDate.now(clock)

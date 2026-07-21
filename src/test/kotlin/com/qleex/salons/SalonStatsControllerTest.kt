@@ -4,6 +4,7 @@ import com.qleex.TestSecurityArgumentResolver
 import com.qleex.analytics.QueryGuardrailProperties
 import com.qleex.analytics.dto.AnalyticsResponseMeta
 import com.qleex.bookings.SlotAvailabilityService
+import com.qleex.bookings.enums.SlotType
 import com.qleex.common.exception.NotFoundException
 import com.qleex.mockUser
 import com.qleex.salons.dto.SalonDashboardDto
@@ -107,6 +108,8 @@ class SalonStatsControllerTest {
         services = emptyList(),
         createdAt = Instant.parse("2025-01-01T00:00:00Z"),
         bufferMinutes = 0,
+        slotStepMinutes = 15,
+        slotType = SlotType.FIXED,
         vacationStart = null,
         vacationEnd = null,
         onVacation = false,

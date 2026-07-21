@@ -1,9 +1,11 @@
 package com.qleex.salons
 
 import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.enums.SlotType
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
+import com.qleex.common.validation.ALLOWED_SLOT_STEP_MINUTES
 import com.qleex.masters.dto.CreateScheduleExceptionDto
 import com.qleex.masters.dto.CreateTimeBlockDto
 import com.qleex.masters.dto.ScheduleExceptionDto
@@ -156,6 +158,34 @@ class SalonMasterScheduleService(
             throw BusinessRuleException("Буфер должен быть от 0 до 120 минут")
         }
         sm.bufferMinutes = bufferMinutes
+        sm.updatedAt = Instant.now(clock)
+        salonMasterRepository.save(sm)
+        return buildDto(sm)
+    }
+
+    // ── «Сетка записи»: шаг + тип слотов ────────────────────────────────────
+
+    /**
+     * Targeted update of ONE salon master's slot grid — «шаг записи» and, optionally,
+     * «тип слотов». Mirrors [setBuffer]: touches only these two columns, never the
+     * schedule/services/vacation of the master.
+     *
+     * The step is deliberately per salon master rather than inherited from the salon
+     * owner's profile — see the KDoc on [com.qleex.salons.entity.SalonMaster.slotStepMinutes].
+     *
+     * `slotType == null` means "field omitted" → preserve, which is what keeps the
+     * pre-type request body valid.
+     */
+    @Transactional
+    fun setSlotStep(user: User, smId: UUID, slotStepMinutes: Int, slotType: SlotType? = null): SalonMasterDto {
+        val sm = loadOwnedSalonMaster(user, smId)
+        // Backstop for callers that bypass @ValidSlotStep on the DTO; the DB CHECK
+        // salon_masters_slot_step_minutes_check (V84) is the last line of defence.
+        if (slotStepMinutes !in ALLOWED_SLOT_STEP_MINUTES) {
+            throw BusinessRuleException("Шаг записи должен быть одним из: 5, 10, 15, 20, 30, 60 минут")
+        }
+        sm.slotStepMinutes = slotStepMinutes
+        if (slotType != null) sm.slotType = slotType
         sm.updatedAt = Instant.now(clock)
         salonMasterRepository.save(sm)
         return buildDto(sm)

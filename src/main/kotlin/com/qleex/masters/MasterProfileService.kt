@@ -3,6 +3,7 @@ package com.qleex.masters
 import com.qleex.auth.AccountContext
 import com.qleex.bookings.enums.BookingSource
 import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.enums.SlotType
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.config.CityRecord
 import com.qleex.common.config.CityRegistry
@@ -11,6 +12,7 @@ import com.qleex.common.config.CommissionProperties
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.response.ErrorCode
+import com.qleex.common.validation.ALLOWED_SLOT_STEP_MINUTES
 import com.qleex.masters.dto.FeeStatusDto
 import com.qleex.masters.dto.MasterProfileDto
 import com.qleex.masters.dto.MasterScheduleDto
@@ -211,6 +213,8 @@ class MasterProfileService(
                 minAdvanceMinutes = dto.minAdvanceMinutes ?: 120,
                 maxAdvanceDays = dto.maxAdvanceDays ?: 90,
                 maxBookingsPerDay = dto.maxBookingsPerDay?.takeIf { it > 0 }, // 0 = no limit → NULL
+                slotStepMinutes = dto.slotStepMinutes ?: 15, // «шаг записи»; 15 = legacy engine grid
+                slotType = dto.slotType ?: SlotType.FIXED, // «тип слотов»; FIXED = legacy behaviour
                 profileType = effectiveProfileType,
                 feePromotionEndsAt = Instant.now(clock)
                     .plus(Duration.ofDays(commissionProperties.promoDays)),
@@ -307,6 +311,11 @@ class MasterProfileService(
         if (dto.maxAdvanceDays != null) profile.maxAdvanceDays = dto.maxAdvanceDays
         // feature #13 — preserve-on-omit; 0 = "no limit" → NULL (sentinel, like serviceRadiusKm).
         if (dto.maxBookingsPerDay != null) profile.maxBookingsPerDay = dto.maxBookingsPerDay.takeIf { it > 0 }
+        // «Шаг записи» — preserve-on-omit; the allowed set is enforced by @ValidSlotStep on the DTO
+        // and, as a backstop, by the master_profiles_slot_step_minutes_check CHECK (V83).
+        if (dto.slotStepMinutes != null) profile.slotStepMinutes = dto.slotStepMinutes
+        // «Тип слотов» — preserve-on-omit, same contract as the step above.
+        if (dto.slotType != null) profile.slotType = dto.slotType
         val addressBeforeGeo = profile.address
         applyGeoFields(profile, dto)
         // Geocode only when the address actually CHANGED this save (and no coords
@@ -374,6 +383,33 @@ class MasterProfileService(
         val profile = masterProfileRepository.findByUserId(user.id!!)
             ?: throw NotFoundException("Профиль мастера не найден")
         profile.maxBookingsPerDay = maxBookingsPerDay.takeIf { it > 0 } // 0 = no limit → NULL
+        profile.updatedAt = Instant.now(clock)
+        masterProfileRepository.save(profile)
+        return buildProfileDto(profile)
+    }
+
+    /**
+     * Targeted update of «шаг записи» (slot cadence) ONLY. Like [updateBufferMinutes],
+     * never touches address/geo/socials/specialization — the schedule page's step control
+     * must not clobber the rest of the profile, which is exactly what the old
+     * partial-DTO-through-the-full-replace-PUT approach did. Invalidates the slot/catalog
+     * caches so the new cadence shows up immediately on the public availability surfaces.
+     */
+    @Transactional
+    @CacheEvict(value = ["masters-list", "master-profile", "master-profile-slug", "any-master-slots"], allEntries = true)
+    fun updateSlotStepMinutes(user: User, slotStepMinutes: Int, slotType: SlotType? = null): MasterProfileDto {
+        // Backstop for callers that bypass @ValidSlotStep on the DTO; the DB CHECK
+        // master_profiles_slot_step_minutes_check (V83) is the last line of defence.
+        if (slotStepMinutes !in ALLOWED_SLOT_STEP_MINUTES) {
+            throw BusinessRuleException("Шаг записи должен быть одним из: 5, 10, 15, 20, 30, 60 минут")
+        }
+        val profile = masterProfileRepository.findByUserId(user.id!!)
+            ?: throw NotFoundException("Профиль мастера не найден")
+        profile.slotStepMinutes = slotStepMinutes
+        // «Тип слотов» rides on the same endpoint: step and type are one control group
+        // («сетка записи»). null = field omitted → preserve, which keeps the pre-type
+        // request body `{"slotStepMinutes":N}` valid and inert on the type.
+        if (slotType != null) profile.slotType = slotType
         profile.updatedAt = Instant.now(clock)
         masterProfileRepository.save(profile)
         return buildProfileDto(profile)

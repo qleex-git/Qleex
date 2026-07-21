@@ -158,6 +158,8 @@ class MasterProfileServiceTest {
         on { getFavoritesCount() } doReturn 0
         on { getTimezone() } doReturn "UTC"
         on { getBufferMinutes() } doReturn 0
+        on { getSlotStepMinutes() } doReturn 15
+        on { getSlotType() } doReturn "FIXED"
         on { getDistanceMeters() } doReturn distanceMeters
         on { getAvgResponseMinutes() } doReturn null
         on { getLastActiveAt() } doReturn null
@@ -927,6 +929,57 @@ class MasterProfileServiceTest {
         val user = testUser(id = userId, role = Role.MASTER)
         assertThrows(BusinessRuleException::class.java) { service.updateMaxBookingsPerDay(user, 51) }
         assertThrows(BusinessRuleException::class.java) { service.updateMaxBookingsPerDay(user, -1) }
+    }
+
+    // --- «шаг записи»: updateSlotStepMinutes (targeted, no clobber) ---
+
+    @Test
+    fun `updateSlotStepMinutes sets the step and preserves address, geo, socials and tags`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user).apply {
+            address = "Москва, ул. Тверская, д. 7"
+            latitude = 55.76; longitude = 37.60
+            geoSource = com.qleex.masters.enums.GeoSource.GEOCODER
+            socialInstagram = "myhandle"
+            socialTelegram = "mytg"
+            specializationTags = listOf("маникюр", "педикюр")
+            slotStepMinutes = 15
+        }
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
+
+        val result = service.updateSlotStepMinutes(user, 30)
+
+        assertEquals(30, profile.slotStepMinutes)
+        assertEquals(30, result.slotStepMinutes)
+        // The whole reason this endpoint exists — the schedule page must not clobber these.
+        assertEquals("Москва, ул. Тверская, д. 7", profile.address)
+        assertEquals(55.76, profile.latitude)
+        assertEquals(37.60, profile.longitude)
+        assertEquals(com.qleex.masters.enums.GeoSource.GEOCODER, profile.geoSource)
+        assertEquals("myhandle", profile.socialInstagram)
+        assertEquals("mytg", profile.socialTelegram)
+        assertEquals(listOf("маникюр", "педикюр"), profile.specializationTags)
+    }
+
+    @Test
+    fun `updateSlotStepMinutes rejects a step outside the allowed set`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        assertThrows(BusinessRuleException::class.java) { service.updateSlotStepMinutes(user, 7) }
+        assertThrows(BusinessRuleException::class.java) { service.updateSlotStepMinutes(user, 0) }
+        assertThrows(BusinessRuleException::class.java) { service.updateSlotStepMinutes(user, 90) }
+    }
+
+    @Test
+    fun `updateSlotStepMinutes throws NotFoundException when no profile`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(null)
+        assertThrows(NotFoundException::class.java) { service.updateSlotStepMinutes(user, 15) }
     }
 
     // --- displayName is the single source of truth for the account name ---
@@ -2654,5 +2707,53 @@ class MasterProfileServiceTest {
 
         assertEquals("PAUSED", dto.moderationStatus)
         assertEquals("temporary hide", dto.moderationReasonNote)
+    }
+
+    // --- «Шаг записи» (slotStepMinutes) ---------------------------------------
+
+    @Test
+    fun `updateProfile writes slotStepMinutes and preserves it when the field is omitted`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        assertEquals(15, profile.slotStepMinutes, "default step must stay the legacy 15-minute grid")
+
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
+
+        val set60 = service.updateProfile(
+            user,
+            UpsertMasterProfileDto(displayName = "Test Master", city = "Москва", slotStepMinutes = 60),
+        )
+        assertEquals(60, profile.slotStepMinutes)
+        assertEquals(60, set60.slotStepMinutes, "the master's own profile DTO must expose the step")
+
+        // Preserve-on-omit: a partial PUT without the field must not reset the master's cadence.
+        service.updateProfile(user, UpsertMasterProfileDto(displayName = "Test Master", city = "Москва"))
+        assertEquals(60, profile.slotStepMinutes)
+    }
+
+    @Test
+    fun `slotStepMinutes is rejected at the validation layer unless it is one of 5-10-15-20-30-60`() {
+        jakarta.validation.Validation.buildDefaultValidatorFactory().use { factory ->
+            val validator = factory.validator
+            // validateValue (not validate) so the probe stays scoped to this one property —
+            // the DTO's avatarUrl constraint needs a Spring-injected validator.
+            fun violations(step: Int?) =
+                validator.validateValue(UpsertMasterProfileDto::class.java, "slotStepMinutes", step)
+
+            // Allowed set + omitted (null → preserve-on-omit) pass.
+            for (ok in listOf(null, 5, 10, 15, 20, 30, 60)) {
+                assertTrue(violations(ok).isEmpty(), "step $ok must be accepted")
+            }
+            // Out-of-range / off-grid values are rejected.
+            for (bad in listOf(0, -15, 7, 45, 90, 1440)) {
+                assertFalse(violations(bad).isEmpty(), "step $bad must be rejected by @ValidSlotStep")
+            }
+        }
     }
 }

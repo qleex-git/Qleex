@@ -21,6 +21,16 @@ interface MasterSearchProjection {
     fun getFavoritesCount(): Int
     fun getTimezone(): String
     fun getBufferMinutes(): Int
+
+    /** «Шаг записи» in minutes (master_profiles.slot_step_minutes, NOT NULL, default 15).
+     *  Feeds the catalog availability probe so it computes the master's real slot grid. */
+    fun getSlotStepMinutes(): Int
+
+    /** «Тип слотов» (master_profiles.slot_type, TEXT NOT NULL, default 'FIXED') as the raw
+     *  enum name. Feeds the catalog availability probe alongside [getSlotStepMinutes] —
+     *  both must match the master's real configuration or the probe enumerates starts the
+     *  master's own /slots never offers. */
+    fun getSlotType(): String
     fun getLatitude(): Double?
     fun getLongitude(): Double?
     fun getDistanceMeters(): Double?

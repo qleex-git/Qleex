@@ -1,6 +1,7 @@
 package com.qleex.bookings
 
 import com.qleex.bookings.dto.SlotDto
+import com.qleex.bookings.enums.SlotType
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.masters.RecurringBreakExpander
 import com.qleex.masters.TimeWindow
@@ -31,6 +32,14 @@ data class MasterSlotProbe(
     val vacationEnd: LocalDate?,
     // feature #13 — daily cap (= master.effectiveDailyBookingCap; null = unlimited/salon/not-set).
     val maxBookingsPerDay: Int? = null,
+    // «Шаг записи» in minutes (= master.slotStepMinutes). Defaults to the engine's
+    // 15-minute grid for callers that only have a projection without the column.
+    val slotStepMinutes: Long = SlotEngine.DEFAULT_SLOT_STEP_MINUTES,
+    // «Тип слотов» (= master.slotType). Defaults to FIXED — the historical grid — for
+    // callers that only have a projection without the column. Must travel with the step:
+    // a probe on the wrong TYPE invents starts the master's real grid never offers,
+    // exactly like a probe on the wrong step does.
+    val slotType: SlotType = SlotType.FIXED,
 )
 
 /**
@@ -111,6 +120,8 @@ class BatchSlotAvailabilityService(
                 timeBlocks = blocks.map { SlotEngine.TimeBlockSlice(it.startsAt, it.endsAt) } +
                     (breakSlicesByMaster[mid] ?: emptyList()),
                 maxBookingsPerDay = probe.maxBookingsPerDay,
+                slotStepMinutes = probe.slotStepMinutes,
+                slotType = probe.slotType,
             )
 
             mid to slotEngine.findSlotsForDay(ctx, date)

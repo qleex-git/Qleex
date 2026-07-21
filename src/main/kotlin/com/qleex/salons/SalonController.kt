@@ -40,6 +40,7 @@ import com.qleex.salons.dto.SalonServiceBreakdownDto
 import com.qleex.salons.dto.SalonServiceDto
 import com.qleex.salons.dto.SalonServiceOfferingDto
 import com.qleex.salons.dto.SetBufferDto
+import com.qleex.salons.dto.SetSalonMasterSlotStepDto
 import com.qleex.salons.dto.SetSalonMasterVacationResultDto
 import com.qleex.salons.dto.SlotSortMode
 import com.qleex.salons.dto.UpdateSalonDto
@@ -504,6 +505,25 @@ class SalonController(
         @Valid @RequestBody dto: SetBufferDto,
     ): ResponseEntity<ApiResponse<SalonMasterDto>> =
         ResponseEntity.ok(ApiResponse.success(salonMasterScheduleService.setBuffer(user, id, dto.bufferMinutes)))
+
+    /**
+     * Targeted «сетка записи» update for one salon master: «шаг записи» (required)
+     * and «тип слотов» (optional, preserve-on-omit). Salon counterpart of
+     * PUT /app/masters/me/slot-step, shaped like the /buffer sibling above because
+     * salon masters are always edited one setting at a time from the team page.
+     */
+    @PutMapping("/api/v1/app/salons/me/salon-masters/{id}/slot-step")
+    @PreAuthorize("hasRole('MASTER')")
+    fun setSalonMasterSlotStep(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: SetSalonMasterSlotStepDto,
+    ): ResponseEntity<ApiResponse<SalonMasterDto>> =
+        ResponseEntity.ok(
+            ApiResponse.success(
+                salonMasterScheduleService.setSlotStep(user, id, dto.slotStepMinutes!!, dto.slotType),
+            ),
+        )
 
     @GetMapping("/api/v1/app/salons/me/salon-masters/{id}/time-blocks")
     @PreAuthorize("hasRole('MASTER')")

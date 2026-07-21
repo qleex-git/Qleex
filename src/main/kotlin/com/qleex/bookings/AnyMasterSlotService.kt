@@ -140,6 +140,8 @@ class AnyMasterSlotService(
                     vacationStart = master.vacationStart,
                     vacationEnd = master.vacationEnd,
                     maxBookingsPerDay = master.effectiveDailyBookingCap, // feature #13
+                    slotStepMinutes = master.slotStepMinutes.toLong(), // «шаг записи»
+                    slotType = master.slotType, // «тип слотов»
                 )
             )
         }

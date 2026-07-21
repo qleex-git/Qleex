@@ -291,6 +291,14 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
             mp.favorites_count AS "favoritesCount",
             mp.timezone AS "timezone",
             mp.buffer_minutes AS "bufferMinutes",
+            -- «Шаг записи»: the catalog availability probe MUST run the same grid the
+            -- master's own /slots does, else a finer default grid finds candidate starts
+            -- that do not exist on the master's real grid → "free today" in the catalog,
+            -- nothing bookable on the profile. Same table, no extra join/row.
+            mp.slot_step_minutes AS "slotStepMinutes",
+            -- «Тип слотов»: same reason as the step above — the probe must enumerate the
+            -- master's real candidate starts, not the engine default set.
+            mp.slot_type AS "slotType",
             mp.avg_response_minutes AS "avgResponseMinutes",
             mp.chat_response_avg_minutes AS "chatResponseAvgMinutes",
             mp.chat_response_count AS "chatResponseCount",

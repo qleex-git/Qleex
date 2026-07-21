@@ -80,6 +80,8 @@ class RescheduleSuggestionService(
             // when the current day is itself at cap (you'd move to another day anyway); the write-side
             // reject does the exact within-day net-zero check via excludeBookingId.
             maxBookingsPerDay = master.effectiveDailyBookingCap,
+            slotStepMinutes = master.slotStepMinutes.toLong(), // «шаг записи»
+            slotType = master.slotType, // «тип слотов»
         )
 
         val suggestions = mutableListOf<SlotDto>()

@@ -3,8 +3,10 @@ package com.qleex.salons
 import com.qleex.TestSecurityArgumentResolver
 import com.qleex.analytics.QueryGuardrailProperties
 import com.qleex.bookings.SlotAvailabilityService
+import com.qleex.bookings.enums.SlotType
 import com.qleex.mockUser
 import com.qleex.salons.dto.SalonDto
+import com.qleex.salons.dto.SalonMasterDto
 import com.qleex.security.JwtAuthFilter
 import com.qleex.security.JwtService
 import com.qleex.security.RateLimitFilter
@@ -186,5 +188,76 @@ class SalonControllerTest {
             .andExpect(jsonPath("$.success").value(true))
 
         verify(salonService).removeMaster(any(), eq(masterId))
+    }
+
+    // --- «сетка записи» for a salon master: PUT .../salon-masters/{id}/slot-step ---
+
+    private fun sampleSalonMasterDto(step: Int, type: SlotType) = SalonMasterDto(
+        id = masterId,
+        displayName = "Анна",
+        avatarUrl = null,
+        bio = null,
+        sortOrder = 0,
+        bufferMinutes = 0,
+        slotStepMinutes = step,
+        slotType = type,
+        vacationStart = null,
+        vacationEnd = null,
+        onVacation = false,
+        schedule = emptyList(),
+        services = emptyList(),
+        rating = null,
+        reviewCount = 0,
+        createdAt = Instant.parse("2025-01-01T00:00:00Z"),
+    )
+
+    @Test
+    fun `PUT salon-master slot-step sets the step and the optional type`() {
+        whenever(salonMasterScheduleService.setSlotStep(any(), eq(masterId), eq(30), anyOrNull()))
+            .thenReturn(sampleSalonMasterDto(30, SlotType.PACKED))
+
+        mockMvc.perform(
+            put("/api/v1/app/salons/me/salon-masters/$masterId/slot-step")
+                .with(mockUser(Role.MASTER))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"slotStepMinutes":30,"slotType":"PACKED"}""")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.slotStepMinutes").value(30))
+            .andExpect(jsonPath("$.data.slotType").value("PACKED"))
+
+        verify(salonMasterScheduleService).setSlotStep(any(), eq(masterId), eq(30), eq(SlotType.PACKED))
+    }
+
+    @Test
+    fun `PUT salon-master slot-step keeps the pre-type body valid and leaves the type alone`() {
+        whenever(salonMasterScheduleService.setSlotStep(any(), eq(masterId), eq(60), anyOrNull()))
+            .thenReturn(sampleSalonMasterDto(60, SlotType.FIXED))
+
+        mockMvc.perform(
+            put("/api/v1/app/salons/me/salon-masters/$masterId/slot-step")
+                .with(mockUser(Role.MASTER))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"slotStepMinutes":60}""")
+        )
+            .andExpect(status().isOk)
+
+        // null type reaches the service = "preserve as is".
+        verify(salonMasterScheduleService).setSlotStep(any(), eq(masterId), eq(60), eq(null))
+    }
+
+    @Test
+    fun `PUT salon-master slot-step rejects an off-grid step and an unknown type`() {
+        for (body in listOf("""{"slotStepMinutes":7}""", """{}""", """{"slotStepMinutes":30,"slotType":"SPREAD"}""")) {
+            mockMvc.perform(
+                put("/api/v1/app/salons/me/salon-masters/$masterId/slot-step")
+                    .with(mockUser(Role.MASTER))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(body)
+            )
+                .andExpect(status().isBadRequest)
+        }
+
+        verify(salonMasterScheduleService, never()).setSlotStep(any(), any(), any(), anyOrNull())
     }
 }

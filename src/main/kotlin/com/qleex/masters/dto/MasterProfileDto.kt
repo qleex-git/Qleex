@@ -1,6 +1,7 @@
 package com.qleex.masters.dto
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.qleex.bookings.enums.SlotType
 import com.qleex.location.MasterLocationView
 import com.qleex.masters.MasterBadgeService
 import com.qleex.masters.entity.MasterProfile
@@ -68,6 +69,20 @@ data class MasterProfileDto(
      * see a full day as having no slots (the slot engine hides them), not "this master caps at N".
      */
     val maxBookingsPerDay: Int? = null,
+    /**
+     * «Шаг записи» in minutes (5/10/15/20/30/60; 15 = default). Master-facing
+     * setting only — NULL on the public (generalized) view: clients consume the
+     * already-computed slot list, so the cadence behind it is not their business
+     * (same masking rule as [maxBookingsPerDay]).
+     */
+    val slotStepMinutes: Int? = null,
+    /**
+     * «Тип слотов» — FIXED (even grid, the default) or PACKED (starts hug existing
+     * bookings). Master-facing setting only — NULL on the public (generalized) view
+     * for the same reason as [slotStepMinutes]: clients consume the already-computed
+     * slot list, not the rule that produced it.
+     */
+    val slotType: SlotType? = null,
     val avgResponseMinutes: Double? = null,
     val chatResponseMinutes: Double? = null,
     val lastActiveAt: Instant? = null,
@@ -189,6 +204,10 @@ data class MasterProfileDto(
             maxAdvanceDays = profile.maxAdvanceDays,
             // Master-view-only (like moderationStatus): never leak the capacity cap to clients.
             maxBookingsPerDay = if (locationOverride != null) null else profile.maxBookingsPerDay,
+            // Master-view-only, like the cap above.
+            slotStepMinutes = if (locationOverride != null) null else profile.slotStepMinutes,
+            // Master-view-only, like the step above.
+            slotType = if (locationOverride != null) null else profile.slotType,
             avgResponseMinutes = profile.avgResponseMinutes,
             chatResponseMinutes = MasterProfileSummaryDto.gatedChatResponse(profile.chatResponseAvgMinutes, profile.chatResponseCount),
             lastActiveAt = profile.lastActiveAt,

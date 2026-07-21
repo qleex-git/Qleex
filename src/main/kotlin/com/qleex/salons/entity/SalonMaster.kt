@@ -1,7 +1,10 @@
 package com.qleex.salons.entity
 
+import com.qleex.bookings.enums.SlotType
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
 import jakarta.persistence.FetchType
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
@@ -34,6 +37,27 @@ class SalonMaster(
 
     @Column(name = "buffer_minutes", nullable = false)
     var bufferMinutes: Int = 0,
+
+    /**
+     * «Шаг записи» — offset between two candidate free slots, in MINUTES.
+     * Allowed: 5 / 10 / 15 / 20 / 30 / 60 (`salon_masters_slot_step_minutes_check`, V84).
+     * Deliberately NOT inherited from the salon owner's `MasterProfile.slotStepMinutes`:
+     * a salon master keeps their own schedule, buffer and vacation, so imposing the
+     * owner's cadence on the whole team would fragment everybody else's calendar.
+     * Default 15 = the engine grid the salon path used before this column existed.
+     */
+    @Column(name = "slot_step_minutes", nullable = false)
+    var slotStepMinutes: Int = 15,
+
+    /**
+     * «Тип слотов» — which candidate starts are enumerated. FIXED (default) = the
+     * even [slotStepMinutes] grid; PACKED = starts anchored on the ends of the
+     * bookings already in the window. `salon_masters_slot_type_check` (V85).
+     * Per salon master for the same reason as [slotStepMinutes].
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "slot_type", nullable = false)
+    var slotType: SlotType = SlotType.FIXED,
 
     @Column(name = "vacation_start")
     var vacationStart: LocalDate? = null,

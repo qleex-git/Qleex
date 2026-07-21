@@ -21,6 +21,7 @@ import com.qleex.users.enums.UserStatus
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -196,7 +197,7 @@ class MasterCatalogPrivacyTest {
         ).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(any())).thenReturn(emptyList())
         whenever(intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
-        whenever(nextSlotService.findNextSlotBatch(any(), any(), any(), any(), any())).thenReturn(emptyMap())
+        whenever(nextSlotService.findNextSlotBatch(any(), any(), any(), any(), any(), any(), any())).thenReturn(emptyMap())
 
         val filters = com.qleex.masters.dto.MasterCatalogFilters.from(
             city = null, salonId = null, q = null,
@@ -237,7 +238,7 @@ class MasterCatalogPrivacyTest {
         ).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(any())).thenReturn(emptyList())
         whenever(intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
-        whenever(nextSlotService.findNextSlotBatch(any(), any(), any(), any(), any())).thenReturn(emptyMap())
+        whenever(nextSlotService.findNextSlotBatch(any(), any(), any(), any(), any(), any(), any())).thenReturn(emptyMap())
 
         val filters = com.qleex.masters.dto.MasterCatalogFilters.from(
             city = null, salonId = null, q = null,
@@ -253,6 +254,37 @@ class MasterCatalogPrivacyTest {
         assertEquals(55.7650421, row.latitude!!, 0.00001)
         assertEquals(37.6050987, row.longitude!!, 0.00001)
         assertFalse(row.shortAddress == null || row.shortAddress == "")
+    }
+
+    @Test
+    fun `MasterProfileDto nulls the master-only settings on the public generalized view`() {
+        val profile = generalizedProfile().apply {
+            slotStepMinutes = 60
+            maxBookingsPerDay = 4
+        }
+
+        // Owner / master-cabinet view (no locationOverride) — settings are visible.
+        val own = MasterProfileDto.from(profile, emptyList(), emptyList(), emptyList())
+        assertEquals(60, own.slotStepMinutes)
+        assertEquals(4, own.maxBookingsPerDay)
+
+        // Public (generalized) view — the same masking rule as maxBookingsPerDay:
+        // a client consumes computed slots, never the master's capacity settings.
+        val masked = MasterProfileDto.from(
+            profile, emptyList(), emptyList(), emptyList(),
+            locationOverride = com.qleex.location.MasterLocationView(
+                address = null,
+                shortAddress = "Тверская",
+                latitude = 55.765,
+                longitude = 37.605,
+                landmark = "Рядом с м. Тверская",
+                accessNotes = null,
+                precisionLevel = PrecisionLevel.GENERALIZED,
+                isMasked = true,
+            ),
+        )
+        assertNull(masked.slotStepMinutes, "slotStepMinutes must never leak on the public view")
+        assertNull(masked.maxBookingsPerDay)
     }
 
     private fun stubProjection(
@@ -277,6 +309,8 @@ class MasterCatalogPrivacyTest {
         override fun getFavoritesCount() = 0
         override fun getTimezone() = "Europe/Moscow"
         override fun getBufferMinutes() = 0
+        override fun getSlotStepMinutes() = 15
+        override fun getSlotType() = "FIXED"
         override fun getLatitude() = lat
         override fun getLongitude() = lng
         override fun getDistanceMeters() = null

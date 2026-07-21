@@ -1,5 +1,6 @@
 package com.qleex.salons.dto
 
+import com.qleex.bookings.enums.SlotType
 import com.qleex.salons.entity.SalonMaster
 import com.qleex.salons.entity.SalonMasterSchedule
 import com.qleex.salons.entity.SalonMasterService
@@ -14,6 +15,21 @@ data class SalonMasterDto(
     val bio: String?,
     val sortOrder: Int,
     val bufferMinutes: Int,
+    /**
+     * «Шаг записи» in minutes (5/10/15/20/30/60; 15 = default) and «тип слотов»
+     * (FIXED / PACKED) for this salon master's own calendar.
+     *
+     * NOT masked on the public view, unlike [com.qleex.masters.dto.MasterProfileDto.slotStepMinutes]:
+     * this DTO has no public/private split at all — `listPublicMasters` returns the
+     * very same instances as the owner-facing list, and the neighbouring scheduling
+     * setting [bufferMinutes] has always been public here. Introducing a mask for
+     * one field alone would leave the genuinely sensitive neighbour exposed while
+     * pretending the surface is guarded. Neither value reveals capacity (that is
+     * `maxBookingsPerDay`, which salon masters do not have) — only the cadence
+     * behind an already-public slot list.
+     */
+    val slotStepMinutes: Int,
+    val slotType: SlotType,
     val vacationStart: LocalDate?,
     val vacationEnd: LocalDate?,
     val onVacation: Boolean,
@@ -45,6 +61,8 @@ data class SalonMasterDto(
             bio = master.bio,
             sortOrder = master.sortOrder,
             bufferMinutes = master.bufferMinutes,
+            slotStepMinutes = master.slotStepMinutes,
+            slotType = master.slotType,
             vacationStart = master.vacationStart,
             vacationEnd = master.vacationEnd,
             onVacation = master.vacationStart != null && master.vacationEnd != null &&

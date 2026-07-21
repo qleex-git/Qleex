@@ -2,6 +2,7 @@ package com.qleex.bookings
 
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
+import com.qleex.bookings.enums.SlotType
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.masters.entity.MasterProfile
@@ -322,6 +323,8 @@ class NextSlotServiceTest {
                 masterId2 to (null to null),
             ),
             buffers = mapOf(masterId to 0, masterId2 to 0),
+            slotSteps = mapOf(masterId to 15, masterId2 to 15),
+            slotTypes = mapOf(masterId to SlotType.FIXED, masterId2 to SlotType.FIXED),
         )
 
         assertNotNull(result[masterId])

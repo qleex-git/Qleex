@@ -102,7 +102,7 @@ class MasterCatalogAvailabilityTest {
         whenever(intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
         whenever(exceptionRepository.findAllByMasterIdInAndExceptionDateBetween(any(), any(), any())).thenReturn(emptyList())
         whenever(timeBlockRepository.findOverlappingRange(any<List<UUID>>(), any(), any())).thenReturn(emptyList())
-        whenever(nextSlotService.findNextSlotBatch(any(), any(), any(), any(), any())).thenReturn(emptyMap())
+        whenever(nextSlotService.findNextSlotBatch(any(), any(), any(), any(), any(), any(), any())).thenReturn(emptyMap())
     }
 
     private fun setId(entity: Any, id: UUID) {
@@ -159,6 +159,8 @@ class MasterCatalogAvailabilityTest {
         override fun getFavoritesCount() = 0
         override fun getTimezone() = "UTC"
         override fun getBufferMinutes() = 0
+        override fun getSlotStepMinutes() = 15
+        override fun getSlotType() = "FIXED"
         override fun getLatitude(): Double? = null
         override fun getLongitude(): Double? = null
         override fun getDistanceMeters(): Double? = null
@@ -252,7 +254,7 @@ class MasterCatalogAvailabilityTest {
         whenever(scheduleRepository.findAllByMasterIdIn(any()))
             .thenReturn(listOf(schedule(p1, LocalTime.of(9, 0), LocalTime.of(11, 0))))
         // Candidate's next free slot is two days out.
-        whenever(nextSlotService.findNextSlotBatch(any(), any(), any(), any(), any()))
+        whenever(nextSlotService.findNextSlotBatch(any(), any(), any(), any(), any(), any(), any()))
             .thenReturn(mapOf(masterId1 to Instant.parse("2026-03-18T10:00:00Z")))
 
         val result = service.listMastersByAvailability(filters(timesOfDay = EnumSet.of(TimeOfDay.EVENING)), 0, 20)
@@ -272,7 +274,7 @@ class MasterCatalogAvailabilityTest {
             .thenReturn(listOf(schedule(p1)))
         // Next slot (2026-03-18) is BEFORE the requested date (2026-03-20) → not a
         // forward suggestion, so the escape hatch must stay empty.
-        whenever(nextSlotService.findNextSlotBatch(any(), any(), any(), any(), any()))
+        whenever(nextSlotService.findNextSlotBatch(any(), any(), any(), any(), any(), any(), any()))
             .thenReturn(mapOf(masterId1 to Instant.parse("2026-03-18T10:00:00Z")))
 
         val friday = LocalDate.of(2026, 3, 20)

@@ -440,6 +440,207 @@ class FlywayMigrationIntegrationTest {
         )
     }
 
+    // ── V83 master_profiles.slot_step_minutes («шаг записи») ─────────────
+
+    @Test
+    fun `V83 adds slot_step_minutes NOT NULL default 15 with a CHECK on the allowed steps`() {
+        val meta = mutableMapOf<String, String?>()
+        connection.prepareStatement(
+            """
+            SELECT is_nullable, column_default, data_type
+              FROM information_schema.columns
+             WHERE table_name = 'master_profiles' AND column_name = 'slot_step_minutes'
+            """.trimIndent(),
+        ).use { stmt ->
+            stmt.executeQuery().use { rs ->
+                assertTrue(rs.next(), "master_profiles.slot_step_minutes column missing")
+                meta["is_nullable"] = rs.getString("is_nullable")
+                meta["column_default"] = rs.getString("column_default")
+                meta["data_type"] = rs.getString("data_type")
+            }
+        }
+        assertTrue(meta["is_nullable"] == "NO", "slot_step_minutes must be NOT NULL, got ${meta["is_nullable"]}")
+        assertTrue(meta["data_type"] == "integer", "slot_step_minutes must be integer, got ${meta["data_type"]}")
+        assertTrue(
+            meta["column_default"]?.startsWith("15") == true,
+            "default must be 15 (the legacy engine grid), got ${meta["column_default"]}",
+        )
+
+        val def = constraintDef("master_profiles_slot_step_minutes_check")
+        assertTrue(def != null, "master_profiles_slot_step_minutes_check constraint missing")
+        for (allowed in listOf("5", "10", "15", "20", "30", "60")) {
+            assertTrue(def!!.contains(allowed), "CHECK must permit $allowed: $def")
+        }
+
+        // Added NOT VALID then VALIDATEd (lock-cheap shape) — the end state must still be
+        // a validated constraint, otherwise pre-existing rows would go unchecked.
+        val validated = connection.prepareStatement(
+            "SELECT convalidated FROM pg_constraint WHERE conname = 'master_profiles_slot_step_minutes_check'",
+        ).use { stmt ->
+            stmt.executeQuery().use { rs ->
+                assertTrue(rs.next(), "constraint row missing")
+                rs.getBoolean("convalidated")
+            }
+        }
+        assertTrue(validated, "the CHECK must end up VALIDATED, not left NOT VALID")
+    }
+
+    @Test
+    fun `V83 CHECK rejects an off-grid slot step at the database level`() {
+        connection.autoCommit = false
+        try {
+            connection.createStatement().use { stmt ->
+                stmt.execute(
+                    "INSERT INTO users (id, role) VALUES ('0badf00d-0000-4000-8000-0000000005ec', 'MASTER')",
+                )
+                // Allowed value → accepted.
+                val ok = stmt.executeUpdate(
+                    """
+                    INSERT INTO master_profiles (user_id, display_name, city, slot_step_minutes)
+                    VALUES ('0badf00d-0000-4000-8000-0000000005ec', 'IT_STEP', 'Москва', 30)
+                    """.trimIndent(),
+                )
+                assertTrue(ok == 1, "step 30 must be accepted; got $ok")
+
+                // Off-grid value → CHECK violation.
+                var rejected = false
+                try {
+                    stmt.executeUpdate(
+                        "UPDATE master_profiles SET slot_step_minutes = 7 WHERE display_name = 'IT_STEP'",
+                    )
+                } catch (e: java.sql.SQLException) {
+                    rejected = true
+                    assertTrue(
+                        e.message?.contains("slot_step_minutes") == true,
+                        "expected the slot_step_minutes CHECK to fire, got: ${e.message}",
+                    )
+                }
+                assertTrue(rejected, "step 7 must be rejected by master_profiles_slot_step_minutes_check")
+            }
+        } finally {
+            connection.rollback()
+            connection.autoCommit = true
+        }
+    }
+
+    // ── V84 salon_masters.slot_step_minutes / V85 slot_type ──────────────
+
+    @Test
+    fun `V84 adds slot_step_minutes to salon_masters with the same shape as master_profiles`() {
+        val meta = columnMeta("salon_masters", "slot_step_minutes")
+        assertTrue(meta != null, "salon_masters.slot_step_minutes column missing")
+        assertTrue(meta!!.nullable == "NO", "slot_step_minutes must be NOT NULL, got ${meta.nullable}")
+        assertTrue(meta.dataType == "integer", "slot_step_minutes must be integer, got ${meta.dataType}")
+        assertTrue(
+            meta.default?.startsWith("15") == true,
+            "default must be 15 (the grid the salon path already used), got ${meta.default}",
+        )
+
+        val def = constraintDef("salon_masters_slot_step_minutes_check")
+        assertTrue(def != null, "salon_masters_slot_step_minutes_check constraint missing")
+        for (allowed in listOf("5", "10", "15", "20", "30", "60")) {
+            assertTrue(def!!.contains(allowed), "CHECK must permit $allowed: $def")
+        }
+        assertTrue(
+            isValidated("salon_masters_slot_step_minutes_check"),
+            "the CHECK must end up VALIDATED, not left NOT VALID",
+        )
+    }
+
+    @Test
+    fun `V85 adds slot_type to both master_profiles and salon_masters, defaulting to FIXED`() {
+        for (table in listOf("master_profiles", "salon_masters")) {
+            val meta = columnMeta(table, "slot_type")
+            assertTrue(meta != null, "$table.slot_type column missing")
+            assertTrue(meta!!.nullable == "NO", "$table.slot_type must be NOT NULL, got ${meta.nullable}")
+            // Enum-as-TEXT, per the repo convention (@Enumerated(EnumType.STRING)).
+            assertTrue(meta.dataType == "text", "$table.slot_type must be text, got ${meta.dataType}")
+            assertTrue(
+                meta.default?.contains("FIXED") == true,
+                "$table.slot_type must default to FIXED (the legacy behaviour), got ${meta.default}",
+            )
+
+            val def = constraintDef("${table}_slot_type_check")
+            assertTrue(def != null, "${table}_slot_type_check constraint missing")
+            assertTrue(def!!.contains("FIXED"), "CHECK must permit FIXED: $def")
+            assertTrue(def.contains("PACKED"), "CHECK must permit PACKED: $def")
+            assertTrue(isValidated("${table}_slot_type_check"), "$table slot_type CHECK must end up VALIDATED")
+        }
+    }
+
+    @Test
+    fun `V85 CHECK rejects an unknown slot type at the database level`() {
+        connection.autoCommit = false
+        try {
+            connection.createStatement().use { stmt ->
+                stmt.execute(
+                    "INSERT INTO users (id, role) VALUES ('0badf00d-0000-4000-8000-0000000005ed', 'MASTER')",
+                )
+                val ok = stmt.executeUpdate(
+                    """
+                    INSERT INTO master_profiles (user_id, display_name, city, slot_type)
+                    VALUES ('0badf00d-0000-4000-8000-0000000005ed', 'IT_TYPE', 'Москва', 'PACKED')
+                    """.trimIndent(),
+                )
+                assertTrue(ok == 1, "PACKED must be accepted; got $ok")
+
+                var rejected = false
+                try {
+                    stmt.executeUpdate(
+                        "UPDATE master_profiles SET slot_type = 'SPREAD' WHERE display_name = 'IT_TYPE'",
+                    )
+                } catch (e: java.sql.SQLException) {
+                    rejected = true
+                    assertTrue(
+                        e.message?.contains("slot_type") == true,
+                        "expected the slot_type CHECK to fire, got: ${e.message}",
+                    )
+                }
+                assertTrue(rejected, "an unknown slot type must be rejected by the CHECK")
+            }
+        } finally {
+            connection.rollback()
+            connection.autoCommit = true
+        }
+    }
+
+    private data class ColumnMeta(val nullable: String?, val default: String?, val dataType: String?)
+
+    private fun columnMeta(table: String, column: String): ColumnMeta? {
+        connection.prepareStatement(
+            """
+            SELECT is_nullable, column_default, data_type
+              FROM information_schema.columns
+             WHERE table_name = ? AND column_name = ?
+            """.trimIndent(),
+        ).use { stmt ->
+            stmt.setString(1, table)
+            stmt.setString(2, column)
+            stmt.executeQuery().use { rs ->
+                if (!rs.next()) return null
+                return ColumnMeta(
+                    rs.getString("is_nullable"),
+                    rs.getString("column_default"),
+                    rs.getString("data_type"),
+                )
+            }
+        }
+    }
+
+    /** Added `NOT VALID` then `VALIDATE`d (lock-cheap shape) — the END state must be validated,
+     *  otherwise pre-existing rows would go unchecked forever. */
+    private fun isValidated(name: String): Boolean {
+        connection.prepareStatement(
+            "SELECT convalidated FROM pg_constraint WHERE conname = ?",
+        ).use { stmt ->
+            stmt.setString(1, name)
+            stmt.executeQuery().use { rs ->
+                assertTrue(rs.next(), "constraint $name missing")
+                return rs.getBoolean("convalidated")
+            }
+        }
+    }
+
     private fun constraintDef(name: String): String? {
         connection.prepareStatement(
             "SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = ?",
