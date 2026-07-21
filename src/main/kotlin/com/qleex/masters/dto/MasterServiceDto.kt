@@ -17,6 +17,8 @@ data class MasterServiceDto(
     val sortOrder: Int = 0,
     val autoConfirm: Boolean = false,
     val aftercareText: String? = null,
+    /** Rebooking cadence in DAYS. Null = the master has not declared one. */
+    val rebookIntervalDays: Int? = null,
     val variants: List<ServiceVariantDto> = emptyList(),
     val hasIntakeForm: Boolean = false,
 ) {
@@ -32,6 +34,7 @@ data class MasterServiceDto(
             sortOrder = s.sortOrder,
             autoConfirm = s.autoConfirm,
             aftercareText = s.aftercareText,
+            rebookIntervalDays = s.rebookIntervalDays,
             variants = variants,
             hasIntakeForm = hasIntakeForm,
         )

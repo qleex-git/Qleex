@@ -26,6 +26,12 @@ data class FeatureFlagsDto(
     val identityManagementEnabled: Boolean,
     val emailManagementEnabled: Boolean,
     val magicLinkEnabled: Boolean,
+    /**
+     * Реферальная программа. Независима от [paymentsEnabled]: механика может
+     * работать раньше платёжного рельса, но выпущенная награда не тратится,
+     * пока `paymentsEnabled=false` — интерфейс обязан сказать это прямо.
+     */
+    val referralEnabled: Boolean,
 )
 
 /**

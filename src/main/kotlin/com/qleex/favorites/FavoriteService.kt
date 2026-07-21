@@ -6,6 +6,9 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.favorites.dto.BulkFavoriteRejection
+import com.qleex.favorites.dto.BulkFavoriteRejectionReason
+import com.qleex.favorites.dto.BulkFavoritesResultDto
 import com.qleex.favorites.dto.FavoriteMasterCardDto
 import com.qleex.favorites.dto.FavoriteMilestoneData
 import com.qleex.favorites.entity.Favorite
@@ -41,6 +44,10 @@ class FavoriteService(
     companion object {
         const val MAX_FAVORITES = 100
         val MILESTONES = listOf(10, 25, 50, 100)
+
+        /** Marks a FAVORITE_ADDED audit row that came from the bulk path, so an
+         *  operator reading the log can tell a merge from a deliberate tap. */
+        const val AUDIT_METADATA_BULK = """{"source":"BULK"}"""
     }
 
     @Transactional
@@ -79,6 +86,107 @@ class FavoriteService(
 
         val newCount = oldCount + 1
         checkAndPublishMilestone(masterId, master, oldCount, newCount)
+    }
+
+    /**
+     * Add many masters to a user's favourites in ONE transaction, ONE cache
+     * eviction and ONE milestone pass.
+     *
+     * This exists because the guest → account favourites merge used to issue N
+     * sequential `addFavorite` calls: N write transactions, N full evictions of
+     * `masters-list` + `master-profile`, N milestone fan-outs. For a visitor who
+     * saved 40 masters before signing in that is 40 cache-wide invalidations in
+     * a row, which is a self-inflicted thundering herd on the catalog.
+     *
+     * Contract (see `BulkFavoritesResultDto`):
+     *  - **Idempotent.** An id already favourited is `skipped` — never an error,
+     *    never a second row.
+     *  - **Partial success is a success.** One deleted or banned master must not
+     *    fail the whole merge, so every id gets its own verdict and the call is
+     *    a 200.
+     *  - **The cap is reported, not silently applied.** Ids that do not fit
+     *    under `MAX_FAVORITES` come back as `LIMIT_REACHED` rejections.
+     *  - **Duplicates collapse.** The payload is de-duplicated first, so a
+     *    repeated id is added once and appears in exactly one bucket.
+     *  - Request size is capped upstream at `BULK_FAVORITES_MAX_IDS` (400
+     *    before this method is entered).
+     *
+     * Two reads bound the whole batch (`findMasterIdsByUserId` +
+     * `countByUserId`) and one fetch-join loads the profiles with their owning
+     * users, so the visibility gate does not degenerate into N lazy loads.
+     *
+     * **Concurrency.** Unlike [addFavorite], this does NOT swallow a
+     * `DataIntegrityViolationException` from the unique constraint. Catching it
+     * mid-batch would leave the transaction rollback-only and every subsequent
+     * write in the loop would fail anyway. The pre-read snapshot plus the
+     * de-dup makes a collision possible only when the *same user* runs two
+     * merges at once (two tabs); in that case the whole call fails, the caller
+     * keeps its local copy, and the retry converges because the ids are then in
+     * `alreadyFavorited` and come back as `skipped`.
+     */
+    @Transactional
+    @Caching(evict = [
+        CacheEvict(value = ["masters-list"], allEntries = true),
+        CacheEvict(value = ["master-profile"], allEntries = true),
+    ])
+    fun addFavoritesBulk(user: User, masterIds: List<UUID>): BulkFavoritesResultDto {
+        val requested = masterIds.distinct()
+        if (requested.isEmpty()) {
+            return BulkFavoritesResultDto(emptyList(), emptyList(), emptyList())
+        }
+
+        val userId = user.id!!
+        val alreadyFavorited = favoriteRepository.findMasterIdsByUserId(userId)
+        val profiles = masterProfileRepository.findAllByIdInWithUser(requested).associateBy { it.id!! }
+        var slotsUsed = favoriteRepository.countByUserId(userId)
+
+        val added = mutableListOf<UUID>()
+        val skipped = mutableListOf<UUID>()
+        val rejected = mutableListOf<BulkFavoriteRejection>()
+
+        for (masterId in requested) {
+            if (masterId in alreadyFavorited) {
+                skipped += masterId
+                continue
+            }
+
+            val master = profiles[masterId]
+            // Order matters: the id-specific verdicts are checked BEFORE the cap
+            // so a permanently-bad id is reported as such (terminal) instead of
+            // being masked by a transient LIMIT_REACHED the caller would retry.
+            if (master == null) {
+                rejected += BulkFavoriteRejection(masterId, BulkFavoriteRejectionReason.NOT_FOUND)
+                continue
+            }
+            if (!masterVisibilityPolicy.isPubliclyVisible(master)) {
+                rejected += BulkFavoriteRejection(masterId, BulkFavoriteRejectionReason.NOT_AVAILABLE)
+                continue
+            }
+            if (slotsUsed >= MAX_FAVORITES) {
+                rejected += BulkFavoriteRejection(masterId, BulkFavoriteRejectionReason.LIMIT_REACHED)
+                continue
+            }
+
+            favoriteRepository.save(Favorite(user = user, master = master))
+            masterProfileRepository.incrementFavoritesCount(masterId)
+            slotsUsed++
+            added += masterId
+
+            // Same event shape as the single-add path — a "who favourited this
+            // master" audit query must not have a hole where the bulk path is.
+            auditService.log(
+                "FAVORITE_ADDED", userId, "MASTER_PROFILE", masterId.toString(),
+                metadata = AUDIT_METADATA_BULK,
+            )
+
+            // Each distinct master gains at most +1 from one bulk call (the
+            // payload is de-duplicated), so one crossing check per added master
+            // IS the single milestone pass.
+            val oldCount = master.favoritesCount
+            checkAndPublishMilestone(masterId, master, oldCount, oldCount + 1)
+        }
+
+        return BulkFavoritesResultDto(added, skipped, rejected)
     }
 
     @Transactional

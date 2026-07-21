@@ -136,6 +136,16 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
     fun existsBySlug(slug: String): Boolean
     fun findAllByUserIdIn(userIds: Collection<UUID>): List<MasterProfile>
 
+    /**
+     * Profiles by id with the owning `User` eagerly joined.
+     *
+     * `findAllById` + [com.qleex.masters.MasterVisibilityPolicy] would touch
+     * `profile.user.status` for every row and degenerate into N lazy loads —
+     * exactly what the bulk-favourites endpoint exists to avoid. One query.
+     */
+    @Query("SELECT m FROM MasterProfile m JOIN FETCH m.user WHERE m.id IN :ids")
+    fun findAllByIdInWithUser(@Param("ids") ids: Collection<UUID>): List<MasterProfile>
+
     @Modifying
     @Query(
         "UPDATE master_profiles SET last_active_at = NOW() WHERE user_id = :userId AND (last_active_at IS NULL OR last_active_at < NOW() - INTERVAL '5 minutes')",

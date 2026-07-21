@@ -47,6 +47,14 @@ class MasterService(
     @Column(name = "aftercare_text")
     var aftercareText: String? = null,
 
+    /**
+     * Declared rebooking cadence for this service, in DAYS (nails ~21, colour ~42,
+     * haircut ~56). `null` = not declared; never defaulted to a guess.
+     * Consumed by the retention engine as a fallback — see [com.qleex.retention.RebookIntervalResolver].
+     */
+    @Column(name = "rebook_interval_days")
+    var rebookIntervalDays: Int? = null,
+
     @Column(name = "is_active", nullable = false)
     var isActive: Boolean = true,
 

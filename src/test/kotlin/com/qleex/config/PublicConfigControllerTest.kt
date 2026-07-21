@@ -41,6 +41,7 @@ class PublicConfigControllerTest {
         identityManagementProperties = IdentityManagementProperties(enabled = false),
         emailManagementProperties = EmailManagementProperties(enabled = false),
         magicLinkProperties = com.qleex.auth.magiclink.MagicLinkProperties(enabled = true),
+        referralProperties = com.qleex.referral.ReferralProperties(enabled = false),
         featureFlags = failOpenFlags,
         clientConfig = ClientConfigProperties(
             minAppVersion = ClientConfigProperties.MinAppVersion(

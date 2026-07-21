@@ -119,6 +119,10 @@ docker-compose up -d
 - При disabled → 403 `OAuthProviderDisabledException`
 
 **Общее:**
+- ⚠️ У Telegram-логина **нет бэкенд-выключателя** — `/api/v1/auth/telegram*` отгружается
+  всегда. Единственный гейт — сборочный флаг фронта `NEXT_PUBLIC_TELEGRAM_AUTH_ENABLED`
+  (dark на проде, продуктовое решение). Он шире авторизации: тем же флагом скрыты CTA
+  «Открыть Telegram-бот» на главной и строка Telegram в подключённых аккаунтах
 - `POST /api/v1/auth/refresh` — ротация refresh-токена
 - Все auth-флоу используют общий `AuthService.findOrCreateUser(provider, providerUserId)` — ищет `UserAuthIdentity`, при отсутствии создаёт `User(CLIENT)` + identity
 - Все auth-флоу логируют через `AuditService` (OTP_REQUESTED, OTP_VERIFIED, OTP_VERIFY_FAILED, TELEGRAM_LOGIN_*, OAUTH_LOGIN, OAUTH_PROVIDER_DISABLED)
@@ -158,6 +162,40 @@ Access token: JWT с `role` claim, живёт 15 мин. Refresh token: случ
 3. Итерировать блоки расписания шагами `durationMinutes` — кандидат свободен если не пересекается ни с одной бронью
 4. Вернуть `List<SlotDto(startsAt, endsAt)>`
 
+### Промокоды, скидки и реферальная программа
+
+**Главный неочевидный факт: скидка сегодня физически не может примениться на проде.**
+Промокод отвергается, если `paymentMode != FULL_CARD` — это проверяется в четырёх
+независимых точках (`PromoCodeService` — валидация, `applyToBooking`, `validateOrThrow`,
+`getBestForUser`; плюс `BookingService` перед вызовом). А `PAYMENTS_ENABLED=false`, то
+есть режим всегда `DEPOSIT_PLUS_CASH`. Это сделано намеренно — не «чинить».
+
+**Экономика скидки** (`PaymentFeeCalculator`): мастер всегда получает выплату с ПОЛНОЙ
+недисконтированной цены, скидку абсорбирует платформа, `platformFeeKopecks` уходит в
+минус. Ни один код не предполагает, что комиссия ≥ 0.
+
+⚠️ **Ловушка при попытке разрешить скидки офлайн.** Доход мастера в офлайн-режиме
+считается `MasterIncomeQueries` как `snapshot − discount`. Если просто снять гейт
+FULL_CARD, платформенная акция **молча спишется с дохода мастера** — прямо против
+конвенции `PaymentFeeCalculator`. Леджера обязательств в проекте НЕТ
+(`FinanceJournalService` — read-only агрегатор, `ExpenseEntry` в коде помечен «это не
+леджер»), записать долг платформы перед мастером некуда. Прежде чем включать скидки
+офлайн, нужно решить, кто их финансирует, и завести источник скидки — сейчас
+`discount_amount_kopecks` это голый скаляр, «скидка мастера» и «скидка платформы»
+неразличимы.
+
+**Реферальная программа** (`com.qleex.referral`, миграция `V79`, флаг
+`app.referral.enabled`). Граф «кто кого привёл» лежит в отдельной таблице `referrals`
+(`ATTRIBUTED → QUALIFIED → REWARDED`, плюс `REJECTED`), а сами скидки НЕ дублируются —
+приглашение и награда это обычные строки в `promo_codes` с типами `REFERRAL_FRIEND` /
+`REFERRAL_REWARD` и `owner_user_id` = реферер. Следствие из абзацев выше: награда
+начисляется и **ждёт** включения платежей. Интерфейс обязан говорить это прямо
+(«активируется вместе с оплатой картой») и не обещать «−X%», который сегодня не сработает.
+
+Атрибуция сделана отдельным `POST /api/v1/app/referrals/claim`, а не прокидыванием
+`referralCode` во все пять флоу регистрации. Награда выпускается хендлером доменного
+события `BOOKING_COMPLETED` (прецедент — `InventoryDeductionHandler`), не шедулером.
+
 ### Telegram Bot
 
 - **Long polling** — daemon thread стартует через `ApplicationRunner` при запуске приложения
@@ -174,12 +212,24 @@ Access token: JWT с `role` claim, живёт 15 мин. Refresh token: случ
 
 Миграции Flyway в `src/main/resources/db/migration/`, формат `V{n}__{описание}.sql`.
 
-**🔻 Squash 2026-06-08:** бывшие V1–V82 схлопнуты в один `V1__baseline.sql`
-(pg_dump-снимок схемы + seed-данных свежей PG18+PostGIS3.6 после всех 82 миграций;
-parity-verified + весь тест-сьют зелёный). Прод-БД ещё не bootstrap-нута → применяется
-чисто. **Новые миграции — с `V2+`** (чистый рестарт нумерации после baseline).
-Любую dev/CI БД со старой историей нужно **wipe** (drop+recreate; `flyway repair` не
-поможет — другой V1-checksum). Подробно: `docs/runbooks/migration-squash.md`.
+**🔻 Squash 2026-06-08 — ПРИМЕНЁН.** Бывшие V1–V82 схлопнуты в один
+`V1__baseline.sql` (pg_dump-снимок схемы + seed свежей PG18+PostGIS3.6 после всех 82
+миграций; parity-verified, весь тест-сьют зелёный). Прод-БД ещё не bootstrap-нута →
+применяется чисто. Любую dev/CI БД со старой историей нужно **wipe** (drop+recreate;
+`flyway repair` не поможет — другой V1-checksum).
+
+⚠️ **Нумерация после сквоша рестартовала с `V2` и с тех пор ВЫРОСЛА.** На 2026-07-21
+верх — `V79__referrals.sql`. Формулировка «новые миграции — с V2+» означала рестарт в
+июне, а не то, что следующий номер вечно равен 2. **Номер следующей миграции всегда
+бери из файловой системы, а не из этого абзаца:**
+
+```bash
+ls src/main/resources/db/migration | sort -V | tail -1
+```
+
+(Ошибка реальная, не гипотетическая: 2026-07-21 буквальное чтение «с V2+» едва не
+породило `V2__…` поверх существующей `V2__db_review_followups.sql` — коллизия имени и
+checksum-конфликт Flyway.) Подробно: `docs/runbooks/migration-squash.md`.
 
 `V1__baseline.sql` содержит: 4 расширения (`btree_gist`, `pg_trgm`, `pgcrypto`,
 `postgis`), 92 таблицы, 273 индекса, 4 `EXCLUDE USING gist` (анти-двойная-запись),
@@ -199,12 +249,22 @@ enum-as-TEXT без него (`registration_pending_tokens.provider`,
 нет дубль-индексов, у каждого enum-as-TEXT есть CHECK, каждый FK индексирован,
 деньги BIGINT, время TIMESTAMPTZ. Подробно — `docs/runbooks/migration-squash.md`.
 
-Исторические вехи (файлы схлопнуты в baseline, для контекста): V19–V21 деньги →
-`BIGINT`; **V24 удалила `subscriptions`** (premium-tier вырезан 2026-04-27);
-V25–V32 audit hash-chain + outbox; V39/V40/V65/V66 legal-acceptances +
+⚠️ **Исторические вехи ниже — это СТАРАЯ, до-сквошная нумерация.** Тех файлов больше
+нет (схлопнуты в baseline), и их номера **пересекаются с сегодняшними**: например
+до-сквошная V25 — это audit hash-chain, а нынешняя `V25__master_moderation.sql` — совсем
+другое. Не ищи эти номера в `db/migration/` и не соотноси их с текущими файлами; список
+дан только для понимания, откуда взялась схема:
+V19–V21 деньги → `BIGINT`; **V24 удалила `subscriptions`** (premium-tier вырезан
+2026-04-27); V25–V32 audit hash-chain + outbox; V39/V40/V65/V66 legal-acceptances +
 click-/browse-wrap; V51–V56 email-кампании (§11.5); V71/V72 quiet-hours;
-V77–V81 staff-auth governance; V82 `telegram_phone_verified_at`. При изменении
-схемы — **только новая** миграция `V2+`, baseline иммутабелен.
+V77–V81 staff-auth governance; V82 `telegram_phone_verified_at`.
+
+При изменении схемы — **только новая** миграция со следующим свободным номером
+(см. команду выше), baseline иммутабелен.
+
+Post-squash вехи (реальные файлы, есть на диске): `V50__booking_deposit_risk.sql`
+(депозит по риску), `V71__city_waitlist_subscriptions.sql`, `V72__master_moderation_paused.sql`,
+`V79__referrals.sql` (реферальная программа, 2026-07-21).
 
 Enum-ы хранятся как `TEXT` с `CHECK`-ограничениями — совместимо с `@Enumerated(EnumType.STRING)`.
 
@@ -225,6 +285,8 @@ Enum-ы хранятся как `TEXT` с `CHECK`-ограничениями —
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID (требуется если `app.auth.oauth.google.enabled: true`) |
 | `APPLE_CLIENT_ID` | Apple OAuth client ID (требуется если `app.auth.oauth.apple.enabled: true`) |
 | `PHONE_AUTH_ENABLED` | Master gate для phone-OTP. Default `false` — `/api/v1/auth/phone/*` возвращают 404, `SmsSenderStartupValidator` отключён. Включается после ИП и контракта с SMS-агрегатором; frontend mirrors через `NEXT_PUBLIC_PHONE_AUTH_ENABLED`. См. `docs/runbooks/phone-auth-toggle.md` |
+| `PAYMENTS_ENABLED` | Default `false` = **Offline Settlement Mode** (текущая прод-поза). Клиент платит мастеру наличными на месте; строки `payments` НЕ создаются вообще, комиссия платформы фактически 0 ₽. Это `@ConditionalOnProperty` на этапе старта → переключение требует передеплоя, не рестарта флага |
+| `REFERRAL_ENABLED` | `app.referral.enabled`, default `false`. Гейт реферальной программы (`com.qleex.referral`); frontend mirrors через `NEXT_PUBLIC_REFERRAL_ENABLED` |
 
 ### OpenAPI / Swagger
 

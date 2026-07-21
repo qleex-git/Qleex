@@ -2,6 +2,7 @@ package com.qleex.promo.repository
 
 import com.qleex.promo.entity.PromoCode
 import com.qleex.promo.enums.PromoCodeStatus
+import com.qleex.promo.enums.PromoCodeType
 import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
@@ -18,6 +19,17 @@ interface PromoCodeRepository : JpaRepository<PromoCode, UUID> {
     fun findByCodeForUpdate(code: String): PromoCode?
 
     fun findAllByOwnerIdAndStatus(ownerId: UUID, status: PromoCodeStatus): List<PromoCode>
+
+    /**
+     * The at-most-one personal code of a given type. Backed by the partial unique
+     * index `uq_promo_referral_friend_owner` (V79) for REFERRAL_FRIEND, so the
+     * lazy creation in [com.qleex.referral.ReferralService] is race-safe.
+     */
+    fun findFirstByOwnerIdAndTypeAndStatus(
+        ownerId: UUID,
+        type: PromoCodeType,
+        status: PromoCodeStatus,
+    ): PromoCode?
 
     @Query(
         """

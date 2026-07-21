@@ -23,7 +23,130 @@ data class CityRecord(
      * See [CityRegistry.GEONAME_ID_MAP] for the overlay source-of-truth.
      */
     val geonameId: Long? = null,
-)
+) {
+    /**
+     * The city name in the Russian prepositional case (предложный падеж) —
+     * the form that belongs after «в»: «в Москве», not «в Москва».
+     *
+     * Derived from the [CityPrepositionalNames] overlay rather than stored on
+     * the record so the 70+ `CityRecord(...)` literals below stay readable.
+     * Falls back to [name] for an unmapped city: grammatically wrong, but
+     * never blank and never a crash. `CityPrepositionalNamesTest` fails if any
+     * registry city relies on that fallback.
+     */
+    val namePrepositional: String get() = CityPrepositionalNames.of(id, name)
+}
+
+/**
+ * Overlay map: city.id → name in the Russian prepositional case.
+ *
+ * Enumerated, not computed. Russian toponym declension is genuinely irregular
+ * (Орёл → Орле loses the ё and the fluent vowel; Ростов-на-Дону declines only
+ * its first element; Нижний Новгород declines both; Сочи does not decline at
+ * all), and the city list is small and closed — a rules engine here would be
+ * more code, more dependencies and less correct than 71 literals.
+ *
+ * To extend: add the entry, then run
+ * `./gradlew test --tests CityPrepositionalNamesTest`.
+ */
+object CityPrepositionalNames {
+
+    private val BY_ID: Map<String, String> = mapOf(
+        // ── Feminine -а/-я → -е ──────────────────────────────────────────
+        "moscow"           to "Москве",
+        "ufa"              to "Уфе",
+        "samara"           to "Самаре",
+        "tula"             to "Туле",
+        "penza"            to "Пензе",
+        "kaluga"           to "Калуге",
+        "kostroma"         to "Костроме",
+        "vologda"          to "Вологде",
+        "makhachkala"      to "Махачкале",
+        "chita"            to "Чите",
+        "yoshkar-ola"      to "Йошкар-Оле",
+        // ── Feminine -ь → -и ─────────────────────────────────────────────
+        "kazan"            to "Казани",
+        "ryazan"           to "Рязани",
+        "tver"             to "Твери",
+        "perm"             to "Перми",
+        "tyumen"           to "Тюмени",
+        "astrakhan"        to "Астрахани",
+        // ── Masculine -ь → -е ────────────────────────────────────────────
+        "yaroslavl"        to "Ярославле",
+        "simferopol"       to "Симферополе",
+        "sevastopol"       to "Севастополе",
+        "stavropol"        to "Ставрополе",
+        // ── Masculine consonant-final → -е ───────────────────────────────
+        "kaliningrad"      to "Калининграде",
+        "krasnodar"        to "Краснодаре",
+        "voronezh"         to "Воронеже",
+        "volgograd"        to "Волгограде",
+        "saratov"          to "Саратове",
+        "lipetsk"          to "Липецке",
+        "kirov"            to "Кирове",
+        "kursk"            to "Курске",
+        "bryansk"          to "Брянске",
+        "belgorod"         to "Белгороде",
+        "vladimir"         to "Владимире",
+        "smolensk"         to "Смоленске",
+        "murmansk"         to "Мурманске",
+        "arkhangelsk"      to "Архангельске",
+        "tambov"           to "Тамбове",
+        "petrozavodsk"     to "Петрозаводске",
+        "pskov"            to "Пскове",
+        "saransk"          to "Саранске",
+        "novorossiysk"     to "Новороссийске",
+        "izhevsk"          to "Ижевске",
+        "ulyanovsk"        to "Ульяновске",
+        "ekaterinburg"     to "Екатеринбурге",
+        "chelyabinsk"      to "Челябинске",
+        "orenburg"         to "Оренбурге",
+        "kurgan"           to "Кургане",
+        "magnitogorsk"     to "Магнитогорске",
+        "surgut"           to "Сургуте",
+        "nizhnevartovsk"   to "Нижневартовске",
+        "omsk"             to "Омске",
+        "novosibirsk"      to "Новосибирске",
+        "krasnoyarsk"      to "Красноярске",
+        "barnaul"          to "Барнауле",
+        "tomsk"            to "Томске",
+        "novokuznetsk"     to "Новокузнецке",
+        "irkutsk"          to "Иркутске",
+        "yakutsk"          to "Якутске",
+        "vladivostok"      to "Владивостоке",
+        "khabarovsk"       to "Хабаровске",
+        // ── Fluent vowel / ё in the stem ─────────────────────────────────
+        "orel"             to "Орле",          // Орёл: ё drops, е is fluent
+        // ── Neuter -ово: literary norm declines (gramota.ru) ─────────────
+        "ivanovo"          to "Иванове",
+        "kemerovo"         to "Кемерове",
+        // ── Plural-form toponyms → -ах ───────────────────────────────────
+        "cheboksary"       to "Чебоксарах",
+        // ── Hyphenated / multi-word ──────────────────────────────────────
+        "spb"              to "Санкт-Петербурге",     // only the noun declines
+        "rostov"           to "Ростове-на-Дону",      // only the first element
+        "nizhny-novgorod"  to "Нижнем Новгороде",     // adjective + noun, both
+        "nizhny-tagil"     to "Нижнем Тагиле",        // adjective + noun, both
+        "veliky-novgorod"  to "Великом Новгороде",    // adjective + noun, both
+        "petropavlovsk"    to "Петропавловске-Камчатском", // noun + adjective, both
+        // ── Indeclinable ─────────────────────────────────────────────────
+        "sochi"            to "Сочи",
+        "tolyatti"         to "Тольятти",
+    )
+
+    /** Ids covered by the overlay — used by the drift test. */
+    val ids: Set<String> get() = BY_ID.keys
+
+    /** The mapped form, or `null` when the city is not covered. */
+    fun forId(id: String): String? = BY_ID[id]
+
+    /**
+     * The prepositional form for [id], falling back to [nominative] when the
+     * city is unmapped. Wrong Russian beats an empty string or an exception on
+     * a public landing page.
+     */
+    fun of(id: String, nominative: String): String = BY_ID[id] ?: nominative
+}
 
 object CityNormalizer {
     fun normalize(input: String): String =

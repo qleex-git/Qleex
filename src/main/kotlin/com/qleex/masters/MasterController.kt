@@ -106,7 +106,17 @@ class MasterController(
             .map { city ->
                 val count = masterCatalogService.countActiveMastersInCity(city.name)
                 val availability = if (count > 0) CityAvailability.SUPPORTED_WITH_SUPPLY else CityAvailability.SUPPORTED_NO_SUPPLY
-                CityDto(city.id, city.name, city.slug, city.timezone, city.region, city.priority <= CityRegistry.POPULAR_PRIORITY_THRESHOLD, count, availability)
+                CityDto(
+                    city.id,
+                    city.name,
+                    city.namePrepositional,
+                    city.slug,
+                    city.timezone,
+                    city.region,
+                    city.priority <= CityRegistry.POPULAR_PRIORITY_THRESHOLD,
+                    count,
+                    availability,
+                )
             }
         return ResponseEntity.ok(ApiResponse.success(dtos))
     }

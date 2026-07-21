@@ -132,6 +132,9 @@ info:
     # two-layer flag. Default false until ИП registered + SmsSender wired. See
     # docs/runbooks/phone-auth-toggle.md.
     phone-auth-enabled: ${app.auth.phone.enabled:false}
+    # Реферальная программа — решение гейтится здесь, трата награды остаётся за
+    # app.payments.enabled. Ops reads this to verify the deployed flag state.
+    referral-enabled: ${app.referral.enabled:false}
   # Operator identity disclosure (149-ФЗ ст.10 + 38-ФЗ ст.18). Frontend reads
   # these to render the LegalFooter block on every page. Empty values pre-ООО
   # render as "ИП Qleex (реквизиты будут опубликованы после регистрации)".
@@ -738,6 +741,19 @@ app:
     quiet-hours-start: 10
     quiet-hours-end: 20
     slot-lookahead-days: 14
+  # Реферальная программа. OFF by default — включается независимо от платёжного
+  # рельса: механика (граф приглашений, квалификация, выпуск награды) может
+  # работать раньше. Награда — обычный REFERRAL_REWARD промокод, а промокоды
+  # отвергаются при paymentMode != FULL_CARD, поэтому до app.payments.enabled=true
+  # она начисляется и ждёт. Frontend mirrors via NEXT_PUBLIC_REFERRAL_ENABLED.
+  referral:
+    enabled: ${REFERRAL_ENABLED:false}
+    claim-window-hours: ${REFERRAL_CLAIM_WINDOW_HOURS:72}
+    friend-discount-percent: 10
+    reward-discount-percent: 15
+    reward-valid-days: 90
+    min-order-kopecks: 100000
+
   waitlist:
     enabled: ${WAITLIST_ENABLED:true}
     max-entries-per-client: 10

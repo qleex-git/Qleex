@@ -35,4 +35,12 @@ interface MasterServiceRepository : JpaRepository<MasterService, UUID> {
 
     @Query("SELECT COUNT(s) FROM MasterService s JOIN s.master m WHERE s.category IS NULL AND s.isActive = true AND m.isActive = true")
     fun countUncategorizedActive(): Long
+
+    /**
+     * Declared rebooking cadence in DAYS, or null when the master never set one
+     * (or the service no longer exists). Scalar projection on purpose — the retention
+     * scheduler asks this per candidate and has no use for the rest of the row.
+     */
+    @Query("SELECT s.rebookIntervalDays FROM MasterService s WHERE s.id = :id")
+    fun findRebookIntervalDaysById(@org.springframework.data.repository.query.Param("id") id: UUID): Int?
 }

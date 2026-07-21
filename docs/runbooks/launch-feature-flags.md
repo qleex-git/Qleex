@@ -25,7 +25,7 @@ see `go-live-remaining-2026-06.md`).
 |---|---|---|---|---|
 | Magic-link sign-in | `MAGIC_LINK_ENABLED=true` | `NEXT_PUBLIC_MAGIC_LINK_ENABLED=true` | **ON** | Default ON 2026-06-02; needs live Postbox (Step E) |
 | Phone-OTP auth | `PHONE_AUTH_ENABLED=true` | `NEXT_PUBLIC_PHONE_AUTH_ENABLED=true` | **ON** | 🔴 SMSC apikey invalid — fix before relying on SMS (`prod-sms-smsc-2026-06-07`) |
-| Telegram web login + connect | — (BE `/auth/telegram*` always shipped) | `NEXT_PUBLIC_TELEGRAM_AUTH_ENABLED` **unset** | **OFF** | Product decision 2026-06-07. Mini App auto-auth (initData) works regardless |
+| Telegram web login + connect | — (BE `/auth/telegram*` always shipped) | `NEXT_PUBLIC_TELEGRAM_AUTH_ENABLED=true` (workflow default, repo **var** overrides) | **ON** | Flipped 2026-07-21, reversing the 2026-06-07 OFF decision: Telegram is now the **primary CTA** on the auth identifier step (`AuthIdentifierStep`), email is the alternative below the divider. Mini App auto-auth (initData) works regardless, and the CTA is suppressed inside the Mini App (`!isTMA`). **No backend kill switch exists** — the build-arg IS the switch, so rollback = set repo var `NEXT_PUBLIC_TELEGRAM_AUTH_ENABLED=false` + rebuild. Note the same flag also un-hides the "Открыть Telegram-бот" CTA on the home page and the Telegram row in "Подключённые сервисы" |
 | Telegram Gateway (OTP) | `TG_GATEWAY_ENABLED=true` | — | ON | Token in Lockbox |
 | Identity management (Connected accounts) | `IDENTITY_MANAGEMENT_ENABLED=false` | `NEXT_PUBLIC_IDENTITY_MANAGEMENT_ENABLED` unset | **OFF** | No connect surface needed at launch |
 | Google/Apple OAuth rows | — | `NEXT_PUBLIC_OAUTH_IDENTITY_CONNECT_ENABLED` unset | **OFF** | RU-reachability of GIS/AppleID + product decision |
@@ -49,8 +49,12 @@ see `go-live-remaining-2026-06.md`).
    (a) added to the workflow `build-args:` list and (b) set as a GitHub secret.
    Without this, phone-auth is ON in the backend but the **phone tab is hidden
    on the FE** (silent UX drift; `runtime-config.phoneAuthEnabled=false`).
-   - Flags we deliberately keep OFF (telegram, oauth, identity, payments,
-     full-card) need **no** build-arg — unset → `false` is the desired state.
+   - Flags we deliberately keep OFF (oauth, identity, payments, full-card)
+     need **no** build-arg — unset → `false` is the desired state.
+   - ~~telegram~~ — no longer in that list. `NEXT_PUBLIC_TELEGRAM_AUTH_ENABLED`
+     is now passed as a build-arg defaulting to `'true'` (repo **var**, same
+     shape as `NEXT_PUBLIC_CONTEXTUAL_HEADER`), because unset → `false` is no
+     longer the desired state.
 2. **Add `WEBAUTHN_RP_ID` + `WEBAUTHN_ORIGINS` to Lockbox** before building/
    deploying any image that contains the staff-auth code (V77–81). Boot gate.
 3. **Expose telegram/oauth in `/api/runtime-config`** — done (commit on

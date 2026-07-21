@@ -42,6 +42,7 @@ class PublicConfigController(
     private val featureFlags: FeatureFlagService,
     private val clientConfig: ClientConfigProperties,
     private val magicLinkProperties: com.qleex.auth.magiclink.MagicLinkProperties,
+    private val referralProperties: com.qleex.referral.ReferralProperties,
 ) {
 
     @GetMapping("/api/v1/public/config")
@@ -56,6 +57,7 @@ class PublicConfigController(
                 identityManagementEnabled = identityManagementProperties.enabled,
                 emailManagementEnabled = emailManagementProperties.enabled,
                 magicLinkEnabled = magicLinkProperties.enabled,
+                referralEnabled = referralProperties.enabled,
             ),
             killSwitches = KillSwitchesDto(
                 // money/auth → fail-closed (default=false); reversible UI → fail-open (default=true)

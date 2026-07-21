@@ -344,6 +344,11 @@ class RateLimitFilterTest {
     }
 
     @Test
+    fun `seo landing aggregates resolve to their own category, not the default bucket`() {
+        assertEquals("landing_aggregates", filter.resolveCategory("/api/v1/public/landings/summary", "GET"))
+    }
+
+    @Test
     fun `push register and unregister resolve to push_register category, not default`() {
         assertEquals("push_register", filter.resolveCategory("/api/v1/app/push/register", "POST"))
         assertEquals("push_register", filter.resolveCategory("/api/v1/app/push/unregister", "DELETE"))

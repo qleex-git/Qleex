@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.validation.FieldError
@@ -97,6 +98,24 @@ class GlobalExceptionHandler {
             .status(HttpStatus.BAD_REQUEST)
             .body(ApiResponse.error(errors, ErrorCode.VALIDATION_ERROR))
     }
+
+    /**
+     * An unparseable request BODY — malformed JSON, a string where a UUID/enum
+     * was declared, an explicit `null` for a non-nullable Kotlin field.
+     *
+     * Same reasoning as [handleMissingParam] above: without this it falls
+     * through to `handleGeneral` and a client's typo is logged and alerted as a
+     * server fault. The client sent garbage; that is a 400. The exception
+     * message is NOT echoed — it embeds the offending payload fragment and the
+     * target class name.
+     */
+    @ExceptionHandler(HttpMessageNotReadableException::class)
+    fun handleUnreadableBody(
+        @Suppress("UNUSED_PARAMETER") ex: HttpMessageNotReadableException,
+    ): ResponseEntity<ApiResponse<Nothing>> =
+        ResponseEntity
+            .status(HttpStatus.BAD_REQUEST)
+            .body(ApiResponse.error("Malformed request body", ErrorCode.VALIDATION_ERROR))
 
     @ExceptionHandler(MethodArgumentTypeMismatchException::class)
     fun handleTypeMismatch(ex: MethodArgumentTypeMismatchException): ResponseEntity<ApiResponse<Nothing>> =

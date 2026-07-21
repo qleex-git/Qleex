@@ -12,6 +12,8 @@ import com.qleex.common.config.CityRegistry
 data class CityManifestDto(
     val id: String,
     val name: String,
+    /** [name] in the Russian prepositional case — «в Москве», not «в Москва». */
+    val namePrepositional: String,
     val slug: String,
     val timezone: String,
     val region: String?,
@@ -21,7 +23,7 @@ data class CityManifestDto(
     companion object {
         fun from(c: CityRecord): CityManifestDto =
             CityManifestDto(
-                c.id, c.name, c.slug, c.timezone, c.region, c.geonameId,
+                c.id, c.name, c.namePrepositional, c.slug, c.timezone, c.region, c.geonameId,
                 c.priority <= CityRegistry.POPULAR_PRIORITY_THRESHOLD,
             )
     }

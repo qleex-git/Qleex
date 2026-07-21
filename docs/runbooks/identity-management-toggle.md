@@ -268,8 +268,19 @@ needs the same controller). Re-enablement is FE-only.
 
 ## Telegram-row / Telegram-login re-enablement
 
+> **STATUS: RE-ENABLED 2026-07-21.** The flag now defaults **ON** —
+> `NEXT_PUBLIC_TELEGRAM_AUTH_ENABLED=true` in `qleex-web/.env.example` and as
+> the `deploy-frontend.yml` build-arg fallback (repo **var** override, same
+> shape as `NEXT_PUBLIC_CONTEXTUAL_HEADER`). At the same time Telegram was
+> promoted from a 48px icon under the "или" divider to the **primary CTA** at
+> the top of the auth identifier step, with email as the alternative below the
+> divider. The procedure below is retained as the rollback/re-verify checklist.
+> Rollback = repo var `NEXT_PUBLIC_TELEGRAM_AUTH_ENABLED=false` + rebuild;
+> there is **no backend kill switch**.
+
 `isTelegramAuthEnabled()` → `NEXT_PUBLIC_TELEGRAM_AUTH_ENABLED` (added
-2026-06-07, default OFF) is a **single FE switch** that hides ALL of:
+2026-06-07, default OFF; **default flipped to ON 2026-07-21**) is a **single FE
+switch** that hides ALL of:
 
 - the Telegram row in "Подключённые сервисы" (`ConnectedAccountsSection`);
 - the "Войти через Telegram" button in the client auth modal (`AuthSheet` →

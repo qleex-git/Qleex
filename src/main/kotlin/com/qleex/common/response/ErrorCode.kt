@@ -116,4 +116,12 @@ enum class ErrorCode {
      * [com.qleex.auth.RefreshSurfaceMismatchException].
      */
     REFRESH_SURFACE_MISMATCH,
+
+    // Referral programme (app.referral.enabled).
+    REFERRAL_DISABLED,             // feature flag off — /app/referrals/** unavailable
+    REFERRAL_CODE_INVALID,         // unknown code, wrong type, disabled, or ownerless
+    REFERRAL_ALREADY_CLAIMED,      // invitee already attributed (also the uq_referrals_invitee race loser)
+    REFERRAL_WINDOW_EXPIRED,       // user.createdAt older than app.referral.claim-window-hours
+    REFERRAL_NOT_ELIGIBLE,         // invitee already has a COMPLETED booking
+    REFERRAL_SELF_CLAIM,           // caller owns the code — cannot invite themselves
 }

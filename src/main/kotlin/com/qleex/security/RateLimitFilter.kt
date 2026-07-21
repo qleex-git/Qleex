@@ -370,6 +370,14 @@ class RateLimitFilter(
         // amplification. Fail-OPEN (NOT security-critical): a Redis blip must not take down the public
         // marketing page.
         path == "/api/v1/public/reviews/showcase" && method == "GET" -> "public_reviews_showcase"
+        // SEO landing aggregates. Anonymous + runs up to three aggregate queries per
+        // MISS, but Redis-cached (10 min) and CDN-cacheable (max-age=3600), so the
+        // steady-state cost is near zero. Looser than the other public-aggregate
+        // buckets on purpose: the callers are (a) crawlers walking city × category
+        // and (b) the Next.js SSR server, which relays MANY distinct landings from a
+        // SINGLE IP — a 20/min cap would throttle our own renderer. Fail-OPEN (not
+        // SECURITY_CRITICAL): a Redis blip must not blank the marketing surface.
+        path == "/api/v1/public/landings/summary" && method == "GET" -> "landing_aggregates"
         // Push token (un)registration — an authenticated write that inserts a row and loads the
         // user's endpoints for eviction. Own bucket so it can't ride the loose 100/min "default".
         path.startsWith("/api/v1/app/push/") && (method == "POST" || method == "DELETE") -> "push_register"
@@ -486,6 +494,12 @@ class RateLimitFilter(
         // instead of the 5x-looser 100/min default — blunts flooding of the "which city next" signal.
         "city_waitlist" -> CategoryLimit(20, Duration.ofMinutes(1))
         "public_reviews_showcase" -> CategoryLimit(20, Duration.ofMinutes(1))
+        // SEO landings: 60/min/IP. Higher than the 20/min public-aggregate siblings
+        // because the SSR renderer fans MANY landing URLs out from one IP, and the
+        // per-request cost is a Redis hit in the common case. Still well under the
+        // 100/min default so a scraper walking the full city × category matrix is
+        // capped.
+        "landing_aggregates" -> CategoryLimit(60, Duration.ofMinutes(1))
         else -> CategoryLimit(100, Duration.ofMinutes(1))
     }
 }

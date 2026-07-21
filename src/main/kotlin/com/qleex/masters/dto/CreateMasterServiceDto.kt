@@ -15,4 +15,6 @@ data class CreateMasterServiceDto(
     @field:Size(max = 500) val description: String? = null,
     val autoConfirm: Boolean = false,
     @field:Size(max = 1000) val aftercareText: String? = null,
+    /** Rebooking cadence in DAYS. Optional — null means "not declared", never a guess. */
+    @field:Min(1) @field:Max(365) val rebookIntervalDays: Int? = null,
 )

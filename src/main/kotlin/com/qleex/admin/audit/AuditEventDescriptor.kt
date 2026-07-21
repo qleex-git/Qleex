@@ -98,6 +98,20 @@ object AuditEventDescriptors {
         "AUTO_COMPLETED" to AuditEventDescriptor(titleTemplate = "Авто-завершение брони"),
         "TIP_CREATED" to AuditEventDescriptor(titleTemplate = "{actor}: чаевые {amountKopecks}"),
         "PROMO_CODE_APPLIED" to AuditEventDescriptor(titleTemplate = "{actor}: промокод {code} — скидка {discountKopecks}"),
+
+        // ── Реферальная программа ─────────────────────────────────────────────
+        // `clientId` / `bookingId` резолвятся конвенцией (KNOWN_REF_KEYS); отдельный
+        // `referrerUserId` объявлен явно, потому что шаблон на него ссылается.
+        "REFERRAL_ATTRIBUTED" to AuditEventDescriptor(
+            titleTemplate = "{actor} применил реферальный код {code} — пригласил {referrerUserId}",
+            refs = mapOf("referrerUserId" to AuditRefType.USER),
+        ),
+        "REFERRAL_QUALIFIED" to AuditEventDescriptor(
+            titleTemplate = "Реферал квалифицирован: клиент {clientId} завершил первую запись",
+        ),
+        "REFERRAL_REWARDED" to AuditEventDescriptor(
+            titleTemplate = "{actor} получил награду за реферала: промокод {code} ({discountPercent}%) до {validUntil}",
+        ),
         "RECURRING_BOOKING_CREATED" to AuditEventDescriptor(titleTemplate = "{actor}: создана повторяющаяся запись"),
 
         // ── Client base ───────────────────────────────────────────────────────

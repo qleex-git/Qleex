@@ -65,6 +65,12 @@ class CacheConfig(
             // Catalog-filter option lists (metro / district). Seed data is
             // effectively immutable → long TTL.
             .withCacheConfiguration("landmark-options", defaultConfig.entryTtl(Duration.ofHours(24)))
+            // SEO landing fact blocks (city / category / city×category supply,
+            // price and rating aggregates). Supply statistics move on the order
+            // of days, and every city × category is a crawlable URL, so a long
+            // TTL is what keeps the long tail off the DB. 10 min is short enough
+            // that a newly approved master shows up within one crawl cycle.
+            .withCacheConfiguration("landing-aggregates", defaultConfig.entryTtl(Duration.ofMinutes(10)))
             .build()
     }
 

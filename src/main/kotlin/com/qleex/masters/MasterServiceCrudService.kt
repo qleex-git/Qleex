@@ -57,6 +57,7 @@ class MasterServiceCrudService(
                 sortOrder = nextSortOrder,
                 autoConfirm = dto.autoConfirm,
                 aftercareText = com.qleex.common.TextNormalizer.normalizeOrNull(dto.aftercareText, 1000),
+                rebookIntervalDays = dto.rebookIntervalDays,
             )
         )
         masterProfileService.updateCompletenessFor(profile)
@@ -76,6 +77,7 @@ class MasterServiceCrudService(
         service.description = com.qleex.common.TextNormalizer.normalizeOrNull(dto.description, 500)
         service.autoConfirm = dto.autoConfirm
         service.aftercareText = com.qleex.common.TextNormalizer.normalizeOrNull(dto.aftercareText, 1000)
+        service.rebookIntervalDays = dto.rebookIntervalDays
         masterServiceRepository.save(service)
         masterProfileService.updateCompletenessFor(profile)
         return MasterServiceDto.from(service)

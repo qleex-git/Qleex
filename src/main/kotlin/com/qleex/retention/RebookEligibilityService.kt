@@ -2,6 +2,7 @@ package com.qleex.retention
 
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.clientnotes.ClientCrmAssembler
+import com.qleex.masters.repository.MasterServiceRepository
 import com.qleex.retention.dto.EligibilityEvaluation
 import com.qleex.retention.dto.RebookCandidateProjection
 import com.qleex.retention.enums.EligibilityResult
@@ -16,6 +17,7 @@ import java.util.UUID
 class RebookEligibilityService(
     private val crmAssembler: ClientCrmAssembler,
     private val bookingRepository: BookingRepository,
+    private val masterServiceRepository: MasterServiceRepository,
     private val properties: RebookProperties,
     private val clock: Clock,
 ) {
@@ -32,9 +34,20 @@ class RebookEligibilityService(
             listOf(candidate.getClientId()), candidate.getMasterId(),
         )
         val dates = visitDates.map { it.getStartsAt() }.sorted()
-        val avgInterval = crmAssembler.computeInterval(dates)
+        val observedInterval = crmAssembler.computeInterval(dates)
+
+        // Precedence lives in RebookIntervalResolver, not here. The service cadence is
+        // only fetched when the client has no observed interval — the common (repeat
+        // client) path costs no extra query.
+        val serviceCadence = if (observedInterval == null) {
+            masterServiceRepository.findRebookIntervalDaysById(candidate.getLastServiceId())
+        } else {
+            null
+        }
+        val interval = RebookIntervalResolver.resolve(observedInterval, serviceCadence)
             ?: return skip(EligibilityResult.INSUFFICIENT_HISTORY)
-        val predicted = crmAssembler.computePrediction(candidate.getLastVisitAt(), avgInterval)
+
+        val predicted = crmAssembler.computePrediction(candidate.getLastVisitAt(), interval.days)
         val overdueDays = crmAssembler.computeOverdue(predicted, now)
             ?: return skip(EligibilityResult.NOT_OVERDUE)
 
