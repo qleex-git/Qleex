@@ -113,7 +113,7 @@ class AbandonedBookingSchedulerTest {
         val intent = testIntent()
         whenever(intentRepository.findByStatusAndCreatedAtBefore(any(), any(), any())).thenReturn(listOf(intent))
         whenever(suppressionRepository.existsByUserIdAndCategory(any(), any())).thenReturn(false)
-        whenever(bookingRepository.countActiveBookingsForMasterOverlapping(any(), any(), any())).thenReturn(0L)
+        whenever(bookingRepository.countPersonalActiveBookingsForMasterOverlapping(any(), any(), any())).thenReturn(0L)
         whenever(timeBlockRepository.existsOverlapping(any(), any(), any())).thenReturn(false)
         whenever(intentService.claimForNotification(intent)).thenReturn(true)
 
@@ -128,7 +128,7 @@ class AbandonedBookingSchedulerTest {
         val intent = testIntent()
         whenever(intentRepository.findByStatusAndCreatedAtBefore(any(), any(), any())).thenReturn(listOf(intent))
         whenever(suppressionRepository.existsByUserIdAndCategory(any(), any())).thenReturn(false)
-        whenever(bookingRepository.countActiveBookingsForMasterOverlapping(any(), any(), any())).thenReturn(1L) // overlap!
+        whenever(bookingRepository.countPersonalActiveBookingsForMasterOverlapping(any(), any(), any())).thenReturn(1L) // overlap!
         whenever(timeBlockRepository.existsOverlapping(any(), any(), any())).thenReturn(false)
 
         scheduler.processAbandoned()

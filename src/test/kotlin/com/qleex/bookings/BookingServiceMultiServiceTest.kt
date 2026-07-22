@@ -254,7 +254,7 @@ class BookingServiceMultiServiceTest {
         whenever(serviceBundleResolver.resolve(any(), anyOrNull(), eq(masterId), anyOrNull(), anyOrNull())).thenReturn(bundle)
         whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
         whenever(bookingRepository.save(any<Booking>())).thenAnswer {
             val b = it.arguments[0] as Booking
@@ -365,7 +365,7 @@ class BookingServiceMultiServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId))
             .thenReturn(listOf(MasterSchedule(master = testMasterProfile(), dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(10, 0), endTime = LocalTime.of(13, 0))))
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
         val slots = slotAvailabilityService.getAvailableSlots(masterId, LocalDate.of(2025, 6, 2), listOf(serviceId1))
@@ -385,7 +385,7 @@ class BookingServiceMultiServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId))
             .thenReturn(listOf(MasterSchedule(master = testMasterProfile(), dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
         val slots = slotAvailabilityService.getAvailableSlots(masterId, LocalDate.of(2025, 6, 2), listOf(serviceId1, serviceId2))
@@ -430,7 +430,7 @@ class BookingServiceMultiServiceTest {
         val newStartsAt = Instant.parse("2025-06-03T10:00:00Z") // Tuesday
         whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.TUESDAY))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.TUESDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
         val result = rescheduleCommandService.rescheduleBooking(clientUser, bookingId, RescheduleBookingDto(startsAt = newStartsAt))
@@ -487,7 +487,7 @@ class BookingServiceMultiServiceTest {
         val newStartsAt = Instant.parse("2025-06-03T10:00:00Z")
         whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.TUESDAY))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.TUESDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
         val result = rescheduleCommandService.rescheduleBooking(clientUser, bookingId, RescheduleBookingDto(startsAt = newStartsAt))

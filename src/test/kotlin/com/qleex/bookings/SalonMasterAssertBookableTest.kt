@@ -34,6 +34,8 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.time.Clock
@@ -271,22 +273,41 @@ class SalonMasterAssertBookableTest {
         }
     }
 
-    // ── owner-level rules that must SURVIVE the split ───────────────────────
+    // ── separate calendars (V86) ────────────────────────────────────────────
 
     @Test
-    fun `the owner-level double-booking guard still applies to salon bookings`() {
-        // The gist EXCLUDE `no_master_double_booking` keys on master_id, which every salon
-        // booking carries — the read-time guard must keep mirroring it.
+    fun `the owner's own appointment does not block their employee's booking`() {
+        // Was pinned the other way round: `no_master_double_booking` keyed on master_id
+        // alone, so the owner's personal 10:00 appointment made the salon master's 10:00
+        // unbookable — even though they are two different physical people, and the read
+        // path (getAvailableSlotsForSalonMaster, which never looks at the owner's chair)
+        // offered that very slot. V86 scopes both the constraint and this read to
+        // `salon_master_id IS NULL`.
         val ownerBooking = mock<Booking>()
         whenever(ownerBooking.startsAt).thenReturn(at("10:00"))
         whenever(ownerBooking.endsAt).thenReturn(at("11:00"))
         whenever(
-            bookingRepository.findNonCancelledForMasterOnDay(eq(ownerProfileId), any(), any(), any()),
+            bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(ownerProfileId), any(), any(), any()),
         ).thenReturn(listOf(ownerBooking))
 
-        val ex = assertThrows<BusinessRuleException> { assertBookableSunday("10:00", "11:00") }
-        assertEquals("Выбранный временной слот уже занят", ex.message)
+        assertDoesNotThrow { assertBookableSunday("10:00", "11:00") }
     }
+
+    @Test
+    fun `the salon path never consults the owner's personal calendar at all`() {
+        // Structural guard: any future re-introduction of an owner-level occupancy read on
+        // the salon path re-creates the offered-then-refused defect. The salon master's own
+        // context (findBySalonMasterInRange) is the single occupancy source here.
+        assertDoesNotThrow { assertBookableSunday("10:00", "11:00") }
+
+        verify(bookingRepository, never())
+            .findPersonalNonCancelledForMasterOnDay(eq(ownerProfileId), any(), any(), any())
+        verify(bookingRepository, never())
+            .findNonCancelledForMasterOnDay(eq(ownerProfileId), any(), any(), any())
+        verify(timeBlockRepository, never()).existsOverlapping(eq(ownerProfileId), any(), any())
+    }
+
+    // ── owner-level rules that must SURVIVE the split ───────────────────────
 
     @Test
     fun `the individual-master path is untouched when no salon master is passed`() {

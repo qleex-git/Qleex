@@ -55,7 +55,7 @@ class RescheduleSuggestionService(
             master.id!!, startDate, endDate.minusDays(1),
         ).associateBy { it.exceptionDate }
 
-        val bookings = bookingRepository.findNonCancelledForMastersInRange(
+        val bookings = bookingRepository.findPersonalNonCancelledForMastersInRange(
             listOf(master.id!!), rangeStart, rangeEnd,
         ).map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) }
 

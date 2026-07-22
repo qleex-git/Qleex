@@ -89,7 +89,12 @@ class DailySummaryScheduler(
         // would not deliver a summary because the key is already set.
         if (suppressionRepository.existsByUserIdAndCategory(master.user.id!!, SuppressionCategory.DAILY_SUMMARY)) return 0
 
-        // Load today's bookings
+        // Load today's bookings.
+        //
+        // V86 — deliberately NOT personal-scoped. This is a business digest ("вот твой день"),
+        // not an availability read: for a salon owner the salon's whole day IS his day, and
+        // employees have no Telegram account of their own to receive a digest — narrowing it
+        // would leave those bookings unreported by anyone.
         val dayStart = today.atStartOfDay(zone).toInstant()
         val dayEnd = today.plusDays(1).atStartOfDay(zone).toInstant()
         val bookings = bookingRepository.findNonCancelledForMasterOnDay(

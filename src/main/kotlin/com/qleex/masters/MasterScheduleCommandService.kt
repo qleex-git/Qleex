@@ -105,7 +105,11 @@ class MasterScheduleCommandService(
         // 30-90; even at 30 mins/slot × 12 hrs/day × 90 days = 2160 max
         // slots, but realistic dense schedules max ~3-5 bookings/day = 450.
         // 1000 generous headroom.
-        val activeBookings = bookingRepository.findFutureInRange(
+        //
+        // V86 — PERSONAL scope. `dto` is this profile's OWN weekly schedule; a salon
+        // employee has her own `SalonMasterSchedule` (SalonMasterScheduleService), so
+        // the owner narrowing his own hours must not cancel her clients' bookings.
+        val activeBookings = bookingRepository.findPersonalFutureInRange(
             profile.id!!, listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED), now, rangeEnd,
             org.springframework.data.domain.PageRequest.of(0, AUTO_CANCEL_PAGE_SIZE),
         )
@@ -237,7 +241,14 @@ class MasterScheduleCommandService(
         val rangeStart = dto.vacationStart.atStartOfDay(zone).toInstant()
         val rangeEnd = dto.vacationEnd.plusDays(1).atStartOfDay(zone).toInstant()
         // M14 — cap at 1000 (see schedule-edit path above for sizing).
-        val affected = bookingRepository.findFutureInRange(
+        //
+        // V86 — PERSONAL scope. `profile.vacationStart/End` is THIS person's vacation;
+        // a salon employee has her own vacation fields and her own auto-cancel path
+        // (SalonMasterScheduleService.setVacation), so the owner going away does not
+        // cancel her bookings. `affectedBookingsCount` below stays truthful — it is
+        // `affected.size`, i.e. exactly the set handed to cancelBookings, so the number
+        // and the cancellations move together and neither over-promises.
+        val affected = bookingRepository.findPersonalFutureInRange(
             profile.id!!, listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED), rangeStart, rangeEnd,
             org.springframework.data.domain.PageRequest.of(0, AUTO_CANCEL_PAGE_SIZE),
         )

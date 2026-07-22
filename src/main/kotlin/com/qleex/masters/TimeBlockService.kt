@@ -53,7 +53,12 @@ class TimeBlockService(
         // Overlap with any non-cancelled booking across the FULL block range. The range query
         // already applies the interval-overlap predicate (startsAt < rangeEnd AND endsAt > rangeStart),
         // so a non-empty result IS an overlap — works for multi-day spans, not just one day.
-        val overlappingBookings = bookingRepository.findNonCancelledForMastersInRange(
+        //
+        // V86 — PERSONAL scope. A `MasterTimeBlock` blocks THIS master's own chair; the salon
+        // analogue is `SalonMasterTimeBlock` (guarded by `no_sm_time_block_overlap`), which each
+        // employee owns. An employee's booking must therefore not stop the owner from blocking
+        // his own morning, and blocking it does not free or occupy her calendar.
+        val overlappingBookings = bookingRepository.findPersonalNonCancelledForMastersInRange(
             listOf(profile.id!!), dto.startsAt, dto.endsAt,
         )
         if (overlappingBookings.isNotEmpty()) {

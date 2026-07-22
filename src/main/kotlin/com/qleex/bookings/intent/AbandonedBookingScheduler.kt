@@ -70,7 +70,7 @@ class AbandonedBookingScheduler(
 
                 // Slot availability (lightweight check)
                 val endAt = intent.desiredStart.plusSeconds(intent.service.durationMinutes * 60L)
-                val hasBookingOverlap = bookingRepository.countActiveBookingsForMasterOverlapping(
+                val hasBookingOverlap = bookingRepository.countPersonalActiveBookingsForMasterOverlapping(
                     intent.master.id!!, intent.desiredStart, endAt
                 ) > 0
                 val hasBlockOverlap = timeBlockRepository.existsOverlapping(

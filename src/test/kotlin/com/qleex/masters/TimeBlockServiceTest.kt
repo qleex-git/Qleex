@@ -66,7 +66,7 @@ class TimeBlockServiceTest {
     fun `create_success`() {
         val profile = testMasterProfile()
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile)
-        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any()))
+        whenever(bookingRepository.findPersonalNonCancelledForMastersInRange(any(), any(), any()))
             .thenReturn(emptyList())
         whenever(timeBlockRepository.countFutureByMasterId(eq(masterId), any())).thenReturn(0L)
         whenever(timeBlockRepository.save(any<MasterTimeBlock>())).thenAnswer {
@@ -132,7 +132,7 @@ class TimeBlockServiceTest {
         // T1.5 — the single-day v1 restriction is lifted; a multi-day block (e.g. a vacation) is allowed.
         val profile = testMasterProfile()
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile)
-        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any())).thenReturn(emptyList())
+        whenever(bookingRepository.findPersonalNonCancelledForMastersInRange(any(), any(), any())).thenReturn(emptyList())
         whenever(timeBlockRepository.countFutureByMasterId(eq(masterId), any())).thenReturn(0L)
         whenever(timeBlockRepository.save(any<MasterTimeBlock>())).thenAnswer {
             val block = it.arguments[0] as MasterTimeBlock
@@ -167,7 +167,7 @@ class TimeBlockServiceTest {
         )
 
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile)
-        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any()))
+        whenever(bookingRepository.findPersonalNonCancelledForMastersInRange(any(), any(), any()))
             .thenReturn(listOf(booking))
 
         val dto = CreateTimeBlockDto(
@@ -182,7 +182,7 @@ class TimeBlockServiceTest {
     fun `create_maxFutureBlocksLimit`() {
         val profile = testMasterProfile()
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile)
-        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any()))
+        whenever(bookingRepository.findPersonalNonCancelledForMastersInRange(any(), any(), any()))
             .thenReturn(emptyList())
         whenever(timeBlockRepository.countFutureByMasterId(eq(masterId), any())).thenReturn(50L)
 
@@ -198,7 +198,7 @@ class TimeBlockServiceTest {
     fun `create_reasonTrimsBlankToNull`() {
         val profile = testMasterProfile()
         whenever(masterProfileService.getMasterProfileByUser(masterUser)).thenReturn(profile)
-        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any()))
+        whenever(bookingRepository.findPersonalNonCancelledForMastersInRange(any(), any(), any()))
             .thenReturn(emptyList())
         whenever(timeBlockRepository.countFutureByMasterId(eq(masterId), any())).thenReturn(0L)
         whenever(timeBlockRepository.save(any<MasterTimeBlock>())).thenAnswer {

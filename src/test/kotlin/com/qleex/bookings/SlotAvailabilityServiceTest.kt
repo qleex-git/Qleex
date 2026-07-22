@@ -104,7 +104,7 @@ class SlotAvailabilityServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(10, 0), endTime = LocalTime.of(12, 0))))
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
         val slots = slotAvailabilityService.getAvailableSlots(masterId, date, listOf(serviceId))
@@ -134,7 +134,7 @@ class SlotAvailabilityServiceTest {
             startsAt = Instant.parse("2025-06-02T11:00:00Z"),
             endsAt = Instant.parse("2025-06-02T12:00:00Z"),
         ).also { setId(it, UUID.randomUUID()) }
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(listOf(existingBooking))
 
         val slots = slotAvailabilityService.getAvailableSlots(masterId, date, listOf(serviceId))
@@ -156,7 +156,7 @@ class SlotAvailabilityServiceTest {
         )
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
         val slots = slotAvailabilityService.getAvailableSlots(masterId, date, listOf(serviceId))
@@ -193,7 +193,7 @@ class SlotAvailabilityServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(20, 0), endTime = LocalTime.of(23, 0))))
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
         val slots = slotAvailabilityService.getAvailableSlots(masterId, date, listOf(serviceId))
@@ -215,7 +215,7 @@ class SlotAvailabilityServiceTest {
         whenever(masterScheduleRepository.findAllByMasterIdAndDayOfWeek(masterId, DayOfWeek.MONDAY))
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(9, 0), endTime = LocalTime.of(18, 0))))
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
         whenever(timeBlockRepository.existsOverlapping(eq(masterId), any(), any())).thenReturn(false)
 
@@ -239,7 +239,7 @@ class SlotAvailabilityServiceTest {
             startsAt = Instant.parse("2025-06-02T10:00:00Z"),
             endsAt = Instant.parse("2025-06-02T11:00:00Z"),
         ).also { setId(it, UUID.randomUUID()) }
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(listOf(existingBooking))
 
         val ex = assertThrows(BusinessRuleException::class.java) {

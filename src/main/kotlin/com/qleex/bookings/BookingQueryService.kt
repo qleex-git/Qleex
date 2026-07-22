@@ -65,6 +65,14 @@ class BookingQueryService(
         val master = if (isMaster) masterProfileRepository.findByUserId(user.id!!) else null
         val allBookings = when {
             // Date-range mode (calendar): intersect semantics [from, to)
+            //
+            // V86 — deliberately NOT personal-scoped. Availability reads moved to
+            // `salon_master_id IS NULL` because they answer "whose chair is free"; this one
+            // answers "what is on my books", and a salon owner running the floor wants the
+            // whole floor. Nothing is unlabelled: `BookingDto.salonMasterId` /
+            // `salonMasterName` are populated, so a client can distinguish his own chair
+            // from an employee's. Narrowing this would hide the salon's own bookings from
+            // the only screen that lists them.
             from != null && to != null && isMaster -> {
                 master ?: return emptyList()
                 bookingRepository.findIntersectingRange(master.id!!, from, to, status)

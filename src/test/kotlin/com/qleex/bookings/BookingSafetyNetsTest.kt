@@ -317,7 +317,7 @@ class BookingSafetyNetsTest {
             listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(8, 0), endTime = LocalTime.of(20, 0)))
         )
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), any())).thenReturn(emptyList())
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), any())).thenReturn(emptyList())
         whenever(bookingRepository.nextBookingNumber()).thenReturn(1L)
         whenever(timeBlockRepository.existsOverlapping(eq(masterId), any(), any())).thenReturn(false)
 
@@ -345,7 +345,7 @@ class BookingSafetyNetsTest {
             listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.TUESDAY, startTime = LocalTime.of(8, 0), endTime = LocalTime.of(20, 0)))
         )
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), any())).thenReturn(emptyList())
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), any())).thenReturn(emptyList())
         whenever(bookingRepository.save(any<Booking>())).thenAnswer { it.arguments[0] }
         whenever(bookingRepository.nextBookingNumber()).thenReturn(2L)
         whenever(bookingServiceItemRepository.findAllByBookingIdOrderBySortOrder(bookingId)).thenReturn(emptyList())
@@ -437,7 +437,7 @@ class BookingSafetyNetsTest {
         val pendingBooking = testBooking(bookingId, BookingStatus.PENDING, master)
         whenever(masterProfileRepository.findByUserId(masterUser.id!!)).thenReturn(master)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
-        whenever(bookingRepository.findFutureInRange(eq(masterId), any(), any(), any(), any()))
+        whenever(bookingRepository.findPersonalFutureInRange(eq(masterId), any(), any(), any(), any()))
             .thenReturn(listOf(pendingBooking))
         whenever(systemCancellationService.cancelBookings(any(), any())).thenReturn(listOf(bookingId))
 
@@ -457,7 +457,7 @@ class BookingSafetyNetsTest {
         val confirmedBooking = testBooking(bookingId, BookingStatus.CONFIRMED, master)
         whenever(masterProfileRepository.findByUserId(masterUser.id!!)).thenReturn(master)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
-        whenever(bookingRepository.findFutureInRange(eq(masterId), any(), any(), any(), any()))
+        whenever(bookingRepository.findPersonalFutureInRange(eq(masterId), any(), any(), any(), any()))
             .thenReturn(listOf(confirmedBooking))
         whenever(systemCancellationService.cancelBookings(any(), any())).thenReturn(listOf(bookingId))
 
@@ -473,10 +473,10 @@ class BookingSafetyNetsTest {
     @Test
     fun `setVacation — skips past and already-cancelled`() {
         val master = testMasterProfile()
-        // findFutureInRange already filters by status — returns only PENDING/CONFIRMED
+        // findPersonalFutureInRange already filters by status — returns only PENDING/CONFIRMED
         whenever(masterProfileRepository.findByUserId(masterUser.id!!)).thenReturn(master)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
-        whenever(bookingRepository.findFutureInRange(eq(masterId), any(), any(), any(), any()))
+        whenever(bookingRepository.findPersonalFutureInRange(eq(masterId), any(), any(), any(), any()))
             .thenReturn(emptyList())
         whenever(systemCancellationService.cancelBookings(any(), any())).thenReturn(emptyList())
 
@@ -497,7 +497,7 @@ class BookingSafetyNetsTest {
         val b2 = testBooking(bookingId2, BookingStatus.CONFIRMED, master)
         whenever(masterProfileRepository.findByUserId(masterUser.id!!)).thenReturn(master)
         whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
-        whenever(bookingRepository.findFutureInRange(eq(masterId), any(), any(), any(), any()))
+        whenever(bookingRepository.findPersonalFutureInRange(eq(masterId), any(), any(), any(), any()))
             .thenReturn(listOf(b1, b2))
         whenever(systemCancellationService.cancelBookings(any(), any()))
             .thenReturn(listOf(bookingId, bookingId2))

@@ -115,7 +115,7 @@ class WaitlistMatchingServiceTest {
             eq(masterId), eq(date), eq(WaitlistEntryStatus.ACTIVE),
         )).thenReturn(entries)
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(profile))
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), eq(date))).thenReturn(null)

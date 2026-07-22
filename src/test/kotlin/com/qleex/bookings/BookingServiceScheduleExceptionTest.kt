@@ -212,7 +212,7 @@ class BookingServiceScheduleExceptionTest {
             startsAt = Instant.parse("2025-06-02T10:00:00Z"),
             endsAt = Instant.parse("2025-06-02T11:00:00Z"),
         ).also { setId(it, UUID.randomUUID()) }
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(listOf(existing))
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
 
@@ -238,7 +238,7 @@ class BookingServiceScheduleExceptionTest {
             startsAt = Instant.parse("2025-06-02T10:00:00Z"),
             endsAt = Instant.parse("2025-06-02T11:00:00Z"),
         ).also { setId(it, UUID.randomUUID()) }
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(listOf(existing))
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
 
@@ -262,7 +262,7 @@ class BookingServiceScheduleExceptionTest {
             startsAt = Instant.parse("2025-06-02T10:00:00Z"),
             endsAt = Instant.parse("2025-06-02T11:00:00Z"),
         ).also { setId(it, UUID.randomUUID()) }
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(listOf(existing))
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
 
@@ -290,7 +290,7 @@ class BookingServiceScheduleExceptionTest {
             startsAt = Instant.parse("2025-06-02T10:00:00Z"),
             endsAt = Instant.parse("2025-06-02T11:00:00Z"),
         ).also { setId(it, UUID.randomUUID()) }
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(listOf(existing))
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any())).thenReturn(null)
 
@@ -354,7 +354,7 @@ class BookingServiceScheduleExceptionTest {
                 master = master, exceptionDate = date, type = ScheduleExceptionType.CUSTOM_HOURS,
                 startTime = LocalTime.of(14, 0), endTime = LocalTime.of(17, 0),
             ))
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
         val slots = slotAvailabilityService.getAvailableSlots(masterId, date, listOf(serviceId))
@@ -376,7 +376,7 @@ class BookingServiceScheduleExceptionTest {
             .thenReturn(listOf(MasterSchedule(master = master, dayOfWeek = DayOfWeek.MONDAY, startTime = LocalTime.of(10, 0), endTime = LocalTime.of(12, 0))))
         // No exception on this specific date
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(masterId, date)).thenReturn(null)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
 
         val slots = slotAvailabilityService.getAvailableSlots(masterId, date, listOf(serviceId))
@@ -467,7 +467,7 @@ class BookingServiceScheduleExceptionTest {
             startsAt = Instant.parse("2025-06-02T10:00:00Z"),
             endsAt = Instant.parse("2025-06-02T11:00:00Z"),
         ).also { setId(it, UUID.randomUUID()) }
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(listOf(existing))
 
         val ex = assertThrows(BusinessRuleException::class.java) {

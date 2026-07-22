@@ -273,7 +273,7 @@ class RecurringBookingServiceTest {
         val date = series.nextOccurrenceDate
 
         stubScheduleForDate(master, date)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
         whenever(bookingRepository.existsByRecurringBookingIdAndStartsAt(eq(seriesId), any()))
             .thenReturn(false)
@@ -295,7 +295,7 @@ class RecurringBookingServiceTest {
         val series = testSeries(master = master, service = ms)
 
         stubScheduleForDate(master, series.nextOccurrenceDate)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
         whenever(bookingRepository.existsByRecurringBookingIdAndStartsAt(eq(seriesId), any()))
             .thenReturn(false)
@@ -343,7 +343,7 @@ class RecurringBookingServiceTest {
             endsAt = Instant.parse("2026-03-16T10:30:00Z"),
             servicePriceSnapshotKopecks = ms.priceKopecks,
         )
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(listOf(existingBooking))
 
         val result = service.generateSingleOccurrence(series)
@@ -416,7 +416,7 @@ class RecurringBookingServiceTest {
         val date = series.nextOccurrenceDate
 
         stubScheduleForDate(master, date)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
         whenever(bookingRepository.existsByRecurringBookingIdAndStartsAt(eq(seriesId), any()))
             .thenReturn(true)
@@ -439,7 +439,7 @@ class RecurringBookingServiceTest {
         )
 
         stubScheduleForDate(master, series.nextOccurrenceDate)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
         whenever(bookingRepository.existsByRecurringBookingIdAndStartsAt(eq(seriesId), any()))
             .thenReturn(false)
@@ -458,7 +458,7 @@ class RecurringBookingServiceTest {
         val series = testSeries(master = master, service = ms)
 
         stubScheduleForDate(master, series.nextOccurrenceDate)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
         whenever(bookingRepository.existsByRecurringBookingIdAndStartsAt(eq(seriesId), any()))
             .thenReturn(false)
@@ -497,7 +497,7 @@ class RecurringBookingServiceTest {
         master.vacationEnd = LocalDate.of(2026, 3, 3)
 
         // Second call (March 16): available, create booking
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
         whenever(bookingRepository.existsByRecurringBookingIdAndStartsAt(eq(seriesId), any()))
             .thenReturn(false)
@@ -531,7 +531,7 @@ class RecurringBookingServiceTest {
             )
         whenever(masterScheduleExceptionRepository.findByMasterIdAndExceptionDate(eq(masterId), any()))
             .thenReturn(null)
-        whenever(bookingRepository.findNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
+        whenever(bookingRepository.findPersonalNonCancelledForMasterOnDay(eq(masterId), any(), any(), eq(BookingStatus.CANCELLED)))
             .thenReturn(emptyList())
         whenever(bookingRepository.existsByRecurringBookingIdAndStartsAt(eq(seriesId), any()))
             .thenReturn(false)

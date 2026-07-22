@@ -128,7 +128,7 @@ class NextSlotServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(schedules)
         whenever(masterScheduleExceptionRepository.findAllByMasterIdAndExceptionDateBetween(eq(masterId), any(), any()))
             .thenReturn(exceptions)
-        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any()))
+        whenever(bookingRepository.findPersonalNonCancelledForMastersInRange(any(), any(), any()))
             .thenReturn(bookings)
     }
 
@@ -308,7 +308,7 @@ class NextSlotServiceTest {
             .thenReturn(listOf(sched1)) // only master1 has schedule
         whenever(masterScheduleExceptionRepository.findAllByMasterIdInAndExceptionDateBetween(any(), any(), any()))
             .thenReturn(emptyList())
-        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any()))
+        whenever(bookingRepository.findPersonalNonCancelledForMastersInRange(any(), any(), any()))
             .thenReturn(emptyList())
 
         val result = nextSlotService.findNextSlotBatch(

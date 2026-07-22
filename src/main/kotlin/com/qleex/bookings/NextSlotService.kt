@@ -73,7 +73,7 @@ class NextSlotService(
         val bookingRangeEnd = rangeEnd.atStartOfDay(zone).toInstant()
             .plus(service.durationMinutes.toLong(), ChronoUnit.MINUTES)
             .plusSeconds(master.bufferMinutes * 60L)
-        val bookings = bookingRepository.findNonCancelledForMastersInRange(
+        val bookings = bookingRepository.findPersonalNonCancelledForMastersInRange(
             listOf(masterId), now, bookingRangeEnd,
         )
         val blocks = timeBlockRepository.findOverlappingRange(masterId, now, bookingRangeEnd)
@@ -143,7 +143,7 @@ class NextSlotService(
             .plus(maxDurationMinutes.toLong(), ChronoUnit.MINUTES)
             .plusSeconds(maxBufferMinutes * 60L)
 
-        val allBookings = bookingRepository.findNonCancelledForMastersInRange(masterIds, now, bookingRangeEnd)
+        val allBookings = bookingRepository.findPersonalNonCancelledForMastersInRange(masterIds, now, bookingRangeEnd)
             .groupBy { it.master.id!! }
 
         val allTimeBlocks = timeBlockRepository.findOverlappingRange(masterIds, now, bookingRangeEnd)

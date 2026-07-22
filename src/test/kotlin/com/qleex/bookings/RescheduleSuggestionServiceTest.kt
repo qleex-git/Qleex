@@ -127,7 +127,7 @@ class RescheduleSuggestionServiceTest {
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(schedules)
         whenever(masterScheduleExceptionRepository.findAllByMasterIdAndExceptionDateBetween(eq(masterId), any(), any()))
             .thenReturn(emptyList())
-        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any()))
+        whenever(bookingRepository.findPersonalNonCancelledForMastersInRange(any(), any(), any()))
             .thenReturn(bookings)
         whenever(timeBlockRepository.findOverlappingRange(eq(masterId), any<Instant>(), any<Instant>()))
             .thenReturn(timeBlocks)

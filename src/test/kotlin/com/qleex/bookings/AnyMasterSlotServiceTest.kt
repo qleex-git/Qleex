@@ -152,7 +152,7 @@ class AnyMasterSlotServiceTest {
         whenever(masterScheduleRepository.findAllByMasterIdIn(any())).thenReturn(schedules)
         whenever(masterScheduleExceptionRepository.findAllByMasterIdInAndExceptionDateBetween(any(), any(), any()))
             .thenReturn(emptyList())
-        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any())).thenReturn(bookings)
+        whenever(bookingRepository.findPersonalNonCancelledForMastersInRange(any(), any(), any())).thenReturn(bookings)
         whenever(timeBlockRepository.findOverlappingRange(any<List<UUID>>(), any(), any())).thenReturn(timeBlocks)
         whenever(serviceVariantRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(variants)
 

@@ -88,7 +88,7 @@ class BatchSlotAvailabilityService(
             .plusSeconds(maxDurationSeconds)
             .plusSeconds(maxBufferSeconds)
 
-        val bookingsByMaster = bookingRepository.findNonCancelledForMastersInRange(ids, rangeStart, rangeEnd)
+        val bookingsByMaster = bookingRepository.findPersonalNonCancelledForMastersInRange(ids, rangeStart, rangeEnd)
             .groupBy { it.master.id!! }
         val timeBlocksByMaster = timeBlockRepository.findOverlappingRange(ids, rangeStart, rangeEnd)
             .groupBy { it.master.id!! }

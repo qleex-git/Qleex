@@ -129,9 +129,53 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
     ): List<Booking>
 
     /**
+     * OCCUPANCY scope — [findNonCancelledForMasterOnDay] narrowed to the master's OWN
+     * chair (`salon_master_id IS NULL`).
+     *
+     * ## Why the pair exists
+     *
+     * `master_id` on a booking answers two different questions at once: *which business
+     * owns this booking* and *whose physical calendar does it occupy*. For an INDIVIDUAL
+     * master the two coincide. For a `SALON_OWNER` they do not: every salon booking
+     * carries `master_id = owner` **and** `salon_master_id = <employee>`, so the employee's
+     * booking sits on the OWNER's `master_id` while occupying a completely different
+     * person's time.
+     *
+     * Business aggregations (revenue, CRM, client lists, reviews, admin cascades) want the
+     * unscoped query — "salon as a business" is the right reading there. Availability —
+     * which slots are free, may this booking be written — must use THIS one, or the owner's
+     * personal slots disappear the moment any employee is busy, and two employees of the
+     * same owner can never hold overlapping bookings.
+     *
+     * Mirrors the `no_master_double_booking` EXCLUDE constraint, which since V86 carries
+     * the same `salon_master_id IS NULL` predicate. Employee-vs-employee overlap is guarded
+     * separately by `no_salon_master_double_booking`.
+     */
+    @Query("""
+        SELECT b FROM Booking b
+        WHERE b.master.id = :masterId
+          AND b.salonMaster IS NULL
+          AND b.startsAt < :dayEnd
+          AND b.endsAt > :dayStart
+          AND b.status <> :cancelledStatus
+        ORDER BY b.startsAt
+    """)
+    fun findPersonalNonCancelledForMasterOnDay(
+        @Param("masterId") masterId: UUID,
+        @Param("dayStart") dayStart: Instant,
+        @Param("dayEnd") dayEnd: Instant,
+        @Param("cancelledStatus") cancelledStatus: BookingStatus,
+    ): List<Booking>
+
+    /**
      * feature #13 — count of a master's non-cancelled bookings overlapping a day (same
      * overlap predicate as [findNonCancelledForMasterOnDay], so "hide slots" and "reject
      * booking" stay consistent). `excludeBookingId` skips a booking being moved/rescheduled.
+     *
+     * Deliberately NOT personal-scoped: `effectiveDailyBookingCap` is null for every
+     * `SALON_OWNER` profile (see `MasterProfile.effectiveDailyBookingCap`), so this query
+     * only ever runs for INDIVIDUAL masters — for whom `salon_master_id` is always NULL
+     * and the two scopes are the same set.
      */
     @Query("""
         SELECT COUNT(b) FROM Booking b
@@ -775,6 +819,12 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
     @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.status IN ('PENDING', 'CONFIRMED') AND b.startsAt < :rangeEnd AND b.endsAt > :rangeStart")
     fun countActiveBookingsForMasterOverlapping(@Param("masterId") masterId: UUID, @Param("rangeStart") rangeStart: Instant, @Param("rangeEnd") rangeEnd: Instant): Long
 
+    // OCCUPANCY scope — see [findPersonalNonCancelledForMasterOnDay] for why the pair exists.
+    // Availability probes must ask about the master's OWN chair; an employee's booking on the
+    // owner's master_id occupies a different person's time.
+    @Query("SELECT COUNT(b) FROM Booking b WHERE b.master.id = :masterId AND b.salonMaster IS NULL AND b.status IN ('PENDING', 'CONFIRMED') AND b.startsAt < :rangeEnd AND b.endsAt > :rangeStart")
+    fun countPersonalActiveBookingsForMasterOverlapping(@Param("masterId") masterId: UUID, @Param("rangeStart") rangeStart: Instant, @Param("rangeEnd") rangeEnd: Instant): Long
+
     // --- Retention: rebook candidates ---
     //
     // M18 — the OFFSET variant of findRebookCandidates was removed here
@@ -868,6 +918,27 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
         pageable: Pageable,
     ): List<Booking>
 
+    /**
+     * OCCUPANCY scope of [findFutureInRange] — see [findPersonalNonCancelledForMasterOnDay].
+     *
+     * Used by the schedule-edit / vacation auto-cancel paths: changing the OWNER's own weekly
+     * hours or sending the OWNER on vacation must only touch bookings on the owner's own
+     * chair. A salon employee keeps working (and keeps her bookings) when the owner takes a
+     * week off — she has her own `SalonMasterSchedule` and her own vacation fields.
+     */
+    @Query("""
+        SELECT b FROM Booking b WHERE b.master.id = :masterId AND b.salonMaster IS NULL
+          AND b.status IN :statuses AND b.startsAt >= :rangeStart AND b.startsAt < :rangeEnd
+          ORDER BY b.startsAt
+    """)
+    fun findPersonalFutureInRange(
+        @Param("masterId") masterId: UUID,
+        @Param("statuses") statuses: List<BookingStatus>,
+        @Param("rangeStart") rangeStart: Instant,
+        @Param("rangeEnd") rangeEnd: Instant,
+        pageable: Pageable,
+    ): List<Booking>
+
     fun existsByRecurringBookingIdAndStartsAt(recurringBookingId: UUID, startsAt: Instant): Boolean
 
     @Query("""
@@ -878,6 +949,23 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
           AND b.status <> 'CANCELLED'
     """)
     fun findNonCancelledForMastersInRange(
+        @Param("masterIds") masterIds: Collection<UUID>,
+        @Param("rangeStart") rangeStart: Instant,
+        @Param("rangeEnd") rangeEnd: Instant,
+    ): List<Booking>
+
+    // OCCUPANCY scope of [findNonCancelledForMastersInRange] — see
+    // [findPersonalNonCancelledForMasterOnDay] for why the pair exists. Every batched
+    // slot/next-slot/reschedule/time-block path uses this one.
+    @Query("""
+        SELECT b FROM Booking b
+        WHERE b.master.id IN :masterIds
+          AND b.salonMaster IS NULL
+          AND b.startsAt < :rangeEnd
+          AND b.endsAt > :rangeStart
+          AND b.status <> 'CANCELLED'
+    """)
+    fun findPersonalNonCancelledForMastersInRange(
         @Param("masterIds") masterIds: Collection<UUID>,
         @Param("rangeStart") rangeStart: Instant,
         @Param("rangeEnd") rangeEnd: Instant,

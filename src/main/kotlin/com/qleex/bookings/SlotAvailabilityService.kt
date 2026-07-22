@@ -100,11 +100,21 @@ class SlotAvailabilityService(
      *    accepted times the salon master does not work.
      *  - **whose RULES** — the salon (i.e. the owner's `MasterProfile`) still owns the
      *    booking: lead time / max advance, the daily cap, deposit-by-risk, moderation and
-     *    tax gates all stay on [master] at their existing call sites, and the owner-level
-     *    overlap check below is kept deliberately — every salon booking carries
-     *    `master_id = owner`, so the `no_master_double_booking` gist EXCLUDE applies to it
-     *    at the DB level regardless. Dropping the read-time mirror would only trade a
-     *    clear 409 for a constraint-violation 409 further down.
+     *    tax gates all stay on [master] at their existing call sites.
+     *
+     * ## Separate calendars (V86)
+     *
+     * The owner-level overlap check is NOT applied to salon bookings. `master_id` used to
+     * conflate "the salon as a business" with "the owner's own chair": two different
+     * employees of one owner could never hold overlapping bookings, and the owner's own
+     * personal slots vanished whenever any employee was busy — while the read path honestly
+     * offered those times, i.e. offered-then-refused, the exact invariant this class exists
+     * to hold. Since V86 the calendars are separate: `salon_master_id IS NULL` is the
+     * owner's personal calendar, each `SalonMaster` has her own, and the
+     * `no_master_double_booking` EXCLUDE carries the matching `salon_master_id IS NULL`
+     * predicate. Employee-vs-employee overlap remains guarded by
+     * `no_salon_master_double_booking` at the DB level and by
+     * [validateWithinSalonMasterCalendar] → [SlotEngine.Violation.BOOKING_OVERLAP] here.
      *
      * @throws BusinessRuleException if the slot is not available
      */
@@ -123,13 +133,17 @@ class SlotAvailabilityService(
         // 1. Validate within schedule (vacation > exception > weekly) — of whoever's
         //    calendar this booking actually occupies.
         if (salonMaster != null) {
+            // The salon-master context already carries her own bookings, blocks and buffer,
+            // so the engine's BOOKING_OVERLAP verdict IS the overlap check for this path.
             validateWithinSalonMasterCalendar(salonMaster, zone, date, startsAt, endsAt, excludeBookingId)
-        } else {
-            validateWithinSchedule(master, zone, date, startsAt, endsAt)
+            return
         }
 
-        // 2. Check no overlap with existing bookings + buffer (owner-level; mirrors the
-        //    `no_master_double_booking` EXCLUDE, which salon bookings are subject to too)
+        validateWithinSchedule(master, zone, date, startsAt, endsAt)
+
+        // 2. Check no overlap on the master's OWN chair + buffer — mirrors the
+        //    `no_master_double_booking` EXCLUDE, which since V86 is scoped to
+        //    `salon_master_id IS NULL` exactly like this read.
         checkNoOverlap(master, zone, date, startsAt, endsAt, excludeBookingId)
     }
 
@@ -265,7 +279,7 @@ class SlotAvailabilityService(
         val dayStart = date.atStartOfDay(zone).toInstant()
         val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
 
-        val existingBookings = bookingRepository.findNonCancelledForMasterOnDay(
+        val existingBookings = bookingRepository.findPersonalNonCancelledForMasterOnDay(
             master.id!!, dayStart, dayEnd, BookingStatus.CANCELLED,
         )
         val schedules = masterScheduleRepository.findAllByMasterId(master.id!!)
@@ -348,7 +362,7 @@ class SlotAvailabilityService(
     ) {
         val dayStart = date.atStartOfDay(zone).toInstant()
         val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
-        val existing = bookingRepository.findNonCancelledForMasterOnDay(
+        val existing = bookingRepository.findPersonalNonCancelledForMasterOnDay(
             master.id!!, dayStart, dayEnd, BookingStatus.CANCELLED,
         ).let { bookings ->
             if (excludeBookingId != null) bookings.filter { it.id != excludeBookingId } else bookings

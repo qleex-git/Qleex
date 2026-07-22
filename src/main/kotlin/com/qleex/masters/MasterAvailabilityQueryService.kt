@@ -82,7 +82,7 @@ class MasterAvailabilityQueryService(
         val rangeStart = from.atStartOfDay(zone).toInstant()
         val rangeEnd = to.plusDays(1).atStartOfDay(zone).toInstant()
         val counts = HashMap<LocalDate, Int>()
-        for (booking in bookingRepository.findNonCancelledForMastersInRange(setOf(masterId), rangeStart, rangeEnd)) {
+        for (booking in bookingRepository.findPersonalNonCancelledForMastersInRange(setOf(masterId), rangeStart, rangeEnd)) {
             var day = maxOf(from, booking.startsAt.atZone(zone).toLocalDate())
             val lastDay = minOf(to, booking.endsAt.minusNanos(1).atZone(zone).toLocalDate())
             while (!day.isAfter(lastDay)) {

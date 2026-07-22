@@ -208,7 +208,7 @@ class MasterCatalogAvailabilityTest {
         whenever(scheduleRepository.findAllByMasterIdIn(any()))
             .thenReturn(listOf(schedule(p1), schedule(p2)))
         // master2 booked the entire working day → no free slot.
-        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any()))
+        whenever(bookingRepository.findPersonalNonCancelledForMastersInRange(any(), any(), any()))
             .thenReturn(listOf(booking(p2, "2026-03-16T09:00:00Z", "2026-03-16T18:00:00Z")))
 
         val result = service.listMastersByAvailability(filters(), page = 0, size = 20)

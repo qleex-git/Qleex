@@ -47,7 +47,7 @@ class WaitlistMatchingService(
 
         val dayStart = date.atStartOfDay(zone).toInstant()
         val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
-        val existingBookings = bookingRepository.findNonCancelledForMasterOnDay(
+        val existingBookings = bookingRepository.findPersonalNonCancelledForMasterOnDay(
             master.id!!, dayStart, dayEnd, BookingStatus.CANCELLED,
         )
         val bookingSlices = existingBookings.map { SlotEngine.BookingSlice(it.startsAt, it.endsAt) }

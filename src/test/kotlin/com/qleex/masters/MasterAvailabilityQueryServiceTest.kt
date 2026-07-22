@@ -95,7 +95,7 @@ class MasterAvailabilityQueryServiceTest {
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(m))
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(listOf(workingDay(day, m)))
         stubNoExceptions()
-        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any())).thenReturn(
+        whenever(bookingRepository.findPersonalNonCancelledForMastersInRange(any(), any(), any())).thenReturn(
             listOf(booking(m, at(day, 9), at(day, 10)), booking(m, at(day, 10), at(day, 11)), booking(m, at(day, 11), at(day, 12))),
         )
 
@@ -109,7 +109,7 @@ class MasterAvailabilityQueryServiceTest {
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(m))
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(listOf(workingDay(day, m)))
         stubNoExceptions()
-        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any())).thenReturn(
+        whenever(bookingRepository.findPersonalNonCancelledForMastersInRange(any(), any(), any())).thenReturn(
             listOf(booking(m, at(day, 9), at(day, 10)), booking(m, at(day, 10), at(day, 11))),
         )
 
@@ -123,7 +123,7 @@ class MasterAvailabilityQueryServiceTest {
         whenever(masterProfileRepository.findById(masterId)).thenReturn(Optional.of(m))
         whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
         stubNoExceptions()
-        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any())).thenReturn(emptyList())
+        whenever(bookingRepository.findPersonalNonCancelledForMastersInRange(any(), any(), any())).thenReturn(emptyList())
 
         val result = service.getPublicAvailability(masterId, day, day)
         assertEquals(DayAvailabilityDto.DayStatus.CLOSED, result.single().status)
@@ -138,7 +138,7 @@ class MasterAvailabilityQueryServiceTest {
 
         val result = service.getPublicAvailability(masterId, day, day)
         assertEquals(DayAvailabilityDto.DayStatus.OPEN, result.single().status)
-        verify(bookingRepository, never()).findNonCancelledForMastersInRange(any(), any(), any())
+        verify(bookingRepository, never()).findPersonalNonCancelledForMastersInRange(any(), any(), any())
     }
 
     @Test
@@ -150,7 +150,7 @@ class MasterAvailabilityQueryServiceTest {
             .thenReturn(listOf(workingDay(day, m), workingDay(next, m)))
         stubNoExceptions()
         // 23:00 `day` → 01:00 `next` (MSK) overlaps both local days; with cap=1 both are FULLY_BOOKED.
-        whenever(bookingRepository.findNonCancelledForMastersInRange(any(), any(), any()))
+        whenever(bookingRepository.findPersonalNonCancelledForMastersInRange(any(), any(), any()))
             .thenReturn(listOf(booking(m, at(day, 23), at(next, 1))))
 
         val result = service.getPublicAvailability(masterId, day, next)

@@ -197,7 +197,7 @@ class ScheduleExceptionServiceTest {
         val b1: com.qleex.bookings.entity.Booking = mock()
         val b2: com.qleex.bookings.entity.Booking = mock()
         val b3: com.qleex.bookings.entity.Booking = mock()
-        whenever(bookingRepository.findFutureInRange(eq(masterId), any(), any(), any(), any()))
+        whenever(bookingRepository.findPersonalFutureInRange(eq(masterId), any(), any(), any(), any()))
             .thenReturn(listOf(b1, b2, b3))
         whenever(systemCancellationService.cancelBookings(any(), any()))
             .thenReturn(listOf(

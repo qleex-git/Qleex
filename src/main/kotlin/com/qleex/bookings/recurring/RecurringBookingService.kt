@@ -243,7 +243,7 @@ class RecurringBookingService(
         // Check no overlap with existing bookings (reuses `zone` from the window check above)
         val dayStart = date.atStartOfDay(zone).toInstant()
         val dayEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
-        val existing = bookingRepository.findNonCancelledForMasterOnDay(
+        val existing = bookingRepository.findPersonalNonCancelledForMasterOnDay(
             series.master.id!!, dayStart, dayEnd, BookingStatus.CANCELLED,
         )
         val bufferSeconds = series.master.bufferMinutes * 60L
