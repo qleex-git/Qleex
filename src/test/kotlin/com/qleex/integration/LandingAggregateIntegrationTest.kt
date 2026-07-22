@@ -184,7 +184,8 @@ class LandingAggregateIntegrationTest : AbstractIntegrationTest() {
         completed: Boolean = status == BookingStatus.COMPLETED,
     ): Booking {
         val client = userRepository.save(User(role = Role.CLIENT, accountContext = AccountContext.CLIENT))
-        val startsAt = Instant.now().minus(daysAgo, ChronoUnit.DAYS).minusSeconds(bookingSlot++ * 7_200)
+        val slot = bookingSlot++
+        val startsAt = Instant.now().minus(daysAgo, ChronoUnit.DAYS).minusSeconds(slot * 7_200)
         return bookingRepository.save(
             Booking(
                 client = client,
@@ -194,6 +195,12 @@ class LandingAggregateIntegrationTest : AbstractIntegrationTest() {
                 endsAt = startsAt.plusSeconds(3_600),
                 status = status,
             ).apply {
+                // `bookings.booking_number` is UNIQUE (uq_booking_number) with a DB default off
+                // booking_number_seq — but the entity persists its Kotlin default of 0 explicitly,
+                // so every fixture row would collide on 0 after the first. Assign a per-test-unique
+                // number (JUnit's PER_METHOD lifecycle resets `bookingSlot` each test; cleanDatabase
+                // truncates the table between tests).
+                bookingNumber = slot + 1
                 if (completed) completedAt = startsAt.plusSeconds(3_600)
             },
         )

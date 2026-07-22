@@ -44,10 +44,14 @@ class ClientMergeService(
         // (master_id, client_id) → plain repoint, no collision step. Omitting it would orphan a
         // master's manually-recorded past visits under the tombstoned stub (and risk a cascade-delete
         // of that history if the stub row is ever removed).
+        // retail_sales (V60 table, V66 added the client_id FK → users ON DELETE SET NULL) likewise has
+        // NO UNIQUE on (master_id, client_id) → plain repoint. Omitting it would leave a master's
+        // over-the-counter sales attributed to the tombstoned stub (and nulled if the stub is deleted),
+        // desyncing them from the client's realized-income history.
         internal val CLIENT_ID_TABLES = listOf(
             "booking_intents", "bookings", "booking_chat_threads", "client_notes", "client_packages",
-            "client_tag_assignments", "imported_visit", "recurring_bookings", "retention_reminders",
-            "reviews", "visit_photos", "waitlist_entries",
+            "client_tag_assignments", "imported_visit", "recurring_bookings", "retail_sales",
+            "retention_reminders", "reviews", "visit_photos", "waitlist_entries",
         )
     }
 
