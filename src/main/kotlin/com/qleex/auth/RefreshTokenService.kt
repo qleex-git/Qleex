@@ -104,9 +104,14 @@ class RefreshTokenService(
      *   token, revoke ALL of the user's RTs + invalidate outstanding ATs
      *   (treats reuse as compromise per RFC 6749 §10.4).
      * - Token expired → delete and reject.
-     * - Token was bound to a device but request omits it → reject (prevents
-     *   theft bypass).
-     * - Token was bound to device X but request presents device Y → reject.
+     *
+     * Device change is NOT terminal (downgraded to a soft signal, see :185): a
+     * request presenting a different device id — or omitting it — still rotates,
+     * but audits REFRESH_DEVICE_MISMATCH and bumps auth_refresh_device_changed.
+     * Hard-revoking on mismatch logged out legitimate users whose device id was
+     * cleared (private mode, storage eviction), while a stolen cookie alone never
+     * carries the matching device anyway. Cross-SURFACE mismatch is likewise
+     * rejected-without-revoke (:203), not a terminal 401.
      */
     @Transactional(
         noRollbackFor = [

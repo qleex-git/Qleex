@@ -131,7 +131,14 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `refresh with device mismatch throws BadCredentialsException`() {
+    fun `refresh with device mismatch is a soft signal — rotates, does not reject or revoke`() {
+        // Device-binding was deliberately downgraded from a hard gate to a soft signal
+        // (RefreshTokenService.refresh :185 — audit REFRESH_DEVICE_MISMATCH + the
+        // auth_refresh_device_changed metric, NO BadCredentialsException, NO revoke).
+        // A device id lives in script-writable storage, so a stolen cookie alone cannot
+        // present the matching device — hard-revoking on mismatch instead logged out
+        // legitimate users whose device id was cleared (private-mode, storage eviction).
+        // This test pins the CURRENT contract; the old "throws + revokes" behaviour is gone.
         val phone = "+79990000004"
         val code = otpCodeService.generate(phone, OtpType.PHONE).code
         val initialResponse = authService.verifyPhoneOtp(
@@ -139,18 +146,27 @@ class RefreshTokenRotationIntegrationTest : AbstractIntegrationTest() {
             legalContext = legalCtx(),
         )
 
-        // Try refreshing with different deviceId
+        // Refresh from a different device: must SUCCEED (soft signal), not throw.
+        val result = authService.refresh(
+            RefreshRequestDto(
+                refreshToken = initialResponse.refreshToken!!,
+                deviceId = "device-B",
+            ),
+        )
+
+        // Rotated, not revoked: a fresh pair is issued and exactly one RT remains.
+        assertNotNull(result.accessToken)
+        assertNotNull(result.refreshToken)
+        assertNotEquals(initialResponse.refreshToken, result.refreshToken)
+        assertEquals(1, refreshTokenRepository.findAll().size)
+
+        // And the old token is now rotated out — reusing it is the terminal failure,
+        // not the device change itself.
         assertThrows<BadCredentialsException> {
             authService.refresh(
-                RefreshRequestDto(
-                    refreshToken = initialResponse.refreshToken!!,
-                    deviceId = "device-B",
-                ),
+                RefreshRequestDto(refreshToken = initialResponse.refreshToken!!, deviceId = "device-B"),
             )
         }
-
-        // Token was deleted due to mismatch
-        assertEquals(0, refreshTokenRepository.findAll().size)
     }
 
     @Test
