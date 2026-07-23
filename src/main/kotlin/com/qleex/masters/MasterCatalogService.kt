@@ -192,9 +192,10 @@ class MasterCatalogService(
         // «Цикличный график» (Feature 4) for the candidates — one light query, NOT the big
         // native search query. Threaded into BOTH the next-date batch and the Stage-2 probe so a
         // cyclic master's catalog availability matches their profile (no false "free today").
-        // (The coarse `availableToday` DB pre-filter still reasons over the weekly grid — a cyclic
-        // master may be missed by that filter; documented follow-up. It can only HIDE, never
-        // falsely surface, so it never produces an offered-then-unbookable slot.)
+        // (The coarse `availableToday` DB pre-filter now ALSO reasons over the rotation — its
+        // CYCLIC branch is byte-for-byte parity with SlotEngine.CyclicSchedule.isWorkingDay, so a
+        // working cyclic master is no longer silently hidden from the "свободно сегодня" filter.
+        // The Stage-2 probe still backstops any false positive, so both directions are safe.)
         val cyclicByMaster = masterProfileRepository.findAllById(candidateIds)
             .associate { it.id!! to it.cyclicScheduleOrNull() }
 

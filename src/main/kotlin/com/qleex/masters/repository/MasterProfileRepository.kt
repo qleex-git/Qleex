@@ -498,6 +498,23 @@ interface MasterProfileRepository : JpaRepository<MasterProfile, UUID> {
                           WHERE ms_sched.master_id = mp.id AND ms_sched.day_of_week = CAST(:todayDow AS TEXT))
                   OR EXISTS (SELECT 1 FROM master_schedule_exceptions mse2
                              WHERE mse2.master_id = mp.id AND mse2.exception_date = CAST(:today AS DATE) AND mse2.type = 'CUSTOM_HOURS')
+                  -- «Цикличный график» (Feature 4): a CYCLIC master has NO master_schedules rows,
+                  -- so the weekly branch above always misses them. Reason over the rotation instead,
+                  -- byte-for-byte parity with SlotEngine.CyclicSchedule.isWorkingDay + isWithinValidity:
+                  -- today must be on/after the anchor (day 0 = first work day), fall on a work day of
+                  -- the (work+off) cycle, and sit inside the optional validity window. Since :today >=
+                  -- anchor the day-diff is non-negative, so `%` matches the Kotlin plain modulo (no
+                  -- floorMod needed). Vacation/DAY_OFF above still take precedence, as the resolver does.
+                  OR (
+                      mp.schedule_type = 'CYCLIC'
+                      AND mp.cycle_work_days IS NOT NULL AND mp.cycle_off_days IS NOT NULL
+                      AND mp.cycle_anchor_date IS NOT NULL
+                      AND (mp.cycle_work_days + mp.cycle_off_days) > 0
+                      AND CAST(:today AS DATE) >= mp.cycle_anchor_date
+                      AND ((CAST(:today AS DATE) - mp.cycle_anchor_date) % (mp.cycle_work_days + mp.cycle_off_days)) < mp.cycle_work_days
+                      AND (mp.schedule_effective_from IS NULL OR CAST(:today AS DATE) >= mp.schedule_effective_from)
+                      AND (mp.schedule_effective_to IS NULL OR CAST(:today AS DATE) <= mp.schedule_effective_to)
+                  )
               )
           ))
         ORDER BY
