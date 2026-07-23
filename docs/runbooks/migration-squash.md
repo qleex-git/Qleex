@@ -1,3 +1,40 @@
+# Flyway migration squash
+
+## Re-squash 2026-07-24 — V1..V92 → V1__baseline (latest)
+
+The 2026-06-08 squash (below) collapsed the first V1..V82 into a baseline; since
+then V2..V92 delta migrations accumulated on top. This re-squash folds the whole
+chain (former `V1__baseline` + V2..V92, 91 files) into a single fresh
+`V1__baseline.sql` again. Prod is still un-bootstrapped (Offline Settlement Mode,
+no real users) so a fresh baseline applies cleanly; any dev/CI DB with old
+history must be wiped (different V1 checksum — `flyway repair` won't reconcile).
+
+New schema in this baseline vs the 2026-06-08 one includes: salon separate
+calendars + personal-calendar anti-double-booking EXCLUDE (5th gist constraint),
+cyclic schedules (master + salon-master), salon resources, client blocks,
+master credentials, referrals, slot-step / slot-type, client-import phase 3,
+schedule validity/updated_at. **Next migration continues at V2.**
+
+Regenerated with the exact recipe in "How to regenerate" below (same as
+`~/qleex-db-backups/RESET-PLAN.md` Phase A). Verification performed
+(all apples-to-apples, 2026-07-24):
+
+- All 91 migrations apply in version order against fresh PostGIS 18-3.6 — 0 errors.
+- **Parity diff** — DB from the new baseline `pg_dump`-matches a DB from the full
+  V1..V92 chain: only 6 residual lines, all 3 cosmetic `= ANY(ARRAY[...])` CHECK
+  re-serializations (semantically identical). Zero real schema drift.
+- **Real Flyway engine** (`flyway/flyway:11` docker) applies the committed file to
+  a fresh DB in one migration → `flyway_schema_history` at v1, success — the exact
+  prod path. Flyway-built schema == chain schema modulo its own bookkeeping table.
+- Object parity: 118 base tables, 525 indexes, **5** `EXCLUDE USING gist`, 3 audit
+  triggers, 56 seed INSERTs (landmarks 43, legal_documents 9, audit anchors 4).
+- `./gradlew test` NOT run this pass — the workstation had ~320 MB free (suite
+  needs 2 GB heap + Testcontainers). The real-Flyway-engine apply above is the
+  targeted substitute for the squash; run the suite before the prod wipe (Phase
+  C.1 local rehearsal) when memory allows.
+
+---
+
 # Flyway migration squash — V1–V82 → V1__baseline (2026-06-08)
 
 ## What happened

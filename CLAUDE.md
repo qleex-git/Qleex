@@ -212,16 +212,25 @@ FULL_CARD, платформенная акция **молча спишется �
 
 Миграции Flyway в `src/main/resources/db/migration/`, формат `V{n}__{описание}.sql`.
 
-**🔻 Squash 2026-06-08 — ПРИМЕНЁН.** Бывшие V1–V82 схлопнуты в один
-`V1__baseline.sql` (pg_dump-снимок схемы + seed свежей PG18+PostGIS3.6 после всех 82
-миграций; parity-verified, весь тест-сьют зелёный). Прод-БД ещё не bootstrap-нута →
-применяется чисто. Любую dev/CI БД со старой историей нужно **wipe** (drop+recreate;
-`flyway repair` не поможет — другой V1-checksum).
+**🔻 RE-SQUASH 2026-07-24 — ПРИМЕНЁН (актуальный).** Бывший `V1__baseline` +
+дельты V2..V92 (91 файл) схлопнуты в один свежий `V1__baseline.sql` (pg_dump-снимок
+схемы + seed после всей цепочки на PG18+PostGIS3.6). Прод ещё не bootstrap-нут
+(Offline Settlement Mode) → применяется чисто. Любую dev/CI БД со старой историей —
+**wipe** (drop+recreate; `flyway repair` не поможет, другой V1-checksum).
+Верификация 2026-07-24 (apples-to-apples): все 91 миграции применяются по порядку;
+parity-diff baseline↔цепочка = 6 строк, все косметика `= ANY(ARRAY[...])`; **реальный
+Flyway-движок** (`flyway/flyway:11`) применил файл начисто → `flyway_schema_history`
+v1; объекты идентичны. `./gradlew test` в этот заход НЕ гонялся (на машине было
+~320МБ свободных, сьюту нужно 2ГБ+Testcontainers) — прогнать перед прод-wipe (Фаза
+C.1). Подробно — `docs/runbooks/migration-squash.md` (верхняя секция).
 
-⚠️ **Нумерация после сквоша рестартовала с `V2` и с тех пор ВЫРОСЛА.** На 2026-07-21
-верх — `V79__referrals.sql`. Формулировка «новые миграции — с V2+» означала рестарт в
-июне, а не то, что следующий номер вечно равен 2. **Номер следующей миграции всегда
-бери из файловой системы, а не из этого абзаца:**
+(Предыдущий сквош 2026-06-08 схлопнул первые V1–V82; та секция рунбука сохранена как
+история.)
+
+⚠️ **Нумерация после сквоша рестартовала с `V2`.** После re-squash 2026-07-24 на диске
+снова только `V1__baseline.sql`; следующая миграция = **V2**. «Новые миграции — с V2+»
+означает рестарт нумерации на каждом сквоше, а не то, что номер вечно равен 2. **Номер
+следующей миграции всегда бери из файловой системы, а не из этого абзаца:**
 
 ```bash
 ls src/main/resources/db/migration | sort -V | tail -1
@@ -231,11 +240,12 @@ ls src/main/resources/db/migration | sort -V | tail -1
 породило `V2__…` поверх существующей `V2__db_review_followups.sql` — коллизия имени и
 checksum-конфликт Flyway.) Подробно: `docs/runbooks/migration-squash.md`.
 
-`V1__baseline.sql` содержит: 4 расширения (`btree_gist`, `pg_trgm`, `pgcrypto`,
-`postgis`), 92 таблицы, 273 индекса, 4 `EXCLUDE USING gist` (анти-двойная-запись),
-audit hash-chain (4 функции + 3 триггера), все enum-as-TEXT CHECK, FK-индексы, 56
-seed-строк (audit-anchors, Moscow landmarks, legal_documents). Только
-`CREATE INDEX` без `CONCURRENTLY` → Flyway гоняет baseline в одной транзакции.
+`V1__baseline.sql` (re-squash 2026-07-24) содержит: 4 расширения (`btree_gist`,
+`pg_trgm`, `pgcrypto`, `postgis`), **118 таблиц, 525 индексов, 5 `EXCLUDE USING gist`**
+(анти-двойная-запись; 5-е — личный календарь салон-владельца, V86), audit hash-chain
+(функции + 3 триггера), все enum-as-TEXT CHECK, FK-индексы, 56 seed-строк
+(audit-anchors 4, Moscow landmarks 43, legal_documents 9). Только `CREATE INDEX` без
+`CONCURRENTLY` → Flyway гоняет baseline в одной транзакции.
 
 В baseline вложены фиксы из DB-ревью + хардеринга 2026-06-08 (каждый delta
 verified apples-to-apples diff'ом): +3 native-geography GIST-индекса для
@@ -262,9 +272,11 @@ V77–V81 staff-auth governance; V82 `telegram_phone_verified_at`.
 При изменении схемы — **только новая** миграция со следующим свободным номером
 (см. команду выше), baseline иммутабелен.
 
-Post-squash вехи (реальные файлы, есть на диске): `V50__booking_deposit_risk.sql`
-(депозит по риску), `V71__city_waitlist_subscriptions.sql`, `V72__master_moderation_paused.sql`,
-`V79__referrals.sql` (реферальная программа, 2026-07-21).
+⚠️ После re-squash 2026-07-24 весь диапазon V2..V92 **свёрнут в baseline** — этих
+файлов на диске больше НЕТ (депозит-по-риску, city-waitlist, master-moderation-paused,
+referrals, cyclic schedules, salon resources, client blocks, master credentials,
+slot-step/slot-type и т.д. — всё внутри `V1__baseline.sql`). Не ищи их в
+`db/migration/`. Единственный файл там — `V1__baseline.sql`.
 
 Enum-ы хранятся как `TEXT` с `CHECK`-ограничениями — совместимо с `@Enumerated(EnumType.STRING)`.
 
