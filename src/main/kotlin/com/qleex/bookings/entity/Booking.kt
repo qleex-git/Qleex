@@ -176,6 +176,16 @@ class Booking(
     @JoinColumn(name = "salon_master_id")
     var salonMaster: SalonMaster? = null,
 
+    // Optional non-human resource (room / chair / equipment) this booking occupies.
+    // Orthogonal to [salonMaster] — the same room serves different masters at different
+    // times. Double-booking of a resource is guarded at the DB level by the partial
+    // EXCLUDE constraint `no_resource_double_booking` (V87); nothing in the engine
+    // has to police it. Null for every non-salon booking and for salon bookings that
+    // do not pin a resource.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "salon_resource_id")
+    var salonResource: com.qleex.salons.entity.SalonResource? = null,
+
     // B5 — Hibernate @Fetch(SUBSELECT) tells the persistence context: when a
     // batch of Booking entities triggers a lazy load of `serviceItems`, issue
     // ONE subselect query for all of them, not N. Combined with @EntityGraph

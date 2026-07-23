@@ -35,16 +35,18 @@ class SalonResourceService(
     @Transactional
     fun createResource(owner: User, dto: CreateSalonResourceDto): SalonResourceDto {
         val salon = getOwnedSalon(owner)
-        val count = resourceRepository.countBySalonIdAndIsActiveTrue(salon.id!!)
-        if (count >= MAX_RESOURCES_PER_SALON) {
+        // Cap counts only ACTIVE resources — a soft-deleted one shouldn't block a new one.
+        if (resourceRepository.countBySalonIdAndIsActiveTrue(salon.id!!) >= MAX_RESOURCES_PER_SALON) {
             throw BusinessRuleException("Максимум $MAX_RESOURCES_PER_SALON ресурсов в салоне")
         }
+        // sortOrder from the TOTAL (monotonic) count so it never collides with an active
+        // resource after a deactivation freed a slot in the active-only numbering.
         val resource = resourceRepository.save(
             SalonResource(
                 salon = salon,
                 name = dto.name.trim(),
                 kind = dto.kind,
-                sortOrder = count,
+                sortOrder = resourceRepository.countBySalonId(salon.id!!),
             ),
         )
         return SalonResourceDto.from(resource)
@@ -53,6 +55,14 @@ class SalonResourceService(
     @Transactional
     fun updateResource(owner: User, resourceId: UUID, dto: UpdateSalonResourceDto): SalonResourceDto {
         val resource = getOwnedResource(owner, resourceId)
+        // Reactivating (false→true) must respect the same cap as createResource —
+        // otherwise a salon at the cap could deactivate one resource and reactivate
+        // an old one to sail past MAX_RESOURCES_PER_SALON that the create path enforces.
+        if (dto.active == true && !resource.isActive &&
+            resourceRepository.countBySalonIdAndIsActiveTrue(resource.salon.id!!) >= MAX_RESOURCES_PER_SALON
+        ) {
+            throw BusinessRuleException("Максимум $MAX_RESOURCES_PER_SALON ресурсов в салоне")
+        }
         dto.name?.let { resource.name = it.trim() }
         dto.kind?.let { resource.kind = it }
         dto.active?.let { resource.isActive = it }

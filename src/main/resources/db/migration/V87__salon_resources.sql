@@ -34,9 +34,12 @@ CREATE TABLE salon_resources (
 -- FK-индекс (каждый FK индексируется — конвенция baseline).
 CREATE INDEX idx_salon_resources_salon_id ON salon_resources (salon_id);
 
--- Ресурс на брони — необязателен.
+-- Ресурс на брони — необязателен. `ON DELETE SET NULL` — как у соседнего
+-- необязательного измерения `salon_master_id` (baseline): даже если ресурс
+-- когда-нибудь удалят физически (сейчас только soft-delete), история броней
+-- не должна падать на FK — ссылка просто обнулится.
 ALTER TABLE bookings
-    ADD COLUMN salon_resource_id UUID REFERENCES salon_resources (id);
+    ADD COLUMN salon_resource_id UUID REFERENCES salon_resources (id) ON DELETE SET NULL;
 
 CREATE INDEX idx_bookings_salon_resource_id
     ON bookings (salon_resource_id)

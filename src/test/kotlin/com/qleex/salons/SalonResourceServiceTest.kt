@@ -131,6 +131,22 @@ class SalonResourceServiceTest {
     }
 
     @Test
+    fun `updateResource reactivation is blocked when the salon is at the cap`() {
+        val salon = testSalon()
+        val inactive = testResource(salon).apply { isActive = false }
+        whenever(salonRepository.findByOwnerId(ownerId)).thenReturn(salon)
+        whenever(resourceRepository.findById(resourceId)).thenReturn(Optional.of(inactive))
+        whenever(resourceRepository.countBySalonIdAndIsActiveTrue(salonId))
+            .thenReturn(SalonResourceService.MAX_RESOURCES_PER_SALON)
+
+        val ex = assertThrows(BusinessRuleException::class.java) {
+            service.updateResource(testOwner(), resourceId, UpdateSalonResourceDto(active = true))
+        }
+        assertTrue(ex.message!!.contains(SalonResourceService.MAX_RESOURCES_PER_SALON.toString()))
+        assertFalse(inactive.isActive) // not flipped
+    }
+
+    @Test
     fun `updateResource refuses a resource belonging to another salon`() {
         // Owner's own salon is salonId; the resource belongs to otherSalonId → not found.
         whenever(salonRepository.findByOwnerId(ownerId)).thenReturn(testSalon())
