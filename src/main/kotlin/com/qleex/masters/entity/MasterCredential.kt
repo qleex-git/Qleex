@@ -65,6 +65,11 @@ class MasterCredential(
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 
+    // Bumped by MasterCredentialService on update/reorder (title/kind/issuer/order are
+    // mutable in place) — created_at alone loses the edit history (V92).
+    @Column(name = "updated_at", nullable = false)
+    var updatedAt: Instant = Instant.now(),
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     val id: UUID? = null,

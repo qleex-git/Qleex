@@ -130,6 +130,19 @@ object AuditEventDescriptors {
         "CLIENT_BASE_IMPORTED" to AuditEventDescriptor(titleTemplate = "{actor}: импорт клиентской базы — создано {created}, привязано {linked}"),
         "CLIENT_VISITS_IMPORTED" to AuditEventDescriptor(titleTemplate = "{actor}: импорт визитов — создано {visitsCreated}"),
         "CLIENT_STUB_PROMOTED" to AuditEventDescriptor(titleTemplate = "{actor}: клиент подтвердил аккаунт"),
+        "CLIENT_BLOCKED" to AuditEventDescriptor(
+            titleTemplate = "{actor}: клиент {clientId} заблокирован от онлайн-записи",
+            refs = mapOf("clientId" to AuditRefType.CLIENT),
+        ),
+        "CLIENT_UNBLOCKED" to AuditEventDescriptor(
+            titleTemplate = "{actor}: клиент {clientId} разблокирован",
+            refs = mapOf("clientId" to AuditRefType.CLIENT),
+        ),
+
+        // ── Документы мастера (сертификаты/дипломы) ───────────────────────────
+        "CREDENTIAL_ADDED" to AuditEventDescriptor(titleTemplate = "{actor}: добавлен документ «{title}» ({kind})"),
+        "CREDENTIAL_UPDATED" to AuditEventDescriptor(titleTemplate = "{actor}: изменён документ «{title}» ({kind})"),
+        "CREDENTIAL_DELETED" to AuditEventDescriptor(titleTemplate = "{actor}: удалён документ «{title}» ({kind})"),
 
         // ── Payments / payouts ────────────────────────────────────────────────
         "PAYOUT_CREATED" to AuditEventDescriptor(

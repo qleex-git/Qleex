@@ -1,5 +1,6 @@
 package com.qleex.masters
 
+import com.qleex.audit.AuditService
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.dto.AddMasterCredentialDto
@@ -20,6 +21,8 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -34,6 +37,7 @@ class MasterCredentialServiceTest {
     private val credentialRepo: MasterCredentialRepository = mock()
     private val masterProfileService: MasterProfileService = mock()
     private val profileRepo: MasterProfileRepository = mock()
+    private val auditService: AuditService = mock()
 
     private val service = MasterCredentialService(
         masterCredentialRepository = credentialRepo,
@@ -42,6 +46,8 @@ class MasterCredentialServiceTest {
         cdnPurgeClient = mock(),
         masterProfileService = masterProfileService,
         s3ImageMagicBytesValidator = mock(),
+        auditService = auditService,
+        objectMapper = tools.jackson.databind.json.JsonMapper.builder().build(),
     )
 
     private val masterUser = testUser(role = Role.MASTER)
@@ -104,6 +110,10 @@ class MasterCredentialServiceTest {
         assertEquals("Wella", result.issuer)
         assertEquals(2022, result.issuedYear)
         verify(credentialRepo).save(any<MasterCredential>())
+        verify(auditService).log(
+            eq("CREDENTIAL_ADDED"), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
+            anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
+        )
     }
 
     @Test
@@ -129,6 +139,10 @@ class MasterCredentialServiceTest {
         service.deleteCredential(masterUser, c1)
 
         verify(credentialRepo).delete(cred)
+        verify(auditService).log(
+            eq("CREDENTIAL_DELETED"), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
+            anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
+        )
     }
 
     @Test
@@ -159,6 +173,10 @@ class MasterCredentialServiceTest {
         assertEquals("LICENSE", result.kind)
         assertEquals("Минздрав", result.issuer)
         assertEquals(2020, result.issuedYear)
+        verify(auditService).log(
+            eq("CREDENTIAL_UPDATED"), anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
+            anyOrNull(), anyOrNull(), anyOrNull(), anyOrNull(),
+        )
     }
 
     @Test

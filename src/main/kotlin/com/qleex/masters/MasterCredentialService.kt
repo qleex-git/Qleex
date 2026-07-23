@@ -1,5 +1,6 @@
 package com.qleex.masters
 
+import com.qleex.audit.AuditService
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.dto.AddMasterCredentialDto
@@ -19,6 +20,7 @@ import com.qleex.users.entity.User
 import com.qleex.users.enums.UserStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -36,6 +38,8 @@ class MasterCredentialService(
     private val cdnPurgeClient: CdnPurgeClient,
     private val masterProfileService: MasterProfileService,
     private val s3ImageMagicBytesValidator: S3ImageMagicBytesValidator,
+    private val auditService: AuditService,
+    private val objectMapper: tools.jackson.databind.ObjectMapper,
     // Defaulted so existing test wiring keeps compiling; Spring injects the
     // configured bean. Mirrors the visibility predicate in MasterCatalogService.
     private val catalogProperties: MasterCatalogProperties = MasterCatalogProperties(),
@@ -71,6 +75,7 @@ class MasterCredentialService(
                 sortOrder = dto.sortOrder,
             ),
         )
+        auditCredential("CREDENTIAL_ADDED", user, profile.id!!, credential.id, credential.kind.name, credential.title)
         return MasterCredentialDto.from(credential)
     }
 
@@ -83,7 +88,9 @@ class MasterCredentialService(
         credential.kind = dto.kind
         credential.issuer = dto.issuer
         credential.issuedYear = dto.issuedYear
+        credential.updatedAt = Instant.now()
         masterCredentialRepository.save(credential)
+        auditCredential("CREDENTIAL_UPDATED", user, profile.id!!, credential.id, credential.kind.name, credential.title)
         return MasterCredentialDto.from(credential)
     }
 
@@ -94,6 +101,7 @@ class MasterCredentialService(
             ?: throw NotFoundException("Документ не найден")
         purgeCredentialStorage(credential)
         masterCredentialRepository.delete(credential)
+        auditCredential("CREDENTIAL_DELETED", user, profile.id!!, credentialId, credential.kind.name, credential.title)
     }
 
     @Transactional
@@ -117,8 +125,13 @@ class MasterCredentialService(
             if (id !in credentials) throw NotFoundException("Документ $id не найден")
         }
 
+        val now = Instant.now()
         dto.credentialIds.forEachIndexed { index, id ->
-            credentials[id]!!.sortOrder = index
+            val c = credentials[id]!!
+            if (c.sortOrder != index) {
+                c.sortOrder = index
+                c.updatedAt = now
+            }
         }
         masterCredentialRepository.saveAll(credentials.values)
         return credentials.values
@@ -150,6 +163,22 @@ class MasterCredentialService(
         return masterCredentialRepository.findAllByMasterIdOrderBySortOrderAsc(profile.id!!)
             .filter { it.moderationStatus != ModerationStatus.REJECTED }
             .map { MasterCredentialDto.from(it) }
+    }
+
+    /**
+     * Trust-document mutations are self-service data about the master's own credentials
+     * (lower stakes than [ClientBlockService]'s adversarial block), but they feed a public
+     * trust badge, so add/update/delete are audited for a moderation/dispute trail. Reorder
+     * is cosmetic (positional) → not audited, only its updatedAt is bumped.
+     */
+    private fun auditCredential(action: String, user: User, masterId: UUID, credentialId: UUID?, kind: String, title: String) {
+        auditService.log(
+            action = action,
+            actorId = user.id,
+            entityType = "MASTER_CREDENTIAL",
+            entityId = credentialId?.toString(),
+            metadata = objectMapper.writeValueAsString(mapOf("masterId" to masterId, "kind" to kind, "title" to title)),
+        )
     }
 
     /**

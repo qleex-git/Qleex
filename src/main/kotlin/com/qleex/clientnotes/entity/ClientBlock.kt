@@ -36,6 +36,11 @@ class ClientBlock(
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 
+    // Set by ClientBlockService on re-block (reason is overwritten in place) — gives a
+    // dispute trail «когда причину поменяли», which created_at alone can't (V92).
+    @Column(name = "updated_at", nullable = false)
+    var updatedAt: Instant = Instant.now(),
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     val id: UUID? = null,
