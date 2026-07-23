@@ -48,6 +48,7 @@ class SlotEngineTest {
         slotType: SlotType = SlotType.FIXED,
         minLeadTimeMinutes: Long = SlotEngine.MIN_LEAD_TIME_MINUTES,
         timeBlocks: List<SlotEngine.TimeBlockSlice> = emptyList(),
+        cyclicSchedule: SlotEngine.CyclicSchedule? = null,
     ) = SlotEngine.SlotSearchContext(
         zone = zone,
         now = Instant.now(fixedClock),
@@ -63,9 +64,97 @@ class SlotEngineTest {
         maxBookingsPerDay = maxBookingsPerDay,
         slotStepMinutes = slotStepMinutes,
         slotType = slotType,
+        cyclicSchedule = cyclicSchedule,
     )
 
     // Monday = 2026-03-16
+
+    // ── Feature 4: cyclic/shift schedule ─────────────────────────────────────
+    // Every weekday open in the weekly grid, so any cyclic close/open below is
+    // provably the ROTATION talking, not the weekly fallback.
+    private val everyDayNineToSix = DayOfWeek.entries.associateWith {
+        listOf(TimeWindow(LocalTime.of(9, 0), LocalTime.of(18, 0)))
+    }
+
+    private fun dayOffException(date: LocalDate) = MasterScheduleException(
+        master = testMasterProfile(),
+        exceptionDate = date,
+        type = ScheduleExceptionType.DAY_OFF,
+    )
+
+    @Test
+    fun `cyclic rotation opens its own window on a work day, replacing the weekly grid`() {
+        // anchor = the test Monday → day 0 → a work day. Window 10:00-14:00 (not weekly 9-18).
+        val ctx = baseCtx(
+            durationMinutes = 60,
+            schedulesByDow = everyDayNineToSix,
+            cyclicSchedule = SlotEngine.CyclicSchedule(
+                workDays = 2, offDays = 2,
+                anchor = LocalDate.of(2026, 3, 16),
+                start = LocalTime.of(10, 0), end = LocalTime.of(14, 0),
+            ),
+        )
+        val slots = engine.findSlotsForDay(ctx, LocalDate.of(2026, 3, 16))
+        assertEquals(Instant.parse("2026-03-16T10:00:00Z"), slots.first().startsAt)
+        assertEquals(Instant.parse("2026-03-16T13:00:00Z"), slots.last().startsAt) // 14:00 − 60min
+    }
+
+    @Test
+    fun `cyclic rotation closes an off day even though the weekly grid would open it`() {
+        // 2 work / 2 off from Mon 03-16 → Wed 03-18 is position 2 = off. Weekly grid IS open Wed.
+        val ctx = baseCtx(
+            schedulesByDow = everyDayNineToSix,
+            cyclicSchedule = SlotEngine.CyclicSchedule(
+                workDays = 2, offDays = 2,
+                anchor = LocalDate.of(2026, 3, 16),
+                start = LocalTime.of(10, 0), end = LocalTime.of(14, 0),
+            ),
+        )
+        assertTrue(engine.findSlotsForDay(ctx, LocalDate.of(2026, 3, 18)).isEmpty())
+    }
+
+    @Test
+    fun `cyclic rotation is closed outside its validity window`() {
+        // A work day by phase, but the rotation only starts next week → closed today.
+        val ctx = baseCtx(
+            schedulesByDow = everyDayNineToSix,
+            cyclicSchedule = SlotEngine.CyclicSchedule(
+                workDays = 2, offDays = 2,
+                anchor = LocalDate.of(2026, 3, 16),
+                start = LocalTime.of(10, 0), end = LocalTime.of(14, 0),
+                effectiveFrom = LocalDate.of(2026, 3, 23),
+            ),
+        )
+        assertTrue(engine.findSlotsForDay(ctx, LocalDate.of(2026, 3, 16)).isEmpty())
+    }
+
+    @Test
+    fun `a DAY_OFF exception overrides a cyclic work day`() {
+        val date = LocalDate.of(2026, 3, 16)
+        val ctx = baseCtx(
+            schedulesByDow = everyDayNineToSix,
+            exceptionsByDate = mapOf(date to dayOffException(date)),
+            cyclicSchedule = SlotEngine.CyclicSchedule(
+                workDays = 2, offDays = 2, anchor = date,
+                start = LocalTime.of(10, 0), end = LocalTime.of(14, 0),
+            ),
+        )
+        assertTrue(engine.findSlotsForDay(ctx, date).isEmpty())
+    }
+
+    @Test
+    fun `vacation overrides a cyclic work day`() {
+        val date = LocalDate.of(2026, 3, 16)
+        val ctx = baseCtx(
+            schedulesByDow = everyDayNineToSix,
+            vacationStart = date, vacationEnd = date,
+            cyclicSchedule = SlotEngine.CyclicSchedule(
+                workDays = 2, offDays = 2, anchor = date,
+                start = LocalTime.of(10, 0), end = LocalTime.of(14, 0),
+            ),
+        )
+        assertTrue(engine.findSlotsForDay(ctx, date).isEmpty())
+    }
 
     @Test
     fun `findSlotsForDay generates slots with 15min stepping`() {

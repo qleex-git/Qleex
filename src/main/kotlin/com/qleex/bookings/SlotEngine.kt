@@ -68,7 +68,48 @@ class SlotEngine(private val clock: Clock) {
         // cap, time blocks and the DB-level anti-double-booking guard are applied to
         // each candidate identically in both modes.
         val slotType: SlotType = SlotType.FIXED,
+        // «Сменный/цикличный график» (Feature 4). When non-null, day availability is
+        // computed from this rotation INSTEAD of [schedulesByDow] — a shift pattern
+        // (e.g. 2 work / 2 off) that repeats forever from an anchor date, with the same
+        // working hours on every work day. Vacation and a per-date exception still win
+        // over it (resolved first). Default null = the master keeps a plain weekly grid,
+        // byte-identical to today. Every context builder — INCLUDING the catalog probe —
+        // must set this the same way, or a cyclic master diverges between surfaces.
+        val cyclicSchedule: CyclicSchedule? = null,
     )
+
+    /**
+     * A repeating shift rotation: [workDays] consecutive working days, then [offDays]
+     * off, forever, phased on [anchor] (day 0 of the cycle = first work day). Working
+     * hours are the same window [start]..[end] on every work day. [effectiveFrom]/
+     * [effectiveTo] optionally bound when the rotation applies (null = unbounded — the
+     * "infinite horizon" that beats a period-bounded competitor schedule).
+     */
+    data class CyclicSchedule(
+        val workDays: Int,
+        val offDays: Int,
+        val anchor: LocalDate,
+        val start: java.time.LocalTime,
+        val end: java.time.LocalTime,
+        val effectiveFrom: LocalDate? = null,
+        val effectiveTo: LocalDate? = null,
+    ) {
+        val cycleLength: Int get() = workDays + offDays
+
+        /** True when [date] falls on a working day of the rotation (ignores validity bounds). */
+        fun isWorkingDay(date: LocalDate): Boolean {
+            if (cycleLength <= 0) return false
+            val daysSinceAnchor = ChronoUnit.DAYS.between(anchor, date)
+            // floorMod keeps the phase correct for dates BEFORE the anchor too.
+            val positionInCycle = Math.floorMod(daysSinceAnchor, cycleLength.toLong()).toInt()
+            return positionInCycle < workDays
+        }
+
+        /** True when [date] is inside the optional [effectiveFrom]..[effectiveTo] validity window. */
+        fun isWithinValidity(date: LocalDate): Boolean =
+            (effectiveFrom == null || !date.isBefore(effectiveFrom)) &&
+                (effectiveTo == null || !date.isAfter(effectiveTo))
+    }
 
     data class BookingSlice(val startsAt: Instant, val endsAt: Instant)
 
@@ -253,6 +294,19 @@ class SlotEngine(private val clock: Clock) {
                         available = true,
                         windows = listOf(TimeWindow(exception.startTime!!, exception.endTime!!)),
                     )
+            }
+        }
+
+        // Cyclic/shift rotation (Feature 4). When configured it REPLACES the weekly grid:
+        // a work day opens the rotation's window, an off day (or a date outside the
+        // validity bounds) is simply not scheduled. Vacation and per-date exceptions were
+        // already resolved above, so they still override the rotation.
+        val cyclic = ctx.cyclicSchedule
+        if (cyclic != null) {
+            return if (cyclic.isWithinValidity(date) && cyclic.isWorkingDay(date)) {
+                DayAvailability(available = true, windows = listOf(TimeWindow(cyclic.start, cyclic.end)))
+            } else {
+                DayAvailability(available = false, closedReason = com.qleex.masters.enums.ClosedReason.NO_SCHEDULE)
             }
         }
 
