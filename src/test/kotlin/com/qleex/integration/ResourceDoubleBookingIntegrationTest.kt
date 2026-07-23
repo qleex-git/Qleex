@@ -4,6 +4,8 @@ import com.qleex.auth.AccountContext
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.dto.CreateMasterServiceDto
 import com.qleex.masters.dto.UpsertMasterProfileDto
 import com.qleex.masters.entity.MasterProfile
@@ -17,6 +19,7 @@ import com.qleex.users.entity.User
 import com.qleex.users.enums.Role
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -47,12 +50,15 @@ class ResourceDoubleBookingIntegrationTest : AbstractIntegrationTest() {
 
     @Autowired lateinit var bookingRepository: BookingRepository
 
+    @Autowired lateinit var salonBookingService: com.qleex.salons.SalonBookingService
+
     private val zone: ZoneId = ZoneId.of("Europe/Moscow")
     private val sunday: LocalDate = LocalDate.now(zone)
         .plusWeeks(2)
         .with(TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SUNDAY))
 
     private lateinit var client: User
+    private lateinit var ownerUser: User
     private lateinit var ownerProfile: MasterProfile
     private lateinit var ownerService: MasterService
     private lateinit var salon: Salon
@@ -61,7 +67,7 @@ class ResourceDoubleBookingIntegrationTest : AbstractIntegrationTest() {
 
     @BeforeEach
     fun setUp() {
-        val ownerUser = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
+        ownerUser = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
         client = userRepository.save(User(role = Role.CLIENT))
 
         masterProfileService.createProfile(
@@ -157,5 +163,47 @@ class ResourceDoubleBookingIntegrationTest : AbstractIntegrationTest() {
         bookingRepository.saveAndFlush(first)
 
         assertNotNull(persistRaw(roomA, 11).id)
+    }
+
+    // ── service layer: reassign endpoint (SalonBookingService.setBookingResource) ──────
+
+    @Test
+    fun `setBookingResource assigns, reassigns and clears the resource`() {
+        val booking = persistRaw(resource = null, hour = 11)
+
+        val assigned = salonBookingService.setBookingResource(ownerUser, booking.id!!, roomA.id)
+        assertEquals(roomA.id, assigned.salonResourceId)
+        assertEquals("Кабинет A", assigned.salonResourceName)
+
+        val reassigned = salonBookingService.setBookingResource(ownerUser, booking.id!!, roomB.id)
+        assertEquals(roomB.id, reassigned.salonResourceId)
+
+        val cleared = salonBookingService.setBookingResource(ownerUser, booking.id!!, null)
+        assertNull(cleared.salonResourceId)
+    }
+
+    @Test
+    fun `setBookingResource rejects a resource already busy with a friendly message`() {
+        persistRaw(roomA, 11) // roomA occupied 11:00–12:00
+        val other = persistRaw(resource = null, hour = 11) // same time, no resource yet
+
+        val ex = assertThrows<BusinessRuleException> {
+            salonBookingService.setBookingResource(ownerUser, other.id!!, roomA.id)
+        }
+        assertTrue(ex.message!!.contains("занят"), "got: ${ex.message}")
+    }
+
+    @Test
+    fun `setBookingResource refuses a resource from another salon`() {
+        val otherOwner = userRepository.save(User(role = Role.MASTER, accountContext = AccountContext.MASTER))
+        val otherSalon = salonRepository.saveAndFlush(Salon(name = "Чужой", owner = otherOwner, city = "Moscow"))
+        val foreignRoom = salonResourceRepository.saveAndFlush(
+            SalonResource(salon = otherSalon, name = "Чужой кабинет", kind = SalonResourceKind.ROOM),
+        )
+        val booking = persistRaw(resource = null, hour = 11)
+
+        assertThrows<NotFoundException> {
+            salonBookingService.setBookingResource(ownerUser, booking.id!!, foreignRoom.id)
+        }
     }
 }
