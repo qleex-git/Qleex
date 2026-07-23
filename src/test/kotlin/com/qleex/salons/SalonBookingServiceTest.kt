@@ -1,6 +1,9 @@
 package com.qleex.salons
 
+import com.qleex.bookings.BookingReadEnrichmentService
 import com.qleex.bookings.BookingService
+import com.qleex.bookings.repository.BookingRepository
+import com.qleex.salons.repository.SalonResourceRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
@@ -39,6 +42,12 @@ class SalonBookingServiceTest {
     @Mock lateinit var masterProfileRepository: MasterProfileRepository
 
     @Mock lateinit var masterServiceRepository: MasterServiceRepository
+
+    @Mock lateinit var salonResourceRepository: SalonResourceRepository
+
+    @Mock lateinit var bookingRepository: BookingRepository
+
+    @Mock lateinit var bookingReadEnrichmentService: BookingReadEnrichmentService
 
     @Mock lateinit var bookingService: BookingService
 
@@ -82,9 +91,20 @@ class SalonBookingServiceTest {
     @org.junit.jupiter.api.BeforeEach
     fun setUp() {
         service = SalonBookingService(
-            salonRepository, salonMasterRepository, salonMasterServiceRepository,
-            masterProfileRepository, masterServiceRepository, bookingService,
+            salonRepository, salonMasterRepository, salonMasterServiceRepository, salonResourceRepository,
+            masterProfileRepository, masterServiceRepository, bookingRepository, bookingReadEnrichmentService,
+            bookingService,
         )
+    }
+
+    @Test
+    fun `setBookingResource throws NotFound when the owner has no salon`() {
+        whenever(salonRepository.findByOwnerId(ownerUser.id!!)).thenReturn(null)
+
+        assertThrows<NotFoundException> {
+            service.setBookingResource(ownerUser, UUID.randomUUID(), UUID.randomUUID())
+        }
+        verify(bookingRepository, never()).saveAndFlush(any())
     }
 
     @Test

@@ -87,6 +87,9 @@ data class BookingDto(
     val receipt: BookingReceiptDto? = null,
     val salonMasterId: UUID? = null,
     val salonMasterName: String? = null,
+    /** Non-human resource (room/chair/equipment) this booking occupies, if any (V87). */
+    val salonResourceId: UUID? = null,
+    val salonResourceName: String? = null,
     val salonId: UUID? = null,
     val salonName: String? = null,
     val salonOwnerName: String? = null,
@@ -217,6 +220,8 @@ data class BookingDto(
             receipt = receipt,
             salonMasterId = salonMasterId,
             salonMasterName = salonMasterName,
+            salonResourceId = b.salonResource?.id,
+            salonResourceName = b.salonResource?.name,
             salonId = b.salonMaster?.salon?.id,
             salonName = b.salonMaster?.salon?.name,
             salonOwnerName = b.salonMaster?.salon?.owner?.name,

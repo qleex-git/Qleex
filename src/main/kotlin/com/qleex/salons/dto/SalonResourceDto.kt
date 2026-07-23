@@ -34,3 +34,8 @@ data class UpdateSalonResourceDto(
     val kind: SalonResourceKind? = null,
     val active: Boolean? = null,
 )
+
+/** Assign ([salonResourceId] set) or clear (null) the resource a booking occupies. */
+data class SetBookingResourceDto(
+    val salonResourceId: UUID? = null,
+)

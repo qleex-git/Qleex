@@ -49,6 +49,7 @@ class WalkInBookingServiceTest {
     @Mock lateinit var bookingRepository: BookingRepository
     @Mock lateinit var masterProfileRepository: com.qleex.masters.repository.MasterProfileRepository
     @Mock lateinit var salonMasterRepository: com.qleex.salons.repository.SalonMasterRepository
+    @Mock lateinit var salonResourceRepository: com.qleex.salons.repository.SalonResourceRepository
     @Mock lateinit var serviceBundleResolver: ServiceBundleResolver
     @Mock lateinit var slotAvailabilityService: SlotAvailabilityService
     @Mock lateinit var registrationService: RegistrationService
@@ -92,7 +93,7 @@ class WalkInBookingServiceTest {
         claimProps: StubClaimProperties = StubClaimProperties(),
     ) =
         WalkInBookingService(
-            bookingRepository, masterProfileRepository, salonMasterRepository, serviceBundleResolver, slotAvailabilityService,
+            bookingRepository, masterProfileRepository, salonMasterRepository, salonResourceRepository, serviceBundleResolver, slotAvailabilityService,
             enrichment, registrationService, userRepository, userAuthIdentityRepository, stubProps, claimProps,
             // Real factory from the same mocks → behavior-preserving: the name-only-stub path still
             // goes through userRepository.countBy/save + meterRegistry exactly as before the extraction.

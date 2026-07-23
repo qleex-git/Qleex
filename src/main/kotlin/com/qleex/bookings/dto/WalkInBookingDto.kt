@@ -33,4 +33,10 @@ data class WalkInBookingDto(
      * GIST fires. Ignored unless the caller's profile is SALON_OWNER and the salonMaster is theirs.
      */
     val salonMasterId: UUID? = null,
+    /**
+     * V87 — optional room/chair/equipment this walk-in occupies. Honoured only when the
+     * caller is a SALON_OWNER and the resource belongs to their salon; the DB guard
+     * `no_resource_double_booking` makes the assignment atomic with the INSERT.
+     */
+    val salonResourceId: UUID? = null,
 )

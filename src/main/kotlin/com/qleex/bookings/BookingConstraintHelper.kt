@@ -9,6 +9,21 @@ object BookingConstraintHelper {
             val msg = cause.message
             if (msg?.contains("no_master_double_booking") == true) return true
             if (msg?.contains("no_salon_master_double_booking") == true) return true
+            if (msg?.contains("no_resource_double_booking") == true) return true
+            cause = cause.cause
+        }
+        return false
+    }
+
+    /**
+     * Specifically the V87 resource guard `no_resource_double_booking` — a room/chair/equipment
+     * already holds an overlapping booking. Distinguished from the master/salon-master overlaps so
+     * the caller can surface «ресурс занят» rather than the generic «время занято».
+     */
+    fun isResourceOverlapViolation(ex: DataIntegrityViolationException): Boolean {
+        var cause: Throwable? = ex
+        while (cause != null) {
+            if (cause.message?.contains("no_resource_double_booking") == true) return true
             cause = cause.cause
         }
         return false

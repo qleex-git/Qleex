@@ -325,6 +325,16 @@ class SalonController(
         return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 
+    /** Assign / reassign / clear the resource a salon booking occupies (journal action). */
+    @PutMapping("/api/v1/app/salons/me/bookings/{id}/resource")
+    @PreAuthorize("hasRole('MASTER')")
+    fun setBookingResource(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @RequestBody dto: com.qleex.salons.dto.SetBookingResourceDto,
+    ): ResponseEntity<ApiResponse<com.qleex.bookings.dto.BookingDto>> =
+        ResponseEntity.ok(ApiResponse.success(salonBookingService.setBookingResource(user, id, dto.salonResourceId)))
+
     @GetMapping("/api/v1/app/salons/me/analytics/occupancy")
     @PreAuthorize("hasRole('MASTER')")
     fun getSalonOccupancy(

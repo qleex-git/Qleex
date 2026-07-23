@@ -42,6 +42,7 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
         JOIN FETCH m.user
         JOIN FETCH b.service
         LEFT JOIN FETCH b.salonMaster
+        LEFT JOIN FETCH b.salonResource
         WHERE b.id = :id
         """,
     )
@@ -57,7 +58,7 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
     // single query with LEFT JOINs and is safe with Page pagination. serviceItems is
     // intentionally NOT graphed: enrichBookingList batch-loads it separately and passes
     // it in, so fetching that ToMany here would only risk in-memory Page pagination.
-    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "salonMaster"], type = EntityGraph.EntityGraphType.LOAD)
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "salonMaster", "salonResource"], type = EntityGraph.EntityGraphType.LOAD)
     @Query("""
         SELECT b FROM Booking b
         WHERE (:status IS NULL OR b.status = :status)
@@ -83,7 +84,7 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
      * query (not post-filtering the mapped page) keeps `totalElements` / page counts
      * correct so pagination doesn't return short/empty pages.
      */
-    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "salonMaster"], type = EntityGraph.EntityGraphType.LOAD)
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "salonMaster", "salonResource"], type = EntityGraph.EntityGraphType.LOAD)
     @Query("""
         SELECT b FROM Booking b
         WHERE (:status IS NULL OR b.status = :status)
@@ -104,13 +105,13 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
 
     // See findAllFiltered — same @EntityGraph rationale (legacy getMyBookings path,
     // capped at LEGACY_LIMIT=500 rows, each enriched via assembleDto).
-    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "salonMaster"], type = EntityGraph.EntityGraphType.LOAD)
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "salonMaster", "salonResource"], type = EntityGraph.EntityGraphType.LOAD)
     fun findAllByClientIdOrderByStartsAtDescIdDesc(clientId: UUID, pageable: Pageable): Page<Booking>
 
     fun findAllByMasterIdOrderByStartsAtDesc(masterId: UUID): List<Booking>
 
     // See findAllFiltered — same @EntityGraph rationale (legacy getMyBookings path).
-    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "salonMaster"], type = EntityGraph.EntityGraphType.LOAD)
+    @EntityGraph(attributePaths = ["service", "master", "master.user", "client", "salonMaster", "salonResource"], type = EntityGraph.EntityGraphType.LOAD)
     fun findAllByMasterIdOrderByStartsAtDescIdDesc(masterId: UUID, pageable: Pageable): Page<Booking>
 
     @Query("""
@@ -993,6 +994,7 @@ interface BookingRepository : JpaRepository<Booking, UUID>, BookingClientListRep
     @Query("""
         SELECT b FROM Booking b
         LEFT JOIN FETCH b.salonMaster
+        LEFT JOIN FETCH b.salonResource
         WHERE b.master.id = :masterId
           AND b.startsAt < :rangeEnd
           AND b.endsAt > :rangeStart

@@ -53,6 +53,7 @@ class WalkInBookingService(
     private val bookingRepository: BookingRepository,
     private val masterProfileRepository: MasterProfileRepository,
     private val salonMasterRepository: SalonMasterRepository,
+    private val salonResourceRepository: com.qleex.salons.repository.SalonResourceRepository,
     private val serviceBundleResolver: ServiceBundleResolver,
     private val slotAvailabilityService: SlotAvailabilityService,
     private val bookingReadEnrichmentService: BookingReadEnrichmentService,
@@ -115,6 +116,21 @@ class WalkInBookingService(
             null
         }
 
+        // V87 — optional resource (room/chair/equipment). Only a salon owner may pin one, and
+        // only from their own salon. Set BEFORE the INSERT so no_resource_double_booking fires
+        // atomically (same discipline as salon_master_id above).
+        val salonResource = if (dto.salonResourceId != null && master.profileType == MasterProfileType.SALON_OWNER) {
+            val r = salonResourceRepository.findById(dto.salonResourceId)
+                .orElseThrow { BusinessRuleException("Ресурс не найден") }
+            if (!r.isActive) throw BusinessRuleException("Ресурс неактивен")
+            if (r.salon.owner.id != master.user.id) {
+                throw BusinessRuleException("Ресурс не принадлежит вашему салону")
+            }
+            r
+        } else {
+            null
+        }
+
         // Same slot authority as a normal booking — a walk-in cannot double-book the master.
         slotAvailabilityService.assertBookable(master, dto.startsAt, endsAt, salonMaster = salonMaster)
 
@@ -136,7 +152,10 @@ class WalkInBookingService(
                     bookingNumber = bookingRepository.nextBookingNumber(),
                     variant = primaryResolved.variant,
                     variantNameSnapshot = primaryResolved.variant?.name,
-                ).also { it.salonMaster = salonMaster }
+                ).also {
+                    it.salonMaster = salonMaster
+                    it.salonResource = salonResource
+                }
             )
         } catch (ex: DataIntegrityViolationException) {
             if (BookingConstraintHelper.isOverlapViolation(ex)) {

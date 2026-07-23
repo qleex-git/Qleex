@@ -1,8 +1,11 @@
 package com.qleex.salons
 
+import com.qleex.bookings.BookingConstraintHelper
+import com.qleex.bookings.BookingReadEnrichmentService
 import com.qleex.bookings.BookingService
 import com.qleex.bookings.dto.BookingDto
 import com.qleex.bookings.dto.CreateBookingDto
+import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.masters.repository.MasterProfileRepository
@@ -11,17 +14,23 @@ import com.qleex.salons.dto.CreateSalonBookingDto
 import com.qleex.salons.repository.SalonMasterRepository
 import com.qleex.salons.repository.SalonMasterServiceRepository
 import com.qleex.salons.repository.SalonRepository
+import com.qleex.salons.repository.SalonResourceRepository
 import com.qleex.users.entity.User
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.util.UUID
 
 @Service
 class SalonBookingService(
     private val salonRepository: SalonRepository,
     private val salonMasterRepository: SalonMasterRepository,
     private val salonMasterServiceRepository: SalonMasterServiceRepository,
+    private val salonResourceRepository: SalonResourceRepository,
     private val masterProfileRepository: MasterProfileRepository,
     private val masterServiceRepository: MasterServiceRepository,
+    private val bookingRepository: BookingRepository,
+    private val bookingReadEnrichmentService: BookingReadEnrichmentService,
     private val bookingService: BookingService,
 ) {
 
@@ -70,5 +79,45 @@ class SalonBookingService(
                 source = com.qleex.bookings.enums.BookingSource.SALON,
             ),
         )
+    }
+
+    /**
+     * Assign, reassign or clear ([salonResourceId] = null) the room/chair/equipment a booking
+     * occupies. Owner-only, and both the booking and the resource must belong to the caller's
+     * salon. The DB guard `no_resource_double_booking` is the authority: if the resource already
+     * holds an overlapping booking, the flush trips it and we surface a friendly 409.
+     */
+    @Transactional
+    fun setBookingResource(owner: User, bookingId: UUID, salonResourceId: UUID?): BookingDto {
+        val salon = salonRepository.findByOwnerId(owner.id!!)
+            ?: throw NotFoundException("Салон не найден")
+
+        val booking = bookingRepository.findById(bookingId)
+            .orElseThrow { NotFoundException("Запись не найдена") }
+        // A salon booking sits on the owner's own MasterProfile — so the booking's master.user
+        // is the owner. This gate keeps one owner from touching another salon's bookings.
+        if (booking.master.user.id != owner.id) {
+            throw NotFoundException("Запись не найдена")
+        }
+
+        booking.salonResource = if (salonResourceId != null) {
+            val resource = salonResourceRepository.findById(salonResourceId)
+                .orElseThrow { NotFoundException("Ресурс не найден") }
+            if (resource.salon.id != salon.id) throw NotFoundException("Ресурс не найден")
+            if (!resource.isActive) throw BusinessRuleException("Ресурс неактивен")
+            resource
+        } else {
+            null
+        }
+
+        try {
+            bookingRepository.saveAndFlush(booking)
+        } catch (ex: DataIntegrityViolationException) {
+            if (BookingConstraintHelper.isResourceOverlapViolation(ex)) {
+                throw BusinessRuleException("Ресурс занят в это время")
+            }
+            throw ex
+        }
+        return bookingReadEnrichmentService.assembleDto(booking)
     }
 }
