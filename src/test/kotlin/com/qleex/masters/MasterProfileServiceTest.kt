@@ -931,6 +931,100 @@ class MasterProfileServiceTest {
         assertThrows(BusinessRuleException::class.java) { service.updateMaxBookingsPerDay(user, -1) }
     }
 
+    // --- «тип графика»: updateScheduleConfig (Feature 4) ---
+
+    private fun stubBuildProfileDto() {
+        whenever(masterProfileRepository.save(any<MasterProfile>())).thenAnswer { it.arguments[0] }
+        whenever(masterServiceRepository.findAllByMasterIdAndIsActiveTrue(masterId)).thenReturn(emptyList())
+        whenever(masterScheduleRepository.findAllByMasterId(masterId)).thenReturn(emptyList())
+        whenever(masterPortfolioPhotoRepository.findAllByMasterIdOrderBySortOrderAsc(masterId)).thenReturn(emptyList())
+        whenever(reviewRepository.averageRatingByMasterId(masterId)).thenReturn(null)
+        whenever(reviewRepository.countApprovedByMasterId(masterId)).thenReturn(0L)
+    }
+
+    @Test
+    fun `updateScheduleConfig sets a cyclic rotation`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        stubBuildProfileDto()
+
+        service.updateScheduleConfig(
+            user,
+            com.qleex.masters.dto.SetScheduleConfigDto(
+                scheduleType = com.qleex.masters.enums.ScheduleType.CYCLIC,
+                cycleWorkDays = 2, cycleOffDays = 2,
+                cycleAnchorDate = java.time.LocalDate.of(2026, 3, 16),
+                cycleStartTime = java.time.LocalTime.of(10, 0),
+                cycleEndTime = java.time.LocalTime.of(18, 0),
+            ),
+        )
+
+        assertEquals(com.qleex.masters.enums.ScheduleType.CYCLIC, profile.scheduleType)
+        assertEquals(2, profile.cycleWorkDays)
+        assertEquals(2, profile.cycleOffDays)
+        assertEquals(java.time.LocalDate.of(2026, 3, 16), profile.cycleAnchorDate)
+        assertEquals(java.time.LocalTime.of(10, 0), profile.cycleStartTime)
+    }
+
+    @Test
+    fun `updateScheduleConfig rejects a cyclic config missing required fields`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(testMasterProfile(user))
+        // anchor / times omitted → BusinessRule, not a null-pointer or a bad row.
+        assertThrows(BusinessRuleException::class.java) {
+            service.updateScheduleConfig(
+                user,
+                com.qleex.masters.dto.SetScheduleConfigDto(
+                    scheduleType = com.qleex.masters.enums.ScheduleType.CYCLIC,
+                    cycleWorkDays = 2, cycleOffDays = 2,
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `updateScheduleConfig rejects a cyclic config where start is not before end`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(testMasterProfile(user))
+        assertThrows(BusinessRuleException::class.java) {
+            service.updateScheduleConfig(
+                user,
+                com.qleex.masters.dto.SetScheduleConfigDto(
+                    scheduleType = com.qleex.masters.enums.ScheduleType.CYCLIC,
+                    cycleWorkDays = 2, cycleOffDays = 2,
+                    cycleAnchorDate = java.time.LocalDate.of(2026, 3, 16),
+                    cycleStartTime = java.time.LocalTime.of(18, 0),
+                    cycleEndTime = java.time.LocalTime.of(10, 0),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `updateScheduleConfig back to WEEKLY clears the rotation`() {
+        val user = testUser(id = userId, role = Role.MASTER)
+        val profile = testMasterProfile(user).apply {
+            scheduleType = com.qleex.masters.enums.ScheduleType.CYCLIC
+            cycleWorkDays = 2; cycleOffDays = 2
+            cycleAnchorDate = java.time.LocalDate.of(2026, 3, 16)
+            cycleStartTime = java.time.LocalTime.of(10, 0)
+            cycleEndTime = java.time.LocalTime.of(18, 0)
+        }
+        whenever(masterProfileRepository.findByUserId(userId)).thenReturn(profile)
+        stubBuildProfileDto()
+
+        service.updateScheduleConfig(
+            user,
+            com.qleex.masters.dto.SetScheduleConfigDto(scheduleType = com.qleex.masters.enums.ScheduleType.WEEKLY),
+        )
+
+        assertEquals(com.qleex.masters.enums.ScheduleType.WEEKLY, profile.scheduleType)
+        assertNull(profile.cycleWorkDays)
+        assertNull(profile.cycleAnchorDate)
+        assertNull(profile.cycleStartTime)
+    }
+
     // --- «шаг записи»: updateSlotStepMinutes (targeted, no clobber) ---
 
     @Test
