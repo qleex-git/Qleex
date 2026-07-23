@@ -1,8 +1,11 @@
 package com.qleex.bookings
 
+import com.qleex.bookings.dto.SlotDto
 import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
+import com.qleex.salons.entity.Salon
+import com.qleex.salons.entity.SalonMaster
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterSchedule
 import com.qleex.masters.entity.MasterService
@@ -38,6 +41,8 @@ class RescheduleSuggestionServiceTest {
     @Mock lateinit var timeBlockRepository: MasterTimeBlockRepository
 
     @Mock private lateinit var recurringBreakExpander: com.qleex.masters.RecurringBreakExpander
+
+    @Mock private lateinit var slotAvailabilityService: SlotAvailabilityService
 
     // Monday 2026-03-16T08:00:00Z
     private val fixedClock = Clock.fixed(Instant.parse("2026-03-16T08:00:00Z"), ZoneOffset.UTC)
@@ -138,7 +143,7 @@ class RescheduleSuggestionServiceTest {
         service = RescheduleSuggestionService(
             bookingRepository, masterScheduleRepository,
             masterScheduleExceptionRepository, timeBlockRepository,
-            slotEngine, recurringBreakExpander, fixedClock,
+            slotEngine, recurringBreakExpander, slotAvailabilityService, fixedClock,
         )
     }
 
@@ -286,5 +291,29 @@ class RescheduleSuggestionServiceTest {
             assertTrue(result[i].startsAt >= result[i - 1].startsAt,
                 "Slots should be sorted chronologically: ${result[i - 1].startsAt} should be <= ${result[i].startsAt}")
         }
+    }
+
+    @Test
+    fun `getSuggestions for a salon booking delegates to the salon-master path, not the owner's calendar`() {
+        val master = testProfile()
+        val svc = testMasterService(master, durationMinutes = 60)
+        val booking = testBooking(master, svc,
+            startsAt = Instant.parse("2026-03-18T10:00:00Z"),
+            endsAt = Instant.parse("2026-03-18T11:00:00Z"),
+        )
+        // Mark it a salon booking — `booking.master` is the salon OWNER's profile; suggestions
+        // must come from the assigned salon master, not that owner's calendar.
+        booking.salonMaster = SalonMaster(salon = Salon(name = "S", owner = masterUser, city = "Moscow"), displayName = "S-Master")
+
+        val expected = listOf(
+            SlotDto(Instant.parse("2026-03-19T12:00:00Z"), Instant.parse("2026-03-19T13:00:00Z")),
+        )
+        whenever(slotAvailabilityService.getRescheduleSuggestionsForSalonMaster(booking, 5, 7)).thenReturn(expected)
+
+        val result = service.getSuggestions(booking)
+
+        assertEquals(expected, result)
+        // The individual-master path must be entirely skipped for a salon booking.
+        verify(masterScheduleRepository, never()).findAllByMasterId(any())
     }
 }

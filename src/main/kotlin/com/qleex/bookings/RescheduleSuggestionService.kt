@@ -22,6 +22,7 @@ class RescheduleSuggestionService(
     private val timeBlockRepository: MasterTimeBlockRepository,
     private val slotEngine: SlotEngine,
     private val recurringBreakExpander: RecurringBreakExpander,
+    private val slotAvailabilityService: SlotAvailabilityService,
     private val clock: Clock,
 ) {
     companion object {
@@ -30,6 +31,15 @@ class RescheduleSuggestionService(
     }
 
     fun getSuggestions(booking: Booking): List<SlotDto> {
+        // A salon booking sits on the salon master's calendar, not the owner's `booking.master`
+        // profile the individual path below reads — route it through the single salon context
+        // builder so suggestions match the staff member's actual weekly/cyclic availability.
+        booking.salonMaster?.let {
+            return slotAvailabilityService.getRescheduleSuggestionsForSalonMaster(
+                booking, MAX_SUGGESTIONS, LOOKAHEAD_DAYS,
+            )
+        }
+
         val master = booking.master
         val zone = slotEngine.resolveZoneSafe(master.timezone) ?: return emptyList()
         val now = Instant.now(clock)

@@ -1,6 +1,7 @@
 package com.qleex.bookings
 
 import com.qleex.bookings.dto.SlotDto
+import com.qleex.bookings.entity.Booking
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.exception.BusinessRuleException
@@ -210,6 +211,42 @@ class SlotAvailabilityService(
         val ctx = buildSalonMasterDayContext(salonMaster, zone, date, durationSeconds)
 
         return slotEngine.findSlotsForDay(ctx, date)
+    }
+
+    /**
+     * Reschedule suggestions for a SALON booking — the first [maxSuggestions] free slots on the
+     * assigned salon master's OWN calendar over the next [lookaheadDays], skipping the booking's
+     * current start. Routed through [buildSalonMasterDayContext] for the same read/write parity
+     * reason as the listing path: [RescheduleSuggestionService] builds its context from
+     * `booking.master` (the salon OWNER's profile), so without this a salon booking's suggestions
+     * would reflect the owner's calendar/rotation, not the staff member the booking actually sits on.
+     */
+    fun getRescheduleSuggestionsForSalonMaster(
+        booking: Booking,
+        maxSuggestions: Int,
+        lookaheadDays: Int,
+    ): List<SlotDto> {
+        val salonMaster = booking.salonMaster ?: return emptyList()
+        if (!salonMaster.isActive) return emptyList()
+        val ownerProfile = masterProfileRepository.findByUserId(salonMaster.salon.owner.id!!) ?: return emptyList()
+        val zone = resolveZone(ownerProfile.timezone)
+        val durationSeconds = booking.endsAt.epochSecond - booking.startsAt.epochSecond
+
+        val startDate = Instant.now(clock).atZone(zone).toLocalDate().plusDays(1)
+        val endDate = startDate.plusDays(lookaheadDays.toLong())
+
+        val suggestions = mutableListOf<SlotDto>()
+        var date = startDate
+        while (date.isBefore(endDate) && suggestions.size < maxSuggestions) {
+            val ctx = buildSalonMasterDayContext(salonMaster, zone, date, durationSeconds)
+            for (slot in slotEngine.findSlotsForDay(ctx, date)) {
+                if (slot.startsAt == booking.startsAt) continue
+                suggestions.add(slot)
+                if (suggestions.size >= maxSuggestions) break
+            }
+            date = date.plusDays(1)
+        }
+        return suggestions
     }
 
     /**
