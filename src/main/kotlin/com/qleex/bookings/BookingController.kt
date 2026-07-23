@@ -52,6 +52,7 @@ class BookingController(
     private val iCalService: ICalService,
     private val bookingRepository: BookingRepository,
     private val rescheduleSuggestionService: RescheduleSuggestionService,
+    private val salonBookingService: com.qleex.salons.SalonBookingService,
     private val clientIpResolver: ClientIpResolver,
 ) {
     @PostMapping
@@ -207,6 +208,20 @@ class BookingController(
         @Valid @RequestBody dto: AssignSalonMasterDto,
     ): ResponseEntity<ApiResponse<BookingDto>> =
         ResponseEntity.ok(ApiResponse.success(bookingService.assignSalonMaster(user, bookingId, dto)))
+
+    /**
+     * Assign / reassign / clear (`salonResourceId = null`) the salon resource (room/equipment)
+     * a booking occupies (V87). Sibling of assign-master; owner-only, both booking and resource
+     * must belong to the caller's salon; 409 «Ресурс занят в это время» on an overlap.
+     */
+    @PreAuthorize("hasRole('MASTER')")
+    @PutMapping("/{bookingId}/resource")
+    fun setBookingResource(
+        @AuthenticationPrincipal user: User,
+        @PathVariable bookingId: UUID,
+        @RequestBody dto: com.qleex.salons.dto.SetBookingResourceDto,
+    ): ResponseEntity<ApiResponse<BookingDto>> =
+        ResponseEntity.ok(ApiResponse.success(salonBookingService.setBookingResource(user, bookingId, dto.salonResourceId)))
 
     /**
      * MASTER in-place move (drag-to-reschedule). In-place time mutation — not the
