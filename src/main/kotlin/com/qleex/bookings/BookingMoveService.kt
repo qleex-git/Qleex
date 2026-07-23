@@ -107,6 +107,9 @@ class BookingMoveService(
             // this is the authority).
             bookingRepository.saveAndFlush(booking)
         } catch (ex: DataIntegrityViolationException) {
+            if (BookingConstraintHelper.isResourceOverlapViolation(ex)) {
+                throw BusinessRuleException("Ресурс занят в это время")
+            }
             if (BookingConstraintHelper.isOverlapViolation(ex)) {
                 throw BusinessRuleException("Это время уже занято. Попробуйте другой слот")
             }

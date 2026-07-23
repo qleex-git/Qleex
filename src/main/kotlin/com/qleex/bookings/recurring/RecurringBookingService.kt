@@ -52,6 +52,10 @@ class RecurringBookingService(
     private val paymentFlowProperties: PaymentFlowProperties,
     private val occurrenceWriter: RecurringOccurrenceWriter,
     private val clock: Clock,
+    // «Чёрный список» (F2). Trailing-nullable (Spring injects; old test ctors stay valid). When the
+    // master blocks the series' client, the series stops — otherwise the scheduler would keep minting
+    // bookings for a client the master already refused, exactly the repeat-offender case block targets.
+    private val clientBlockRepository: com.qleex.clientnotes.ClientBlockRepository? = null,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -204,6 +208,15 @@ class RecurringBookingService(
         val noShowCount = bookingRepository.countNoShowsByClientSince(series.client.id!!, noShowSince)
         if (noShowCount >= MAX_NO_SHOWS) {
             cancelSeries(series, SeriesCancelledBy.SYSTEM, SeriesCancellationReason.NO_SHOW_POLICY)
+            outboxService.publish(DomainEvent.RecurringSeriesCancelled(series.id!!, series.toEventData()))
+            return GenerationResult.SERIES_CANCELLED
+        }
+
+        // Precondition: «чёрный список» (F2) — the master blocked this client → stop the series.
+        // Mirrors the no-show-policy branch above (SYSTEM cancel); CLIENT_BLOCKED is suppressed
+        // so the client is not notified (would reveal the block).
+        if (clientBlockRepository?.existsByMasterIdAndClientId(series.master.id!!, series.client.id!!) == true) {
+            cancelSeries(series, SeriesCancelledBy.SYSTEM, SeriesCancellationReason.CLIENT_BLOCKED)
             outboxService.publish(DomainEvent.RecurringSeriesCancelled(series.id!!, series.toEventData()))
             return GenerationResult.SERIES_CANCELLED
         }

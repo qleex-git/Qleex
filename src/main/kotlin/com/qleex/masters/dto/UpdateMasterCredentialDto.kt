@@ -1,6 +1,8 @@
 package com.qleex.masters.dto
 
 import com.qleex.masters.enums.MasterCredentialKind
+import jakarta.validation.constraints.Max
+import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 
@@ -13,5 +15,5 @@ data class UpdateMasterCredentialDto(
     @field:NotBlank @field:Size(max = 200) val title: String,
     val kind: MasterCredentialKind,
     @field:Size(max = 200) val issuer: String? = null,
-    val issuedYear: Int? = null,
+    @field:Min(1950) @field:Max(2100) val issuedYear: Int? = null,
 )

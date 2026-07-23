@@ -62,6 +62,9 @@ class RescheduleCommandService(
     // feature #1 «Депозит по риску» — re-evaluate risk on reschedule (replaces the flat-percent TODO).
     // Trailing-default; null = app.deposit.risk.enabled off → flat percent (unchanged behaviour).
     private val depositRiskService: com.qleex.deposit.DepositRiskService? = null,
+    // «Чёрный список» (F2). Trailing-nullable (Spring injects; old test ctors ending earlier stay
+    // valid). A blocked client may not reschedule an existing booking with that master.
+    private val clientBlockRepository: com.qleex.clientnotes.ClientBlockRepository? = null,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -117,6 +120,13 @@ class RescheduleCommandService(
             .orElseThrow { NotFoundException("Запись не найдена") }
 
         if (booking.client.id != user.id) throw NotFoundException("Запись не найдена")
+
+        // «Чёрный список» (F2): a blocked client cannot keep moving an existing booking with this
+        // master (blocking does not auto-cancel their bookings, mirroring PAUSED, but it must stop
+        // them choosing new times). Same message/behaviour as the createBooking gate.
+        if (clientBlockRepository?.existsByMasterIdAndClientId(booking.master.id!!, user.id!!) == true) {
+            throw BusinessRuleException("Запись к этому мастеру недоступна")
+        }
 
         if (booking.status !in listOf(BookingStatus.PENDING, BookingStatus.CONFIRMED)) {
             throw BusinessRuleException("Невозможно перенести запись со статусом ${booking.status}")
@@ -242,9 +252,21 @@ class RescheduleCommandService(
                     // `no_salon_master_double_booking` EXCLUDE, and the slot it was validated
                     // against (the salon master's, see assertBookable above) was not the one
                     // it ended up occupying.
-                ).also { it.salonMaster = oldBooking.salonMaster }
+                ).also {
+                    it.salonMaster = oldBooking.salonMaster
+                    // Carry the salon RESOURCE too (V87) — same reason as salonMaster above.
+                    // Without it a rescheduled booking silently dropped its room: it fell into
+                    // «Без ресурса», freed the room, and stopped being covered by the
+                    // `no_resource_double_booking` EXCLUDE. Drag-to-reschedule is the primary
+                    // salon-calendar gesture, so this was a routine data-loss path.
+                    it.salonResource = oldBooking.salonResource
+                }
             )
         } catch (ex: DataIntegrityViolationException) {
+            // Resource-specific message when only the room is the conflict (master is free);
+            // otherwise the generic time message. isResourceOverlapViolation ⊂ isOverlapViolation.
+            if (BookingConstraintHelper.isResourceOverlapViolation(ex))
+                throw BusinessRuleException("Ресурс занят в это время")
             if (BookingConstraintHelper.isOverlapViolation(ex))
                 throw BusinessRuleException("Это время уже занято. Попробуйте другой слот")
             throw ex

@@ -99,9 +99,13 @@ class SlotEngine(private val clock: Clock) {
         /** True when [date] falls on a working day of the rotation (ignores validity bounds). */
         fun isWorkingDay(date: LocalDate): Boolean {
             if (cycleLength <= 0) return false
+            // The anchor is the rotation's FIRST work day — nothing is scheduled before it.
+            // (Matches the FE preview's `started = diff >= 0` and the product meaning of «дата
+            // начала цикла»; without this the engine would offer phased days before the anchor
+            // that the master's own preview shows as "not started".)
+            if (date.isBefore(anchor)) return false
             val daysSinceAnchor = ChronoUnit.DAYS.between(anchor, date)
-            // floorMod keeps the phase correct for dates BEFORE the anchor too.
-            val positionInCycle = Math.floorMod(daysSinceAnchor, cycleLength.toLong()).toInt()
+            val positionInCycle = (daysSinceAnchor % cycleLength).toInt()
             return positionInCycle < workDays
         }
 

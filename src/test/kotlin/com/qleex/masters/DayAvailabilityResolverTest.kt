@@ -101,6 +101,68 @@ class DayAvailabilityResolverTest {
         assertEquals(ClosedReason.NO_SCHEDULE, result.closedReason)
     }
 
+    // ── Feature 4: cyclic rotation replaces the weekly grid on the WRITE guard + public /availability
+    // (both back onto this resolver). These lock the read/write parity the review found broken.
+
+    private fun cyclicMaster(
+        workDays: Int = 2, offDays: Int = 2,
+        anchor: LocalDate = LocalDate.of(2026, 3, 16),
+        start: LocalTime = LocalTime.of(10, 0), end: LocalTime = LocalTime.of(14, 0),
+        from: LocalDate? = null, to: LocalDate? = null,
+        vacationStart: LocalDate? = null, vacationEnd: LocalDate? = null,
+    ): MasterProfile = master(vacationStart, vacationEnd).apply {
+        scheduleType = com.qleex.masters.enums.ScheduleType.CYCLIC
+        cycleWorkDays = workDays; cycleOffDays = offDays
+        cycleAnchorDate = anchor; cycleStartTime = start; cycleEndTime = end
+        scheduleEffectiveFrom = from; scheduleEffectiveTo = to
+    }
+
+    // A weekly row that WOULD open the day — proves any close/open below is the rotation, not weekly.
+    private fun mondayNineToSix(m: MasterProfile) = schedule(m, DayOfWeek.MONDAY, LocalTime.of(9, 0), LocalTime.of(18, 0))
+
+    @Test
+    fun `cyclic work day opens the rotation window, replacing the weekly grid`() {
+        val m = cyclicMaster() // anchor Mon 03-16 → day 0 = work; rotation 10-14, weekly 9-18
+        val result = resolveDayAvailability(m, LocalDate.of(2026, 3, 16), listOf(mondayNineToSix(m)), null)
+        assertTrue(result.available)
+        assertEquals(LocalTime.of(10, 0), result.windows[0].start) // rotation window, not weekly 09:00
+        assertEquals(LocalTime.of(14, 0), result.windows[0].end)
+    }
+
+    @Test
+    fun `cyclic off day is closed even though the weekly grid would open it`() {
+        val m = cyclicMaster() // 2/2 from Mon → Wed 03-18 is position 2 = off
+        val weekly = listOf(schedule(m, DayOfWeek.WEDNESDAY, LocalTime.of(9, 0), LocalTime.of(18, 0)))
+        val result = resolveDayAvailability(m, LocalDate.of(2026, 3, 18), weekly, null)
+        assertFalse(result.available)
+        assertEquals(ClosedReason.NO_SCHEDULE, result.closedReason)
+    }
+
+    @Test
+    fun `cyclic is closed before the anchor even on a phase-working day`() {
+        // anchor 03-20; 03-16 is diff -4 → phase 0 (would be work), but it's before the anchor.
+        val m = cyclicMaster(anchor = LocalDate.of(2026, 3, 20))
+        val result = resolveDayAvailability(m, LocalDate.of(2026, 3, 16), emptyList(), null)
+        assertFalse(result.available)
+    }
+
+    @Test
+    fun `cyclic is closed outside its validity window`() {
+        val m = cyclicMaster(from = LocalDate.of(2026, 3, 23)) // work by phase today, but not yet valid
+        val result = resolveDayAvailability(m, LocalDate.of(2026, 3, 16), emptyList(), null)
+        assertFalse(result.available)
+    }
+
+    @Test
+    fun `vacation and DAY_OFF exception override a cyclic work day`() {
+        val onVac = cyclicMaster(vacationStart = LocalDate.of(2026, 3, 16), vacationEnd = LocalDate.of(2026, 3, 16))
+        assertEquals(ClosedReason.VACATION, resolveDayAvailability(onVac, LocalDate.of(2026, 3, 16), emptyList(), null).closedReason)
+
+        val m = cyclicMaster()
+        val dayOff = exception(m, LocalDate.of(2026, 3, 16), ScheduleExceptionType.DAY_OFF)
+        assertEquals(ClosedReason.DAY_OFF, resolveDayAvailability(m, LocalDate.of(2026, 3, 16), emptyList(), dayOff).closedReason)
+    }
+
     @Test
     fun `vacation and custom hours - vacation wins`() {
         val m = master(vacationStart = LocalDate.of(2026, 3, 1), vacationEnd = LocalDate.of(2026, 3, 31))

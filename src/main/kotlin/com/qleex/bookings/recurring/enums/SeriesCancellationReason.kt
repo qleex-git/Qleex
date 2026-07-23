@@ -9,6 +9,9 @@ enum class SeriesCancellationReason {
     NATURAL_EXPIRY,
     UNGENERATABLE,
     SCHEDULE_CHANGED,
+
+    /** The master added the client to their «чёрный список» (F2) — the series stops silently. */
+    CLIENT_BLOCKED,
     ;
 
     companion object {
@@ -43,6 +46,10 @@ enum class SeriesCancellationReason {
             CLIENT_REQUEST,
             NATURAL_EXPIRY,
             SCHEDULE_CHANGED,
+            // A blocked client is not told the series stopped — a "series cancelled" mail would
+            // both be noise and reveal the block (the enumeration concern). The master acted
+            // deliberately; the client simply can't self-book/reschedule anymore.
+            CLIENT_BLOCKED,
         )
     }
 }
