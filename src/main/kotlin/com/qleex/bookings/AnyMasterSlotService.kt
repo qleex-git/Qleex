@@ -142,6 +142,11 @@ class AnyMasterSlotService(
                     maxBookingsPerDay = master.effectiveDailyBookingCap, // feature #13
                     slotStepMinutes = master.slotStepMinutes.toLong(), // «шаг записи»
                     slotType = master.slotType, // «тип слотов»
+                    // «Цикличный график» (Feature 4) — MUST be set here too: this is the
+                    // "any available master" public surface and the last probe path. Omitting it
+                    // made cyclic masters weekly-only here (invisible if pure-cyclic, or offered
+                    // rotation-off-day slots that the write guard then rejects).
+                    cyclicSchedule = master.cyclicScheduleOrNull(),
                 )
             )
         }

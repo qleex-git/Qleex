@@ -99,6 +99,13 @@ class SalonBookingService(
         if (booking.master.user.id != owner.id) {
             throw NotFoundException("Запись не найдена")
         }
+        // Only an active booking may (re)hold a resource — attaching to a COMPLETED/NO_SHOW booking
+        // would reserve the room for a past interval in the no_resource_double_booking guard, and
+        // attaching to a CANCELLED one is a silent no-op (excluded from the guard). Same lifecycle
+        // gate the rest of the booking mutations use.
+        if (booking.status !in listOf(com.qleex.bookings.enums.BookingStatus.PENDING, com.qleex.bookings.enums.BookingStatus.CONFIRMED)) {
+            throw BusinessRuleException("Ресурс можно менять только у активных записей")
+        }
 
         booking.salonResource = if (salonResourceId != null) {
             val resource = salonResourceRepository.findById(salonResourceId)
