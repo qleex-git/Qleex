@@ -83,6 +83,7 @@ class SalonController(
     private val salonLifecycleService: SalonLifecycleService,
     private val salonBookingService: SalonBookingService,
     private val salonCatalogSearchService: SalonCatalogSearchService,
+    private val salonResourceService: SalonResourceService,
     private val guardrails: QueryGuardrailProperties,
 ) {
     // ── Public ───────────────────────────────────────────────────────────────────
@@ -286,6 +287,42 @@ class SalonController(
         val (masterIds, _) = resolveSalonContext(user)
         val period = salonPeriod(from, to)
         return ResponseEntity.ok(ApiResponse.success(salonAnalyticsQueries.getClientMix(masterIds, period)))
+    }
+
+    // ── Ресурсы (кабинеты/оборудование) ────────────────────────────────────────
+    @GetMapping("/api/v1/app/salons/me/resources")
+    @PreAuthorize("hasRole('MASTER')")
+    fun listResources(
+        @AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<List<com.qleex.salons.dto.SalonResourceDto>>> =
+        ResponseEntity.ok(ApiResponse.success(salonResourceService.listResources(user)))
+
+    @PostMapping("/api/v1/app/salons/me/resources")
+    @PreAuthorize("hasRole('MASTER')")
+    fun createResource(
+        @AuthenticationPrincipal user: User,
+        @RequestBody @jakarta.validation.Valid dto: com.qleex.salons.dto.CreateSalonResourceDto,
+    ): ResponseEntity<ApiResponse<com.qleex.salons.dto.SalonResourceDto>> =
+        ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
+            .body(ApiResponse.success(salonResourceService.createResource(user, dto)))
+
+    @PutMapping("/api/v1/app/salons/me/resources/{id}")
+    @PreAuthorize("hasRole('MASTER')")
+    fun updateResource(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @RequestBody @jakarta.validation.Valid dto: com.qleex.salons.dto.UpdateSalonResourceDto,
+    ): ResponseEntity<ApiResponse<com.qleex.salons.dto.SalonResourceDto>> =
+        ResponseEntity.ok(ApiResponse.success(salonResourceService.updateResource(user, id, dto)))
+
+    @DeleteMapping("/api/v1/app/salons/me/resources/{id}")
+    @PreAuthorize("hasRole('MASTER')")
+    fun deleteResource(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        salonResourceService.deactivateResource(user, id)
+        return ResponseEntity.ok(ApiResponse.success(Unit))
     }
 
     @GetMapping("/api/v1/app/salons/me/analytics/occupancy")
