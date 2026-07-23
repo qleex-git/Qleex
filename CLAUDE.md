@@ -241,7 +241,7 @@ ls src/main/resources/db/migration | sort -V | tail -1
 checksum-конфликт Flyway.) Подробно: `docs/runbooks/migration-squash.md`.
 
 `V1__baseline.sql` (re-squash 2026-07-24) содержит: 4 расширения (`btree_gist`,
-`pg_trgm`, `pgcrypto`, `postgis`), **118 таблиц, 525 индексов, 5 `EXCLUDE USING gist`**
+`pg_trgm`, `pgcrypto`, `postgis`), **118 таблиц, ~520 индексов, 5 `EXCLUDE USING gist`**
 (анти-двойная-запись; 5-е — личный календарь салон-владельца, V86), audit hash-chain
 (функции + 3 триггера), все enum-as-TEXT CHECK, FK-индексы, 56 seed-строк
 (audit-anchors 4, Moscow landmarks 43, legal_documents 9). Только `CREATE INDEX` без

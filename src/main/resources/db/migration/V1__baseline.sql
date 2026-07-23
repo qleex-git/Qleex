@@ -13,6 +13,15 @@
 -- re-serialization of 3 `= ANY(ARRAY[...])` CHECK constraints (semantically
 -- identical). Seed parity: landmarks 43, legal_documents 9, audit anchors 4.
 --
+-- Post-dump DB-review fold-ins (2026-07-24, each a pure removal of a redundant
+-- object, verified via real-Flyway apply — mirrors the 2026-06-08 squash's
+-- redundant-index cleanup): −1 duplicate UNIQUE
+-- (notification_category_opt_outs_user_id_category_key; the named
+-- uq_notification_opt_out_user_category is kept) and −4 strict-prefix indexes
+-- (idx_bookings_recurring, idx_imported_visit_master_client,
+-- idx_push_endpoints_user_id, idx_waitlist_client_active). ~520 index objects,
+-- 118 tables, 5 EXCLUDE USING gist, 3 audit triggers.
+--
 -- Plain CREATE INDEX only (no CONCURRENTLY) → Flyway runs it in one transaction.
 -- Baseline is immutable; new schema changes continue at V2+ (next free number
 -- from `ls src/main/resources/db/migration | sort -V | tail -1`).
@@ -4587,12 +4596,8 @@ ALTER TABLE ONLY public.notification_category_opt_outs
     ADD CONSTRAINT notification_category_opt_outs_pkey PRIMARY KEY (id);
 
 
---
--- Name: notification_category_opt_outs notification_category_opt_outs_user_id_category_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.notification_category_opt_outs
-    ADD CONSTRAINT notification_category_opt_outs_user_id_category_key UNIQUE (user_id, category);
+-- (re-squash 2026-07-24: dropped duplicate UNIQUE notification_category_opt_outs_user_id_category_key
+--  — the meaningfully-named uq_notification_opt_out_user_category below covers (user_id, category))
 
 
 --
@@ -5754,7 +5759,7 @@ CREATE INDEX idx_bookings_rebook_keyset ON public.bookings USING btree (client_i
 -- Name: idx_bookings_recurring; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_bookings_recurring ON public.bookings USING btree (recurring_booking_id) WHERE (recurring_booking_id IS NOT NULL);
+-- (re-squash 2026-07-24: dropped idx_bookings_recurring — strict prefix of idx_bookings_recurring_occurrence, same partial predicate)
 
 
 --
@@ -6139,7 +6144,7 @@ CREATE INDEX idx_imported_visit_client ON public.imported_visit USING btree (cli
 -- Name: idx_imported_visit_master_client; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_imported_visit_master_client ON public.imported_visit USING btree (master_id, client_id);
+-- (re-squash 2026-07-24: dropped idx_imported_visit_master_client — strict prefix of idx_imported_visit_natural_key)
 
 
 --
@@ -6860,7 +6865,7 @@ CREATE INDEX idx_push_endpoints_active ON public.push_endpoints USING btree (use
 -- Name: idx_push_endpoints_user_id; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_push_endpoints_user_id ON public.push_endpoints USING btree (user_id);
+-- (re-squash 2026-07-24: dropped idx_push_endpoints_user_id — strict prefix of unique push_endpoints_user_id_platform_endpoint_key)
 
 
 --
@@ -7581,7 +7586,7 @@ CREATE INDEX idx_visit_photos_client_id ON public.visit_photos USING btree (clie
 -- Name: idx_waitlist_client_active; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX idx_waitlist_client_active ON public.waitlist_entries USING btree (client_id) WHERE (status = ANY (ARRAY['ACTIVE'::text, 'OFFERED'::text]));
+-- (re-squash 2026-07-24: dropped idx_waitlist_client_active — strict prefix of uq_waitlist_client_master_service_date_active, same partial predicate)
 
 
 --
