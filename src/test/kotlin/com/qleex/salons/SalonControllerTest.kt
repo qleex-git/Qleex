@@ -71,6 +71,8 @@ class SalonControllerTest {
     @MockitoBean lateinit var rateLimitFilter: RateLimitFilter
     @MockitoBean lateinit var staffIpAllowlistFilter: com.qleex.security.StaffIpAllowlistFilter
 
+    @MockitoBean lateinit var salonResourceService: com.qleex.salons.SalonResourceService
+
     private val salonId = UUID.fromString("00000000-0000-0000-0000-000000000050")
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000060")
 

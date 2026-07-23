@@ -197,7 +197,7 @@ class MasterCatalogPrivacyTest {
         ).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(any())).thenReturn(emptyList())
         whenever(intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
-        whenever(nextSlotService.findNextSlotBatch(any(), any(), any(), any(), any(), any(), any())).thenReturn(emptyMap())
+        whenever(nextSlotService.findNextSlotBatch(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(emptyMap())
 
         val filters = com.qleex.masters.dto.MasterCatalogFilters.from(
             city = null, salonId = null, q = null,
@@ -238,7 +238,7 @@ class MasterCatalogPrivacyTest {
         ).thenReturn(listOf(projection))
         whenever(masterServiceRepository.findAllByMasterIdInAndIsActiveTrue(any())).thenReturn(emptyList())
         whenever(intakeFormRepository.findAllByServiceIdInAndIsActiveTrue(any())).thenReturn(emptyList())
-        whenever(nextSlotService.findNextSlotBatch(any(), any(), any(), any(), any(), any(), any())).thenReturn(emptyMap())
+        whenever(nextSlotService.findNextSlotBatch(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(emptyMap())
 
         val filters = com.qleex.masters.dto.MasterCatalogFilters.from(
             city = null, salonId = null, q = null,

@@ -18,9 +18,10 @@ import java.util.UUID
 
 /**
  * A master's trust document (diploma / certificate / license / award) shown on
- * the public profile. Mirrors [MasterPortfolioPhoto]: same owner ([MasterProfile]),
- * same optional S3 `storageKey` (presigned upload → async image processing), same
- * `moderationStatus` visibility model.
+ * the public profile. Mirrors [MasterPortfolioPhoto]'s owner/storage/visibility model,
+ * with ONE deliberate difference: credentials do NOT run async image processing (see
+ * [com.qleex.masters.MasterCredentialService.addCredential]) — the sync magic-bytes
+ * check at attach time is the sole content-safety gate.
  */
 @Entity
 @Table(name = "master_credentials")
@@ -51,13 +52,12 @@ class MasterCredential(
     @Column(name = "sort_order", nullable = false)
     var sortOrder: Int = 0,
 
-    // Auto-approve on upload is DELIBERATE (no pre-publication human queue), same
-    // rationale as MasterPortfolioPhoto: content safety is enforced at attach time
-    // by S3ImageMagicBytesValidator (rejects polyglots/non-images) plus the async
-    // ImageProcessingHandler, which flips a row to REJECTED on failure. PENDING
-    // exists for that re-review flow; the read paths hide only REJECTED. If
-    // pre-publication moderation is ever required, default this to PENDING and
-    // have public reads show APPROVED only.
+    // Auto-approve on upload is DELIBERATE (no pre-publication human queue): content
+    // safety is enforced synchronously at attach time by S3ImageMagicBytesValidator
+    // (rejects polyglots/non-images). Unlike portfolio there is NO async handler, so a
+    // credential is never flipped to REJECTED — moderationStatus is effectively always
+    // APPROVED. PENDING/REJECTED are reserved for a future human-review queue; the read
+    // paths already hide REJECTED so that queue can be added without a read-path change.
     @Enumerated(EnumType.STRING)
     @Column(name = "moderation_status", nullable = false)
     var moderationStatus: ModerationStatus = ModerationStatus.APPROVED,

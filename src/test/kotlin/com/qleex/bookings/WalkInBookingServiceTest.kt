@@ -10,6 +10,7 @@ import com.qleex.bookings.repository.BookingRepository
 import com.qleex.clientnotes.StubClaimProperties
 import com.qleex.clientnotes.StubContactProperties
 import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.exception.NotFoundException
 import com.qleex.fixtures.MasterTestFixtures
 import com.qleex.fixtures.TestIdHelper
 import com.qleex.masters.entity.MasterProfile
@@ -402,7 +403,7 @@ class WalkInBookingServiceTest {
         }
         whenever(salonResourceRepository.findById(resourceId)).thenReturn(Optional.of(resource))
 
-        assertThrows(BusinessRuleException::class.java) {
+        assertThrows(NotFoundException::class.java) {
             service.createWalkIn(
                 masterUser,
                 WalkInBookingDto(serviceId = serviceId, startsAt = walkInStart, clientId = clientId, salonResourceId = resourceId),

@@ -120,11 +120,15 @@ class WalkInBookingService(
         // only from their own salon. Set BEFORE the INSERT so no_resource_double_booking fires
         // atomically (same discipline as salon_master_id above).
         val salonResource = if (dto.salonResourceId != null && master.profileType == MasterProfileType.SALON_OWNER) {
+            // Not-found / cross-tenant → 404 (NotFoundException), matching
+            // SalonBookingService.setBookingResource and the codebase 404 convention — the SAME
+            // missing-resource situation must not be a 409 on one write path and a 404 on the other.
+            // «Неактивен» stays a 409 (it's a state, not a missing row).
             val r = salonResourceRepository.findById(dto.salonResourceId)
-                .orElseThrow { BusinessRuleException("Ресурс не найден") }
+                .orElseThrow { NotFoundException("Ресурс не найден") }
             if (!r.isActive) throw BusinessRuleException("Ресурс неактивен")
             if (r.salon.owner.id != master.user.id) {
-                throw BusinessRuleException("Ресурс не принадлежит вашему салону")
+                throw NotFoundException("Ресурс не найден")
             }
             r
         } else {

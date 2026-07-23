@@ -53,6 +53,8 @@ class ClientNoteControllerTest {
 
     @MockitoBean lateinit var clock: java.time.Clock
 
+    @MockitoBean lateinit var clientBlockService: com.qleex.clientnotes.ClientBlockService
+
     private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000002")
 
     private fun sampleNoteDto() = ClientNoteDto(

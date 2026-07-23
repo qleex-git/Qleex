@@ -70,6 +70,8 @@ class BookingControllerTest {
 
     @MockitoBean lateinit var clientIpResolver: com.qleex.security.ClientIpResolver
 
+    @MockitoBean lateinit var salonBookingService: com.qleex.salons.SalonBookingService
+
     private val bookingId = UUID.fromString("00000000-0000-0000-0000-000000000040")
     private val masterId = UUID.fromString("00000000-0000-0000-0000-000000000010")
     private val serviceId = UUID.fromString("00000000-0000-0000-0000-000000000020")
