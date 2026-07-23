@@ -366,6 +366,52 @@ class WalkInBookingServiceTest {
     }
 
     @Test
+    fun `salon-owner walk-in sets salonResource on the booking (ownership validated)`() {
+        master.profileType = MasterProfileType.SALON_OWNER
+        val existing = testUser(id = clientId, role = Role.CLIENT)
+        whenever(userRepository.findById(clientId)).thenReturn(Optional.of(existing))
+        whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientId)).thenReturn(true)
+        val resourceId = UUID.fromString("00000000-0000-0000-0000-0000000000a1")
+        val salonMock = mock<Salon> { on { owner } doReturn masterUser }
+        val resource = mock<com.qleex.salons.entity.SalonResource> {
+            on { isActive } doReturn true
+            on { salon } doReturn salonMock
+        }
+        whenever(salonResourceRepository.findById(resourceId)).thenReturn(Optional.of(resource))
+
+        service.createWalkIn(
+            masterUser,
+            WalkInBookingDto(serviceId = serviceId, startsAt = walkInStart, clientId = clientId, salonResourceId = resourceId),
+        )
+
+        verify(bookingRepository).saveAndFlush(argThat<Booking> { salonResource === resource && source == BookingSource.WALK_IN })
+    }
+
+    @Test
+    fun `salon walk-in for a salonResource of another salon is rejected`() {
+        master.profileType = MasterProfileType.SALON_OWNER
+        val existing = testUser(id = clientId, role = Role.CLIENT)
+        whenever(userRepository.findById(clientId)).thenReturn(Optional.of(existing))
+        whenever(bookingRepository.existsByMasterIdAndClientId(masterId, clientId)).thenReturn(true)
+        val resourceId = UUID.fromString("00000000-0000-0000-0000-0000000000a2")
+        val otherOwner = testUser(id = UUID.fromString("000000fe-0000-0000-0000-000000000000"), role = Role.MASTER)
+        val salonMock = mock<Salon> { on { owner } doReturn otherOwner }
+        val resource = mock<com.qleex.salons.entity.SalonResource> {
+            on { isActive } doReturn true
+            on { salon } doReturn salonMock
+        }
+        whenever(salonResourceRepository.findById(resourceId)).thenReturn(Optional.of(resource))
+
+        assertThrows(BusinessRuleException::class.java) {
+            service.createWalkIn(
+                masterUser,
+                WalkInBookingDto(serviceId = serviceId, startsAt = walkInStart, clientId = clientId, salonResourceId = resourceId),
+            )
+        }
+        verify(bookingRepository, never()).saveAndFlush(any<Booking>())
+    }
+
+    @Test
     fun `name-only walk-in with the flag ON creates a STUB client (no identity)`() {
         service = buildService(StubContactProperties(enabled = true, maxActiveStubsPerMaster = 1000))
         whenever(userRepository.countByCreatedByMasterIdAndContactKindAndMergedIntoUserIdIsNull(masterId, ContactKind.STUB))
