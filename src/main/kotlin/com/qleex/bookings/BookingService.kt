@@ -72,6 +72,9 @@ class BookingService(
     // Trailing-default (Spring injects the @Service; positional test constructions ending at clock /
     // catalogProperties stay valid). Credits a win-back reminder when its client books (non-fatal).
     private val rebookAttributionService: com.qleex.retention.RebookAttributionService? = null,
+    // «Чёрный список» (V88). Trailing-nullable so older test constructions compile; when present,
+    // a client blocked by this master cannot self-book online (walk-ins are unaffected).
+    private val clientBlockRepository: com.qleex.clientnotes.ClientBlockRepository? = null,
     // Trailing-default (same rationale as above). feature #13 — anti-burnout daily-cap reject
     // on the client booking path. Null in older positional test constructions = cap not enforced
     // (equivalent to no cap); Spring always injects the @Component in prod.
@@ -172,6 +175,13 @@ class BookingService(
             master.taxStatus == com.qleex.masters.enums.TaxStatus.NOT_SET
         ) {
             throw NotFoundException("Мастер не найден")
+        }
+
+        // «Чёрный список» (V88): a client this master has blocked cannot self-book online.
+        // Placed after the moderation gates and before slot work — a blocked client gets a clear
+        // refusal, not a silent failure. Walk-ins bypass this path entirely (master's own action).
+        if (clientBlockRepository?.existsByMasterIdAndClientId(master.id!!, clientId) == true) {
+            throw BusinessRuleException("Запись к этому мастеру недоступна")
         }
 
         validateBookingLeadTime(dto.startsAt, master)

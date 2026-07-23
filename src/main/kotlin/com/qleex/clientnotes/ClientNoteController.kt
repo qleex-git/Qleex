@@ -37,6 +37,7 @@ class ClientNoteController(
     private val clientExportService: ClientExportService,
     private val reAuthService: com.qleex.auth.ReAuthService,
     private val clientLookupService: ClientLookupService,
+    private val clientBlockService: ClientBlockService,
     private val chatService: com.qleex.chat.ChatService,
     private val clock: java.time.Clock,
 ) {
@@ -56,6 +57,32 @@ class ClientNoteController(
         @PathVariable clientId: UUID,
     ): ResponseEntity<ApiResponse<com.qleex.clientnotes.dto.ClientReliabilityDto?>> =
         ResponseEntity.ok(ApiResponse.success(clientLookupService.getClientReliability(user, clientId)))
+
+    /** «Чёрный список»: clients this master has blocked from online self-booking. */
+    @GetMapping("/clients/blocked")
+    fun listBlockedClients(
+        @AuthenticationPrincipal user: User,
+    ): ResponseEntity<ApiResponse<List<com.qleex.clientnotes.dto.BlockedClientDto>>> =
+        ResponseEntity.ok(ApiResponse.success(clientBlockService.listBlocked(user)))
+
+    /** Block a client (must be one of this master's clients). Idempotent — re-block updates the reason. */
+    @PostMapping("/clients/{clientId}/block")
+    fun blockClient(
+        @AuthenticationPrincipal user: User,
+        @PathVariable clientId: UUID,
+        @Valid @RequestBody dto: com.qleex.clientnotes.dto.BlockClientDto,
+    ): ResponseEntity<ApiResponse<com.qleex.clientnotes.dto.BlockedClientDto>> =
+        ResponseEntity.ok(ApiResponse.success(clientBlockService.block(user, clientId, dto.reason)))
+
+    /** Unblock a client. No-op if they were not blocked. */
+    @DeleteMapping("/clients/{clientId}/block")
+    fun unblockClient(
+        @AuthenticationPrincipal user: User,
+        @PathVariable clientId: UUID,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        clientBlockService.unblock(user, clientId)
+        return ResponseEntity.ok(ApiResponse.success(Unit))
+    }
 
     /** Pair-chat: master opens (or continues) a direct chat with an existing client (C1 «Написать»).
      *  Returns { threadId, message } → the FE switches from clientId- to threadId-addressing. */
