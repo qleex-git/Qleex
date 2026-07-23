@@ -53,6 +53,8 @@ class RecurringBookingServiceTest {
 
     @Mock lateinit var occurrenceWriter: RecurringOccurrenceWriter
 
+    @Mock lateinit var clientBlockRepository: com.qleex.clientnotes.ClientBlockRepository
+
     private lateinit var service: RecurringBookingService
 
     private val fixedInstant = Instant.parse("2026-03-15T08:00:00Z")
@@ -111,6 +113,7 @@ class RecurringBookingServiceTest {
             PaymentFlowProperties(),
             occurrenceWriter,
             fixedClock,
+            clientBlockRepository,
         )
         lenient().whenever(recurringBookingRepository.save(any<RecurringBooking>())).thenAnswer {
             val r = it.arguments[0] as RecurringBooking
@@ -392,6 +395,22 @@ class RecurringBookingServiceTest {
 
         assertEquals(RecurringBookingService.GenerationResult.SERIES_CANCELLED, result)
         assertEquals(SeriesCancellationReason.NO_SHOW_POLICY, series.cancellationReason)
+    }
+
+    @Test
+    fun `generateSingleOccurrence auto-cancels the series when the client is blacklisted`() {
+        val master = testMasterProfile()
+        val ms = testMasterService(master)
+        val series = testSeries(master = master, service = ms)
+
+        // Not a no-show case — isolate the «чёрный список» (F2) branch.
+        whenever(bookingRepository.countNoShowsByClientSince(eq(clientId), any())).thenReturn(0)
+        whenever(clientBlockRepository.existsByMasterIdAndClientId(eq(master.id!!), eq(clientId))).thenReturn(true)
+
+        val result = service.generateSingleOccurrence(series)
+
+        assertEquals(RecurringBookingService.GenerationResult.SERIES_CANCELLED, result)
+        assertEquals(SeriesCancellationReason.CLIENT_BLOCKED, series.cancellationReason)
     }
 
     @Test
