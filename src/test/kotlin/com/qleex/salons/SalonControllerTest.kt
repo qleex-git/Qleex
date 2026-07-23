@@ -232,6 +232,36 @@ class SalonControllerTest {
     }
 
     @Test
+    fun `PUT salon-master schedule-config switches the master to a CYCLIC rotation`() {
+        whenever(salonMasterScheduleService.setScheduleConfig(any(), eq(masterId), any()))
+            .thenReturn(
+                sampleSalonMasterDto(15, SlotType.FIXED).copy(
+                    scheduleType = com.qleex.masters.enums.ScheduleType.CYCLIC,
+                    cycleWorkDays = 2,
+                    cycleOffDays = 2,
+                    cycleAnchorDate = java.time.LocalDate.parse("2026-08-01"),
+                    cycleStartTime = java.time.LocalTime.parse("09:00"),
+                    cycleEndTime = java.time.LocalTime.parse("21:00"),
+                ),
+            )
+
+        mockMvc.perform(
+            put("/api/v1/app/salons/me/salon-masters/$masterId/schedule-config")
+                .with(mockUser(Role.MASTER))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """{"scheduleType":"CYCLIC","cycleWorkDays":2,"cycleOffDays":2,
+                       "cycleAnchorDate":"2026-08-01","cycleStartTime":"09:00","cycleEndTime":"21:00"}""",
+                ),
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.scheduleType").value("CYCLIC"))
+            .andExpect(jsonPath("$.data.cycleWorkDays").value(2))
+
+        verify(salonMasterScheduleService).setScheduleConfig(any(), eq(masterId), any())
+    }
+
+    @Test
     fun `PUT salon-master slot-step keeps the pre-type body valid and leaves the type alone`() {
         whenever(salonMasterScheduleService.setSlotStep(any(), eq(masterId), eq(60), anyOrNull()))
             .thenReturn(sampleSalonMasterDto(60, SlotType.FIXED))

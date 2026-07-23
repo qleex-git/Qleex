@@ -562,6 +562,16 @@ class SalonController(
             ),
         )
 
+    /** «Тип графика» салонного мастера (Feature 4, V91) — WEEKLY ↔ CYCLIC. */
+    @PutMapping("/api/v1/app/salons/me/salon-masters/{id}/schedule-config")
+    @PreAuthorize("hasRole('MASTER')")
+    fun setSalonMasterScheduleConfig(
+        @AuthenticationPrincipal user: User,
+        @PathVariable id: UUID,
+        @Valid @RequestBody dto: com.qleex.masters.dto.SetScheduleConfigDto,
+    ): ResponseEntity<ApiResponse<SalonMasterDto>> =
+        ResponseEntity.ok(ApiResponse.success(salonMasterScheduleService.setScheduleConfig(user, id, dto)))
+
     @GetMapping("/api/v1/app/salons/me/salon-masters/{id}/time-blocks")
     @PreAuthorize("hasRole('MASTER')")
     fun getSalonMasterTimeBlocks(

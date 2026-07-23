@@ -191,6 +191,53 @@ class SalonMasterScheduleService(
         return buildDto(sm)
     }
 
+    /**
+     * «Тип графика» салонного мастера (Feature 4, V91) — WEEKLY ↔ CYCLIC. Cross-field
+     * валидация зеркалит DB CHECK `salon_masters_cyclic_shape_check` и
+     * MasterProfileService.updateScheduleConfig; WEEKLY очищает ротацию.
+     */
+    @Transactional
+    fun setScheduleConfig(user: User, smId: UUID, dto: com.qleex.masters.dto.SetScheduleConfigDto): SalonMasterDto {
+        val sm = loadOwnedSalonMaster(user, smId)
+        val type = dto.scheduleType ?: throw BusinessRuleException("Тип графика обязателен")
+        if (type == com.qleex.masters.enums.ScheduleType.CYCLIC) {
+            val workDays = dto.cycleWorkDays ?: throw BusinessRuleException("Укажите число рабочих дней")
+            val offDays = dto.cycleOffDays ?: throw BusinessRuleException("Укажите число выходных дней")
+            val anchor = dto.cycleAnchorDate ?: throw BusinessRuleException("Укажите дату начала цикла")
+            val start = dto.cycleStartTime ?: throw BusinessRuleException("Укажите время начала работы")
+            val end = dto.cycleEndTime ?: throw BusinessRuleException("Укажите время окончания работы")
+            if (workDays < 1) throw BusinessRuleException("Рабочих дней в цикле должно быть не меньше одного")
+            if (offDays < 0) throw BusinessRuleException("Число выходных не может быть отрицательным")
+            if (workDays + offDays < 1) throw BusinessRuleException("Длина цикла должна быть не меньше одного дня")
+            if (!start.isBefore(end)) throw BusinessRuleException("Время начала должно быть раньше времени окончания")
+            val from = dto.scheduleEffectiveFrom
+            val to = dto.scheduleEffectiveTo
+            if (from != null && to != null && to.isBefore(from)) {
+                throw BusinessRuleException("Дата окончания периода раньше даты начала")
+            }
+            sm.scheduleType = com.qleex.masters.enums.ScheduleType.CYCLIC
+            sm.cycleWorkDays = workDays
+            sm.cycleOffDays = offDays
+            sm.cycleAnchorDate = anchor
+            sm.cycleStartTime = start
+            sm.cycleEndTime = end
+            sm.scheduleEffectiveFrom = from
+            sm.scheduleEffectiveTo = to
+        } else {
+            sm.scheduleType = com.qleex.masters.enums.ScheduleType.WEEKLY
+            sm.cycleWorkDays = null
+            sm.cycleOffDays = null
+            sm.cycleAnchorDate = null
+            sm.cycleStartTime = null
+            sm.cycleEndTime = null
+            sm.scheduleEffectiveFrom = null
+            sm.scheduleEffectiveTo = null
+        }
+        sm.updatedAt = Instant.now(clock)
+        salonMasterRepository.save(sm)
+        return buildDto(sm)
+    }
+
     // ── Time Blocks ─────────────────────────────────────────────────────────
 
     fun getTimeBlocks(user: User, smId: UUID, from: Instant, to: Instant): List<TimeBlockDto> {

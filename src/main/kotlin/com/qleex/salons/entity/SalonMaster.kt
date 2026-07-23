@@ -59,6 +59,37 @@ class SalonMaster(
     @Column(name = "slot_type", nullable = false)
     var slotType: SlotType = SlotType.FIXED,
 
+    /**
+     * «Тип графика» (Feature 4, V91) — WEEKLY (default, недельная сетка) или CYCLIC
+     * (ротация в `cycle*` ниже, заменяет недельную сетку в SlotEngine). Своё у каждого
+     * сотрудника, как slotStep/slotType. CHECK `salon_masters_schedule_type_check` +
+     * `salon_masters_cyclic_shape_check`.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "schedule_type", nullable = false)
+    var scheduleType: com.qleex.masters.enums.ScheduleType = com.qleex.masters.enums.ScheduleType.WEEKLY,
+
+    @Column(name = "cycle_work_days")
+    var cycleWorkDays: Int? = null,
+
+    @Column(name = "cycle_off_days")
+    var cycleOffDays: Int? = null,
+
+    @Column(name = "cycle_anchor_date")
+    var cycleAnchorDate: LocalDate? = null,
+
+    @Column(name = "cycle_start_time")
+    var cycleStartTime: java.time.LocalTime? = null,
+
+    @Column(name = "cycle_end_time")
+    var cycleEndTime: java.time.LocalTime? = null,
+
+    @Column(name = "schedule_effective_from")
+    var scheduleEffectiveFrom: LocalDate? = null,
+
+    @Column(name = "schedule_effective_to")
+    var scheduleEffectiveTo: LocalDate? = null,
+
     @Column(name = "vacation_start")
     var vacationStart: LocalDate? = null,
 

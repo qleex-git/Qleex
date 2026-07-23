@@ -261,6 +261,9 @@ class SlotAvailabilityService(
             // individual-master probe had to be fixed for.
             slotStepMinutes = salonMaster.slotStepMinutes.toLong(),
             slotType = salonMaster.slotType,
+            // «Сменный/цикличный график» салонного мастера (Feature 4, V91). Единственная точка
+            // входа для салона → покрывает и слоты, и assertBookable; расхождения быть не может.
+            cyclicSchedule = salonMaster.cyclicScheduleOrNull(),
         )
     }
 

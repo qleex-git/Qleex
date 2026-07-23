@@ -30,6 +30,19 @@ data class SalonMasterDto(
      */
     val slotStepMinutes: Int,
     val slotType: SlotType,
+    /**
+     * «Тип графика» (Feature 4, V91) — WEEKLY (недельная сетка) или CYCLIC (ротация
+     * `2/2`, `сутки-трое` и т.п.). При CYCLIC заполнены `cycle*` и опциональный период
+     * действия; при WEEKLY все они null. Зеркалит [com.qleex.masters.dto.MasterProfileDto].
+     */
+    val scheduleType: com.qleex.masters.enums.ScheduleType = com.qleex.masters.enums.ScheduleType.WEEKLY,
+    val cycleWorkDays: Int? = null,
+    val cycleOffDays: Int? = null,
+    val cycleAnchorDate: LocalDate? = null,
+    val cycleStartTime: java.time.LocalTime? = null,
+    val cycleEndTime: java.time.LocalTime? = null,
+    val scheduleEffectiveFrom: LocalDate? = null,
+    val scheduleEffectiveTo: LocalDate? = null,
     val vacationStart: LocalDate?,
     val vacationEnd: LocalDate?,
     val onVacation: Boolean,
@@ -63,6 +76,14 @@ data class SalonMasterDto(
             bufferMinutes = master.bufferMinutes,
             slotStepMinutes = master.slotStepMinutes,
             slotType = master.slotType,
+            scheduleType = master.scheduleType,
+            cycleWorkDays = master.cycleWorkDays,
+            cycleOffDays = master.cycleOffDays,
+            cycleAnchorDate = master.cycleAnchorDate,
+            cycleStartTime = master.cycleStartTime,
+            cycleEndTime = master.cycleEndTime,
+            scheduleEffectiveFrom = master.scheduleEffectiveFrom,
+            scheduleEffectiveTo = master.scheduleEffectiveTo,
             vacationStart = master.vacationStart,
             vacationEnd = master.vacationEnd,
             onVacation = master.vacationStart != null && master.vacationEnd != null &&
