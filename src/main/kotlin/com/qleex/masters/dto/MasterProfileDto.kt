@@ -83,6 +83,18 @@ data class MasterProfileDto(
      * slot list, not the rule that produced it.
      */
     val slotType: SlotType? = null,
+    /**
+     * «Тип графика» (Feature 4) + rotation params — master-facing config, NULL on the
+     * public view like [slotStepMinutes] (clients consume the computed slots, not the rule).
+     */
+    val scheduleType: com.qleex.masters.enums.ScheduleType? = null,
+    val cycleWorkDays: Int? = null,
+    val cycleOffDays: Int? = null,
+    val cycleAnchorDate: java.time.LocalDate? = null,
+    val cycleStartTime: java.time.LocalTime? = null,
+    val cycleEndTime: java.time.LocalTime? = null,
+    val scheduleEffectiveFrom: java.time.LocalDate? = null,
+    val scheduleEffectiveTo: java.time.LocalDate? = null,
     val avgResponseMinutes: Double? = null,
     val chatResponseMinutes: Double? = null,
     val lastActiveAt: Instant? = null,
@@ -208,6 +220,15 @@ data class MasterProfileDto(
             slotStepMinutes = if (locationOverride != null) null else profile.slotStepMinutes,
             // Master-view-only, like the step above.
             slotType = if (locationOverride != null) null else profile.slotType,
+            // «Тип графика» (Feature 4) — master-view-only, same masking as slot config above.
+            scheduleType = if (locationOverride != null) null else profile.scheduleType,
+            cycleWorkDays = if (locationOverride != null) null else profile.cycleWorkDays,
+            cycleOffDays = if (locationOverride != null) null else profile.cycleOffDays,
+            cycleAnchorDate = if (locationOverride != null) null else profile.cycleAnchorDate,
+            cycleStartTime = if (locationOverride != null) null else profile.cycleStartTime,
+            cycleEndTime = if (locationOverride != null) null else profile.cycleEndTime,
+            scheduleEffectiveFrom = if (locationOverride != null) null else profile.scheduleEffectiveFrom,
+            scheduleEffectiveTo = if (locationOverride != null) null else profile.scheduleEffectiveTo,
             avgResponseMinutes = profile.avgResponseMinutes,
             chatResponseMinutes = MasterProfileSummaryDto.gatedChatResponse(profile.chatResponseAvgMinutes, profile.chatResponseCount),
             lastActiveAt = profile.lastActiveAt,

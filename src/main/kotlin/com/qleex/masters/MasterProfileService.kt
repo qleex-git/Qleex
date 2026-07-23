@@ -416,6 +416,57 @@ class MasterProfileService(
     }
 
     /**
+     * «Тип графика» (Feature 4) — switch a master between the weekly grid and a cyclic
+     * rotation. Targeted endpoint (not the full-replace PUT), same rationale as slot-step.
+     * Cross-field validation here mirrors the DB `master_profiles_cyclic_shape_check`; on
+     * WEEKLY the rotation columns are cleared so no stale config lingers or trips the CHECK.
+     */
+    @Transactional
+    fun updateScheduleConfig(user: User, dto: com.qleex.masters.dto.SetScheduleConfigDto): MasterProfileDto {
+        val type = dto.scheduleType ?: throw BusinessRuleException("Тип графика обязателен")
+        val profile = masterProfileRepository.findByUserId(user.id!!)
+            ?: throw NotFoundException("Профиль мастера не найден")
+
+        if (type == com.qleex.masters.enums.ScheduleType.CYCLIC) {
+            val workDays = dto.cycleWorkDays ?: throw BusinessRuleException("Укажите число рабочих дней")
+            val offDays = dto.cycleOffDays ?: throw BusinessRuleException("Укажите число выходных дней")
+            val anchor = dto.cycleAnchorDate ?: throw BusinessRuleException("Укажите дату начала цикла")
+            val start = dto.cycleStartTime ?: throw BusinessRuleException("Укажите время начала работы")
+            val end = dto.cycleEndTime ?: throw BusinessRuleException("Укажите время окончания работы")
+            if (workDays < 1) throw BusinessRuleException("Рабочих дней в цикле должно быть не меньше одного")
+            if (offDays < 0) throw BusinessRuleException("Число выходных не может быть отрицательным")
+            if (workDays + offDays < 1) throw BusinessRuleException("Длина цикла должна быть не меньше одного дня")
+            if (!start.isBefore(end)) throw BusinessRuleException("Время начала должно быть раньше времени окончания")
+            val from = dto.scheduleEffectiveFrom
+            val to = dto.scheduleEffectiveTo
+            if (from != null && to != null && to.isBefore(from)) {
+                throw BusinessRuleException("Дата окончания периода раньше даты начала")
+            }
+            profile.scheduleType = com.qleex.masters.enums.ScheduleType.CYCLIC
+            profile.cycleWorkDays = workDays
+            profile.cycleOffDays = offDays
+            profile.cycleAnchorDate = anchor
+            profile.cycleStartTime = start
+            profile.cycleEndTime = end
+            profile.scheduleEffectiveFrom = from
+            profile.scheduleEffectiveTo = to
+        } else {
+            // Back to WEEKLY: clear the rotation so it neither lingers in reads nor trips the CHECK.
+            profile.scheduleType = com.qleex.masters.enums.ScheduleType.WEEKLY
+            profile.cycleWorkDays = null
+            profile.cycleOffDays = null
+            profile.cycleAnchorDate = null
+            profile.cycleStartTime = null
+            profile.cycleEndTime = null
+            profile.scheduleEffectiveFrom = null
+            profile.scheduleEffectiveTo = null
+        }
+        profile.updatedAt = Instant.now(clock)
+        masterProfileRepository.save(profile)
+        return buildProfileDto(profile)
+    }
+
+    /**
      * Idempotent: create salon if missing, reactivate if deactivated.
      */
     private fun ensureSalonForOwner(user: User, displayName: String) {

@@ -1,6 +1,7 @@
 package com.qleex.waitlist
 
 import com.qleex.bookings.SlotEngine
+import com.qleex.bookings.cyclicScheduleOrNull
 import com.qleex.bookings.enums.BookingStatus
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.masters.RecurringBreakExpander
@@ -84,6 +85,7 @@ class WaitlistMatchingService(
                 maxBookingsPerDay = master.effectiveDailyBookingCap, // feature #13
                 slotStepMinutes = master.slotStepMinutes.toLong(), // «шаг записи»
                 slotType = master.slotType, // «тип слотов»
+                cyclicSchedule = master.cyclicScheduleOrNull(), // «цикличный график» (Feature 4)
             )
 
             val slots = slotEngine.findSlotsForDay(ctx, date)

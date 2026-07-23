@@ -96,6 +96,7 @@ class NextSlotService(
             maxBookingsPerDay = master.effectiveDailyBookingCap, // feature #13
             slotStepMinutes = master.slotStepMinutes.toLong(), // «шаг записи»
             slotType = master.slotType, // «тип слотов»
+            cyclicSchedule = master.cyclicScheduleOrNull(), // «цикличный график» (Feature 4)
         )
 
         return slotEngine.findFirstSlot(ctx, today, MAX_LOOKAHEAD_DAYS)
@@ -116,6 +117,10 @@ class NextSlotService(
         // on the catalog card, so it must be produced by the master's real candidate set.
         // A missing entry falls back to FIXED, the historical grid.
         slotTypes: Map<UUID, SlotType>,
+        // «Цикличный график» per master (Feature 4). Missing entry = weekly grid. Must be
+        // passed by callers that surface the next-date for cyclic masters (the catalog), or a
+        // cyclic master's "next available" would be computed off the ignored weekly rows.
+        cyclicSchedules: Map<UUID, SlotEngine.CyclicSchedule?> = emptyMap(),
     ): Map<UUID, Instant?> {
         if (masterIds.isEmpty()) return emptyMap()
 
@@ -181,6 +186,7 @@ class NextSlotService(
                     (breakSlicesByMaster[masterId] ?: emptyList()),
                 slotStepMinutes = (slotSteps[masterId] ?: SlotEngine.DEFAULT_SLOT_STEP_MINUTES.toInt()).toLong(),
                 slotType = slotTypes[masterId] ?: SlotType.FIXED,
+                cyclicSchedule = cyclicSchedules[masterId],
                 // TODO feature #13 — the catalog "next available date" does not yet honour the daily
                 // cap (would need a per-master cap map threaded in from MasterCatalogService). Lowest-
                 // impact surface (forward-looking next-date); /slots + the write-guard backstop it.

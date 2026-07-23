@@ -4,6 +4,7 @@ import com.qleex.bookings.BatchSlotAvailabilityService
 import com.qleex.bookings.MasterSlotProbe
 import com.qleex.bookings.NextSlotService
 import com.qleex.bookings.SlotEngine
+import com.qleex.bookings.cyclicScheduleOrNull
 import com.qleex.bookings.dto.SlotDto
 import com.qleex.bookings.enums.SlotType
 import com.qleex.common.exception.NotFoundException
@@ -188,6 +189,15 @@ class MasterCatalogService(
             .let { svcs -> filters.category?.let { c -> svcs.filter { it.category == c } } ?: svcs }
             .groupBy { it.master.id!! }
 
+        // «Цикличный график» (Feature 4) for the candidates — one light query, NOT the big
+        // native search query. Threaded into BOTH the next-date batch and the Stage-2 probe so a
+        // cyclic master's catalog availability matches their profile (no false "free today").
+        // (The coarse `availableToday` DB pre-filter still reasons over the weekly grid — a cyclic
+        // master may be missed by that filter; documented follow-up. It can only HIDE, never
+        // falsely surface, so it never produces an offered-then-unbookable slot.)
+        val cyclicByMaster = masterProfileRepository.findAllById(candidateIds)
+            .associate { it.id!! to it.cyclicScheduleOrNull() }
+
         // ── "Next available date" — derived from ALL candidates (pre-window),
         //    so the escape hatch works even when 0 survive the window filter. ──
         val candidateNextSlots = nextSlotService.findNextSlotBatch(
@@ -198,6 +208,7 @@ class MasterCatalogService(
             buffers = candidates.associate { it.getId() to it.getBufferMinutes() },
             slotSteps = candidates.associate { it.getId() to it.getSlotStepMinutes() },
             slotTypes = candidates.associate { it.getId() to SlotType.valueOf(it.getSlotType()) },
+            cyclicSchedules = cyclicByMaster,
         )
         val suggestedNextDate = candidateNextSlots.entries
             .mapNotNull { (mid, instant) ->
@@ -234,6 +245,7 @@ class MasterCatalogService(
                 // "window start + the end of each existing booking", so a FIXED probe would
                 // enumerate mid-window starts that the profile page never offers.
                 slotType = SlotType.valueOf(proj.getSlotType()),
+                cyclicSchedule = cyclicByMaster[mid],
                 // TODO feature #13 — catalog availability does not yet honour the daily cap; the
                 // MasterSearchProjection would need getMaxBookingsPerDay()+getProfileType() (effective
                 // = individual-only). Deferred (forward-looking surface); /slots + write-guard backstop.

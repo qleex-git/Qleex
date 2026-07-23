@@ -197,6 +197,42 @@ class MasterProfile(
     @Column(name = "slot_type", nullable = false)
     var slotType: SlotType = SlotType.FIXED,
 
+    /**
+     * «Тип графика» (Feature 4, V90). WEEKLY (default) = the [com.qleex.masters.entity.MasterSchedule]
+     * per-weekday grid, byte-identical to before. CYCLIC = the shift rotation in the `cycle*` fields
+     * below, which then REPLACES the weekly grid in [com.qleex.bookings.SlotEngine]. Enforced by the
+     * `master_profiles_schedule_type_check` + `master_profiles_cyclic_shape_check` CHECKs.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "schedule_type", nullable = false)
+    var scheduleType: com.qleex.masters.enums.ScheduleType = com.qleex.masters.enums.ScheduleType.WEEKLY,
+
+    /** CYCLIC: consecutive working days per cycle (≥1). Null under WEEKLY. */
+    @Column(name = "cycle_work_days")
+    var cycleWorkDays: Int? = null,
+
+    /** CYCLIC: consecutive days off per cycle (≥0). Null under WEEKLY. */
+    @Column(name = "cycle_off_days")
+    var cycleOffDays: Int? = null,
+
+    /** CYCLIC: the phase anchor — day 0 of the rotation is the first work day. */
+    @Column(name = "cycle_anchor_date")
+    var cycleAnchorDate: java.time.LocalDate? = null,
+
+    /** CYCLIC: working hours applied to every work day. */
+    @Column(name = "cycle_start_time")
+    var cycleStartTime: java.time.LocalTime? = null,
+
+    @Column(name = "cycle_end_time")
+    var cycleEndTime: java.time.LocalTime? = null,
+
+    /** Optional validity window for the schedule (null = unbounded, "infinite horizon"). */
+    @Column(name = "schedule_effective_from")
+    var scheduleEffectiveFrom: java.time.LocalDate? = null,
+
+    @Column(name = "schedule_effective_to")
+    var scheduleEffectiveTo: java.time.LocalDate? = null,
+
     @Column(name = "avg_response_minutes")
     var avgResponseMinutes: Double? = null,
 

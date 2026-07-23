@@ -427,6 +427,15 @@ class MasterController(
             ApiResponse.success(masterProfileService.updateSlotStepMinutes(user, dto.slotStepMinutes!!, dto.slotType)),
         )
 
+    /** «Тип графика» (Feature 4) — weekly grid ↔ cyclic shift rotation. Targeted, like slot-step. */
+    @PutMapping("/api/v1/app/masters/me/schedule-config")
+    @PreAuthorize("hasRole('MASTER')")
+    fun updateScheduleConfig(
+        @AuthenticationPrincipal user: User,
+        @Valid @RequestBody dto: com.qleex.masters.dto.SetScheduleConfigDto,
+    ): ResponseEntity<ApiResponse<MasterProfileDto>> =
+        ResponseEntity.ok(ApiResponse.success(masterProfileService.updateScheduleConfig(user, dto)))
+
     /**
      * Sprint 4 — master signup wizard step «выбор формы регистрации».
      * Once set, change requires admin approval (см. MasterTaxStatusService).

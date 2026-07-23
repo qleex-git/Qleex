@@ -82,6 +82,7 @@ class RescheduleSuggestionService(
             maxBookingsPerDay = master.effectiveDailyBookingCap,
             slotStepMinutes = master.slotStepMinutes.toLong(), // «шаг записи»
             slotType = master.slotType, // «тип слотов»
+            cyclicSchedule = master.cyclicScheduleOrNull(), // «цикличный график» (Feature 4)
         )
 
         val suggestions = mutableListOf<SlotDto>()

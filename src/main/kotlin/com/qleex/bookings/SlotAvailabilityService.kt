@@ -312,6 +312,8 @@ class SlotAvailabilityService(
             // «Тип слотов» — FIXED (default) = that even grid; PACKED = starts anchored on
             // the ends of the day's existing bookings.
             slotType = master.slotType,
+            // «Сменный/цикличный график» (Feature 4) — when set, replaces the weekly grid.
+            cyclicSchedule = master.cyclicScheduleOrNull(),
         )
     }
 

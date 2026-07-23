@@ -40,6 +40,10 @@ data class MasterSlotProbe(
     // a probe on the wrong TYPE invents starts the master's real grid never offers,
     // exactly like a probe on the wrong step does.
     val slotType: SlotType = SlotType.FIXED,
+    // «Сменный/цикличный график» (Feature 4). Set by MasterCatalogService from the master's
+    // cyclic config so the catalog's real-slot probe matches the master's profile — a cyclic
+    // master must not show a false "free today". Null (default) = weekly grid.
+    val cyclicSchedule: SlotEngine.CyclicSchedule? = null,
 )
 
 /**
@@ -122,6 +126,7 @@ class BatchSlotAvailabilityService(
                 maxBookingsPerDay = probe.maxBookingsPerDay,
                 slotStepMinutes = probe.slotStepMinutes,
                 slotType = probe.slotType,
+                cyclicSchedule = probe.cyclicSchedule,
             )
 
             mid to slotEngine.findSlotsForDay(ctx, date)
