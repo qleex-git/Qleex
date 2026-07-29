@@ -1,12 +1,15 @@
 package com.qleex.auth.dto
 
+import com.qleex.common.json.NormalizedEmailDeserializer
 import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
+import tools.jackson.databind.annotation.JsonDeserialize
 
 data class StaffLoginDto(
     @field:NotBlank
     @field:Email
+    @JsonDeserialize(using = NormalizedEmailDeserializer::class)
     val email: String,
 
     @field:NotBlank

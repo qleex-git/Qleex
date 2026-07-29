@@ -3,6 +3,7 @@ package com.qleex.notifications.email
 import com.qleex.auth.ReAuthService
 import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.json.NormalizedEmailDeserializer
 import com.qleex.common.response.ApiResponse
 import com.qleex.common.response.ErrorCode
 import com.qleex.notifications.transport.LifecycleEmailService
@@ -15,6 +16,7 @@ import jakarta.validation.Valid
 import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
+import java.time.Clock
 import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.http.HttpStatus
@@ -29,7 +31,7 @@ import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
-import java.time.Clock
+import tools.jackson.databind.annotation.JsonDeserialize
 
 /**
  * Public + authenticated email-management surface (PR-3 of email-system plan §1.1).
@@ -451,6 +453,7 @@ class EmailManagementController(
 data class EmailAddRequestDto(
     @field:NotBlank
     @field:Email
+    @JsonDeserialize(using = NormalizedEmailDeserializer::class)
     val email: String,
 )
 
@@ -465,12 +468,14 @@ data class EmailAddRequestDto(
 data class EmailChangeRequestDto(
     @field:NotBlank
     @field:Email
+    @JsonDeserialize(using = NormalizedEmailDeserializer::class)
     val newEmail: String,
 )
 
 data class EmailAddVerifyDto(
     @field:NotBlank
     @field:Email
+    @JsonDeserialize(using = NormalizedEmailDeserializer::class)
     val email: String,
     @field:NotBlank
     @field:Pattern(regexp = "\\d{6}", message = "OTP must be 6 digits")
@@ -480,6 +485,7 @@ data class EmailAddVerifyDto(
 data class EmailChangeVerifyDto(
     @field:NotBlank
     @field:Email
+    @JsonDeserialize(using = NormalizedEmailDeserializer::class)
     val newEmail: String,
     @field:NotBlank
     @field:Pattern(regexp = "\\d{6}", message = "OTP must be 6 digits")
