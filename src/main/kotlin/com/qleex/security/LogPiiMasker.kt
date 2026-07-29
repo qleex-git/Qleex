@@ -38,7 +38,8 @@ object LogPiiMasker {
     fun mask(message: String?): String? {
         if (message == null) return null
         if (message.isEmpty()) return message
-        var s = message
+        // Секреты вычищаются ПЕРВЫМИ: они не PII, но утечка дороже — см. [LogSecretMasker].
+        var s = LogSecretMasker.mask(message)
         if (PHONE_RU.containsMatchIn(s)) {
             s = PHONE_RU.replace(s, "+7***")
         }

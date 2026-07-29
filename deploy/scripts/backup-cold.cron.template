@@ -20,7 +20,11 @@ MAILTO=ops@qleex.com
 # m  h dow  command
 # Env is loaded via run-with-env.sh (safe literal loader) — NOT `. .env.prod`,
 # which breaks on values containing spaces/apostrophes (docker-env != shell).
-30 00 * * 0  ubuntu  /opt/qleex/deploy/scripts/run-with-env.sh /opt/qleex/.env.prod /opt/qleex/deploy/scripts/backup-cold.sh >> /var/log/qleex/backup-cold.log 2>&1
+# Audit 2026-07-29: this used to run WEEKLY (`30 00 * * 0`) while
+# check-backup-freshness.sh alerts at 25h WARNING / 48h CRITICAL (infra-plan I18-4).
+# The two disagreed, so the freshness gauge sat permanently `critical` and became noise.
+# Daily wins: a prod DB with a 7-day RPO is not defensible, and the dump is seconds long.
+30 00 * * *  ubuntu  /opt/qleex/deploy/scripts/run-with-env.sh /opt/qleex/.env.prod /opt/qleex/deploy/scripts/backup-cold.sh >> /var/log/qleex/backup-cold.log 2>&1
 
 # Hourly freshness check, writing Prometheus textfile so Alertmanager
 # catches stale backups via system.yml rule.

@@ -8,6 +8,13 @@ object TelegramUpdatePoller {
     private val activePollers = ConcurrentHashMap.newKeySet<String>()
 
     /**
+     * Каждая N-я подряд идущая ошибка опроса логируется на ERROR, остальные — на DEBUG.
+     * При максимальном backoff в 60с это примерно одна строка в час на бота: достаточно, чтобы
+     * длительная недоступность была видна, и мало, чтобы засорять лог (см. аудит 2026-07-29).
+     */
+    private const val FAILURE_LOG_EVERY_NTH = 60L
+
+    /**
      * F50: Telegram retains `getUpdates` updates for ~24h. After a JVM restart
      * with an in-memory `offset = 0`, the poller would re-fetch every buffered
      * update — replaying `/start` commands, link tokens, login OTP delivery,
@@ -60,6 +67,12 @@ object TelegramUpdatePoller {
 
             log.info("{}: polling started (offset={})", threadName, offset)
             var commandsRegistered = false
+            // Аудит 2026-07-29: api.telegram.org недоступен из РФ, поэтому КАЖДЫЙ цикл падал по
+            // таймауту и писал ERROR — ~2900 строк в сутки на двух ботов, в которых тонули
+            // настоящие ошибки. Backoff уже стоял (до 60с), но уровень лога был постоянным.
+            // Теперь: первая ошибка — ERROR, дальше подряд идущие однотипные — DEBUG, и раз в
+            // [failureLogEveryNth] циклов сводка. Восстановление логируется явно.
+            var consecutiveFailures = 0L
             while (!Thread.currentThread().isInterrupted) {
                 if (!isLeader()) {
                     // Not the leader for this bot token. Sleep briefly and re-check.
@@ -82,6 +95,10 @@ object TelegramUpdatePoller {
                 try {
                     val response = botClient.getUpdates(offset, timeout = 25)
                     if (response.ok) {
+                        if (consecutiveFailures > 0) {
+                            log.info("{}: polling recovered after {} consecutive failures", threadName, consecutiveFailures)
+                            consecutiveFailures = 0
+                        }
                         backoffMs = 1_000L
                         for (update in response.result) {
                             try {
@@ -117,7 +134,16 @@ object TelegramUpdatePoller {
                 } catch (ex: InterruptedException) {
                     Thread.currentThread().interrupt()
                 } catch (ex: Exception) {
-                    log.error("{}: polling error: {}. Retrying in {}ms...", threadName, ex.message, backoffMs)
+                    consecutiveFailures++
+                    val summarise = consecutiveFailures == 1L || consecutiveFailures % FAILURE_LOG_EVERY_NTH == 0L
+                    if (summarise) {
+                        log.error(
+                            "{}: polling error ({} consecutive): {}. Retrying in {}ms...",
+                            threadName, consecutiveFailures, ex.message, backoffMs,
+                        )
+                    } else {
+                        log.debug("{}: polling error ({} consecutive): {}", threadName, consecutiveFailures, ex.message)
+                    }
                     try {
                         Thread.sleep(backoffMs)
                         backoffMs = (backoffMs * 2).coerceAtMost(maxBackoffMs)
