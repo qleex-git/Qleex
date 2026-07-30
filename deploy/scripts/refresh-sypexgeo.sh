@@ -119,8 +119,15 @@ echo "[refresh] promoted ${DEST_FILE} at ${ts}, size=${size}B"
 
 # Backend will pick up the new DB on its next restart. We don't trigger restart
 # from cron — that's an ops decision (deploy windows, traffic patterns).
-if pgrep -f 'qleex-backend\|java.*qleex' >/dev/null 2>&1; then
-  echo "[refresh] backend is running; new DB will load on next restart"
+# The backend runs INSIDE a container, so its host cmdline is a bare `java -jar app.jar`
+# with no "qleex" in it — the pgrep alone always reported "not running" and an operator
+# reading that would assume the new DB was already picked up (prod audit 2026-07-29:
+# the DB had aged past max-age-days and flipped /actuator/health to DOWN for hours).
+# Check docker first, keep pgrep as the fallback for bare-metal installs.
+if docker ps --filter 'name=qleex-backend' --format '{{.Names}}' 2>/dev/null | grep -q . \
+   || pgrep -f 'qleex-backend\|java.*qleex' >/dev/null 2>&1; then
+  echo "[refresh] backend is RUNNING — it still serves the OLD DB until restarted:"
+  echo "[refresh]   cd /opt/qleex && docker compose --env-file .env.prod -f docker-compose.prod.yml restart backend"
 else
   echo "[refresh] backend is not running; new DB ready for startup"
 fi
