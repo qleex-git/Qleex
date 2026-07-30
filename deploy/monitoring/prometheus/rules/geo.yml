@@ -19,11 +19,17 @@ groups:
   - name: geo-database
     interval: 1m
     rules:
+      # Аудит прода 2026-07-30: порог был 60 дней, но апстрим SypexGeo публикует базу
+      # РЕЖЕ (01.07 отдавал сборку от 30.04, 30.07 — от 18.05). Ежемесячный cron
+      # исправно качает свежайшее, и всё равно возраст regularly > 60 дней → алерт
+      # горел постоянно. 180 дней согласовано с app.geo.sypexgeo.max-age-days и всё
+      # ещё ловит настоящий отказ обновления. Точность гео-детекции деградирует
+      # плавно, поэтому это warning, а не critical (см. SypexGeoHealthIndicator.STALE).
       - alert: SypexGeoDatabaseStale
         # Anything below the 60-day SLO. The refresh script keeps a
         # latest-pointer.txt and runs monthly via cron, so 60d covers two
         # missed cycles plus buffer. Built-at < 0 = bean disabled, ignore.
-        expr: sypexgeo_db_age_seconds{job="qleex-backend"} > 5184000
+        expr: sypexgeo_db_age_seconds{job="qleex-backend"} > 15552000
         for: 1h
         labels:
           severity: warning

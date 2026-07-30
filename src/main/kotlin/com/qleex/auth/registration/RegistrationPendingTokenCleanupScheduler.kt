@@ -49,8 +49,18 @@ class RegistrationPendingTokenCleanupScheduler(
             ),
         ) {
             val result = service.purgeExpired()
-            // Counter even when 0 — operators want non-incrementing rate as a
-            // liveness signal (same rationale as PendingEmailChangeCleanupScheduler).
+            // ЖИВОСТЬ и РАБОТА — разные счётчики (аудит прода 2026-07-30).
+            //
+            // Здесь стоял один счётчик с комментарием «инкрементим даже на 0, чтобы
+            // нулевой rate служил сигналом живости». Это не работает: increment(0.0)
+            // не меняет значение счётчика, поэтому rate == 0 одинаково означает и
+            // «планировщик умер», и «удалять было нечего». На проде с тремя
+            // пользователями второе — норма, и алерт RegistrationPendingCleanupStuck
+            // горел постоянно, обесценивая себя.
+            //
+            // Теперь: `runs` растёт на 1 за каждый прогон (живость),
+            // `expired` — на число удалённых строк (объём работы).
+            meterRegistry.counter("auth.registration.pending.cleanup.runs").increment()
             meterRegistry.counter("auth.registration.pending.expired", "scope", "scheduler")
                 .increment(result.deleted.toDouble())
             if (result.deleted > 0) {

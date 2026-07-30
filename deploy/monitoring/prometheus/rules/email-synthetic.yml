@@ -135,6 +135,13 @@ groups:
   - name: email-synthetic-heartbeat
     interval: 60s
     rules:
+      # Аудит прода 2026-07-30: было `absent_over_time(...)`, то есть алерт горел и
+      # тогда, когда проба ВЫКЛЮЧЕНА намеренно (app.email.synthetic.enabled=false —
+      # текущее прод-состояние, включение расписано чек-листом в рунбуке). Теперь
+      # условие — «серия есть, но не растёт»: выключенная проба метрику не создаёт и
+      # молчит, сломавшаяся — создаёт и алертит. Плата: проба, которая не запускалась
+      # НИ РАЗУ с момента включения, не будет замечена этим правилом — за это отвечает
+      # чек-лист включения (docs/runbooks/email-synthetic-monitor.md).
       - alert: EmailSyntheticDidNotRun
         # The daily probe should increment `email.synthetic.run.completed`
         # exactly once every 24h (at the cron fire time, 04:00 UTC). If we
@@ -155,7 +162,7 @@ groups:
         # canonical Prometheus pattern for "heartbeat missing" alerts.
         # `for: 5m` guards against brief TSDB scrape gaps.
         expr: |
-          absent_over_time(email_synthetic_run_completed_total[25h])
+          increase(email_synthetic_run_completed_total[25h]) == 0
         for: 5m
         labels:
           severity: warning

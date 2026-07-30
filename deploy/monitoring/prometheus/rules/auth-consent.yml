@@ -48,13 +48,17 @@ groups:
   - name: auth-consent-warning
     interval: 60s
     rules:
+      # Аудит прода 2026-07-30: правило следило за `..._expired_total` — счётчиком
+      # УДАЛЁННЫХ строк. При малом трафике удалять нечего, счётчик стоит, и алерт
+      # горел постоянно при полностью живом планировщике. Теперь смотрим на
+      # `..._cleanup_runs_total`, который растёт на 1 за прогон независимо от объёма.
       - alert: RegistrationPendingCleanupStuck
         # The hourly cleanup scheduler emits a counter increment every run
         # regardless of how many rows it deleted (liveness signal). If the
         # rate is zero for 2h+, scheduler is stuck — leader-election lost,
         # lock-leasing failure, VM out-of-memory, etc.
         expr: |
-          rate(auth_registration_pending_expired_total{scope="scheduler"}[2h]) == 0
+          rate(auth_registration_pending_cleanup_runs_total[2h]) == 0
         for: 30m
         labels:
           severity: warning
