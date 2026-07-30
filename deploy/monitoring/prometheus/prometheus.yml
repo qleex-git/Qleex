@@ -42,3 +42,20 @@ scrape_configs:
       - targets: ["alertmanager:9093"]
         labels:
           service: alertmanager
+
+  # Host metrics + the textfile collector (prod audit 2026-07-30).
+  # check-backup-freshness.sh writes `qleex_cold_backup_age_seconds` hourly into
+  # /var/lib/node_exporter/textfile — before this job NOTHING scraped it, so the
+  # backup-freshness signal existed on disk and reached no one.
+  #
+  # 172.18.0.1 is the gateway of the `qleex_qleex` compose network: node-exporter
+  # runs on the HOST (apt package) and binds that address ONLY, so it is reachable
+  # from this container but not from the internet — ufw is inactive on the VM, so
+  # the bind address is the access control. If the compose network is ever
+  # recreated with a different subnet, update both this target and
+  # /etc/default/prometheus-node-exporter.
+  - job_name: node
+    static_configs:
+      - targets: ["172.18.0.1:9100"]
+        labels:
+          service: qleex-host
