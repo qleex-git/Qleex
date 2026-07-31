@@ -43,6 +43,7 @@ class PublicConfigController(
     private val clientConfig: ClientConfigProperties,
     private val magicLinkProperties: com.qleex.auth.magiclink.MagicLinkProperties,
     private val referralProperties: com.qleex.referral.ReferralProperties,
+    private val legalProperties: com.qleex.notifications.content.LegalProperties,
 ) {
 
     @GetMapping("/api/v1/public/config")
@@ -65,6 +66,16 @@ class PublicConfigController(
                 chat = featureFlags.isEnabled("mobile.chat.enabled", default = true),
                 giftCards = featureFlags.isEnabled("mobile.gift-cards.enabled", default = true),
                 payments = featureFlags.isEnabled("mobile.payments.enabled", default = false),
+            ),
+            // Один источник правды с подвалом писем: те же app.legal.* свойства.
+            // Разъезд «на сайте одни реквизиты, в письме другие» исключён по построению.
+            legal = LegalIdentityDto(
+                entityName = legalProperties.entityName,
+                entityInn = legalProperties.entityInn,
+                entityOgrn = legalProperties.entityOgrn,
+                entityAddress = legalProperties.entityAddress,
+                entityRegistrar = legalProperties.entityRegistrar,
+                supportEmail = legalProperties.supportEmail,
             ),
             minSupportedAppVersion = MinAppVersionDto(
                 soft = clientConfig.minAppVersion.soft.let { PlatformVersionsDto(it.ios, it.android) },

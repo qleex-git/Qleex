@@ -135,15 +135,12 @@ info:
     # Реферальная программа — решение гейтится здесь, трата награды остаётся за
     # app.payments.enabled. Ops reads this to verify the deployed flag state.
     referral-enabled: ${app.referral.enabled:false}
-  # Operator identity disclosure (149-ФЗ ст.10 + 38-ФЗ ст.18). Frontend reads
-  # these to render the LegalFooter block on every page. Empty values pre-ООО
-  # render as "ИП Qleex (реквизиты будут опубликованы после регистрации)".
-  legal:
-    entity-name: ${LEGAL_ENTITY_NAME:Qleex}
-    entity-inn: ${LEGAL_ENTITY_INN:}
-    entity-ogrn: ${LEGAL_ENTITY_OGRN:}
-    entity-address: ${LEGAL_ENTITY_ADDRESS:}
-    support-email: ${LEGAL_SUPPORT_EMAIL:support@qleex.com}
+  # Сведения об операторе НЕ дублируются здесь намеренно (аудит 2026-07-31).
+  # Раньше блок `info.legal.*` существовал параллельно с `app.legal.*`, и фронтенд
+  # читал именно его через /actuator/info — а nginx отдаёт actuator наружу 403,
+  # поэтому подвал сайта всегда показывал заглушку, сколько бы переменных ни задали.
+  # Единственный источник теперь `app.legal.*`; наружу едет через
+  # /api/v1/public/config (см. PublicConfigController) и подставляется в подвал писем.
 
 springdoc:
   api-docs:
@@ -332,6 +329,9 @@ app:
     entity-inn: ${LEGAL_ENTITY_INN:}
     entity-ogrn: ${LEGAL_ENTITY_OGRN:}
     entity-address: ${LEGAL_ENTITY_ADDRESS:}
+    # ЗоЗПП ст.9 п.1 абз.2: ИП обязан сообщить не только сведения о госрегистрации,
+    # но и наименование зарегистрировавшего органа. Берётся из Листа записи ЕГРИП.
+    entity-registrar: ${LEGAL_ENTITY_REGISTRAR:}
     support-email: ${LEGAL_SUPPORT_EMAIL:support@qleex.com}
   unsubscribe:
     # HMAC secret signing one-click unsubscribe tokens (RFC 8058). Must be ≥ 32 bytes base64

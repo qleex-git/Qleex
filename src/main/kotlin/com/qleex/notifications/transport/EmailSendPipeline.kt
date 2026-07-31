@@ -81,6 +81,7 @@ class EmailSendPipeline(
             "legalEntityName" to legal.entityName,
             "legalEntityInn" to legal.entityInn,
             "legalEntityOgrn" to legal.entityOgrn,
+            "legalEntityOgrnLabel" to legal.entityOgrnLabel,
             "legalEntityAddress" to legal.entityAddress,
             "supportEmail" to legal.supportEmail,
             "privacyUrl" to "https://qleex.com/legal/privacy",
