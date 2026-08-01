@@ -228,13 +228,25 @@ class RegistrationService(
         // typically arrive without an email and a welcome can land later when the user adds
         // one in settings (separate flow, not yet implemented). Skip silently if no email.
         // Best-effort: a Postbox blip must not block account creation.
-        if (provider == AuthProvider.EMAIL && context == AccountContext.CLIENT) {
+        // Аудит писем 2026-08-01: условие было `context == CLIENT`, поэтому мастер
+        // после регистрации не получал приветствия ВООБЩЕ. У мастера свой следующий
+        // шаг — довести профиль до состояния, в котором его находят в каталоге, —
+        // поэтому у него собственный шаблон и ссылка ведёт в кабинет, а не в каталог.
+        if (provider == AuthProvider.EMAIL &&
+            (context == AccountContext.CLIENT || context == AccountContext.MASTER)
+        ) {
+            val isMaster = context == AccountContext.MASTER
             try {
                 lifecycleEmailService.sendWelcome(
                     to = providerUserId,
                     locale = user.preferredLanguage.toLocale(),
                     userDisplayName = user.name ?: "",
-                    catalogUrl = appUrlProperties.clientUrl("/masters"),
+                    catalogUrl = if (isMaster) {
+                        appUrlProperties.masterUrl("/onboarding")
+                    } else {
+                        appUrlProperties.clientUrl("/masters")
+                    },
+                    master = isMaster,
                 )
             } catch (e: Exception) {
                 // Use the class-level `log` + pass `e` as the final arg so the

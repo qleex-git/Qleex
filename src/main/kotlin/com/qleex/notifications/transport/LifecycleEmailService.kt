@@ -221,7 +221,8 @@ class LifecycleEmailService(
         userDisplayName: String,
         catalogUrl: String,
         audience: com.qleex.auth.StaffAudience? = null,
-    ): DeliveryResult = commerce.sendWelcome(to, locale, userDisplayName, catalogUrl, audience)
+        master: Boolean = false,
+    ): DeliveryResult = commerce.sendWelcome(to, locale, userDisplayName, catalogUrl, audience, master)
 
     fun sendAccountDeleted(
         to: String,

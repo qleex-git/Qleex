@@ -159,6 +159,16 @@ object EmailPreviewFixtures {
                 base["ctaUrl"] = "https://qleex.com/master/reviews/preview"
                 base["ctaLabel"] = "Посмотреть отзыв"
             }
+            "account-welcome-master" -> {
+                // Отдельная фикстура, а не общая с клиентской: у мастера свой сценарий —
+                // довести профиль до состояния, в котором его находят в каталоге.
+                base["heading"] = "Профиль мастера создан"
+                base["intro"] = "Осталось немного: пока в профиле нет услуг и расписания, " +
+                    "клиенты не увидят вас в поиске. Ниже — что сделать, чтобы появились первые записи."
+                base["userDisplayName"] = "Анна"
+                base["ctaUrl"] = "https://master.qleex.com/onboarding"
+                base["ctaLabel"] = "Перейти в кабинет"
+            }
             "account-welcome", "account-welcome-admin" -> {
                 base["heading"] = "Рады видеть вас в Qleex!"
                 base["intro"] = "Теперь все проверенные мастера индустрии красоты в одном месте. Найдите подходящего, посмотрите портфолио и забронируйте в один клик. Если что-то непонятно — мы всегда рядом. Удачи!"
@@ -625,6 +635,7 @@ object EmailPreviewFixtures {
         "review-created",
         "account-welcome",
         "account-welcome-admin",
+        "account-welcome-master",
         // Compliance batch (2026-05-09):
         "payment-receipt",
         "refund-receipt",

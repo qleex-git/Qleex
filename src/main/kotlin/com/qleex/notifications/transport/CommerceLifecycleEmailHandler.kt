@@ -30,17 +30,32 @@ class CommerceLifecycleEmailHandler(private val pipeline: EmailSendPipeline) {
         userDisplayName: String,
         catalogUrl: String,
         audience: StaffAudience? = null,
+        /**
+         * Получатель — мастер. Аудит писем 2026-08-01: приветствие уходило ТОЛЬКО
+         * клиентам, мастер после регистрации не получал ничего. У мастера другой
+         * следующий шаг (довести профиль до состояния, в котором его находят),
+         * поэтому и шаблон, и подпись кнопки свои.
+         */
+        master: Boolean = false,
     ): DeliveryResult {
         val isRu = locale.language == "ru"
+        val template = when {
+            master -> "account-welcome-master"
+            audience == StaffAudience.ADMIN -> "account-welcome-admin"
+            else -> "account-welcome"
+        }
         return pipeline.send(
-            template = if (audience == StaffAudience.ADMIN) "account-welcome-admin" else "account-welcome",
+            template = template,
             to = to,
             locale = locale,
             eventType = "ACCOUNT_WELCOME",
             extras = mapOf(
                 "userDisplayName" to userDisplayName,
                 "ctaUrl" to catalogUrl,
-                "ctaLabel" to (if (isRu) "Найти мастера" else "Find a master"),
+                "ctaLabel" to when {
+                    master -> if (isRu) "Перейти в кабинет" else "Open the portal"
+                    else -> if (isRu) "Найти мастера" else "Find a master"
+                },
             ),
         )
     }

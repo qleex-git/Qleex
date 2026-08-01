@@ -209,6 +209,7 @@ class EmailTemplateRenderer(
                 // LIFECYCLE: account-level state
                 "account-welcome" to LIFECYCLE,
                 "account-welcome-admin" to LIFECYCLE,
+                "account-welcome-master" to LIFECYCLE,
                 "account-deletion-confirmed" to LIFECYCLE,
                 "account-deletion-confirmed-admin" to LIFECYCLE,
                 "data-export-ready" to LIFECYCLE,

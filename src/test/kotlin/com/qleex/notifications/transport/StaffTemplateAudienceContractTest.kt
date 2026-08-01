@@ -39,17 +39,20 @@ class StaffTemplateAudienceContractTest {
             .toList()
 
     @Test
-    fun `у каждого audience-driven события существует брендовый вариант шаблона`() {
+    fun `у каждого audience-driven события есть ОБА варианта — и admin, и support`() {
         val bases = audienceDrivenBases()
         assertThat(bases).describedAs("скан не нашёл ни одного templateFor — проверь регулярку").isNotEmpty()
 
-        val missing = bases.filter { base ->
-            val admin = File(templatesDir, "$base-admin.html").exists()
-            val support = File(templatesDir, "$base-support.html").exists()
-            !admin && !support
+        // Требуем именно оба: fromRole() возвращает и ADMIN, и SUPPORT, поэтому
+        // отсутствие любого из вариантов = падение рендера у части сотрудников.
+        // «Хотя бы один» здесь недостаточно — это и была бы дыра в проверке.
+        val incomplete = bases.mapNotNull { base ->
+            val missing = listOf("admin", "support")
+                .filterNot { File(templatesDir, "$base-$it.html").exists() }
+            if (missing.isEmpty()) null else "$base → нет вариантов: ${missing.joinToString()}"
         }
-        assertThat(missing)
-            .describedAs("событие ходит через templateFor, но брендовых вариантов нет — либо создай их, либо не гоняй через аудиторию")
+        assertThat(incomplete)
+            .describedAs("событие ходит по аудитории, но вариант отсутствует — рендер упадёт у этой роли")
             .isEmpty()
     }
 
