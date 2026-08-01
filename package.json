@@ -7,7 +7,7 @@
     "build:email": "node scripts/build-email-templates.js"
   },
   "dependencies": {
-    "@qleex/email-components": "git+https://github.com/qleex-git/email-components.git#7b12372d3618664451f371c6dbad8eaa26caab77",
+    "@qleex/email-components": "git+https://github.com/qleex-git/email-components.git#a165e4669b342386a3bbafcda7fe9ceaead81e9c",
     "@react-email/components": "0.0.32",
     "@react-email/render": "1.0.5",
     "html-validate": "9.7.1",

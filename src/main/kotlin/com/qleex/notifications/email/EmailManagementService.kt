@@ -147,6 +147,8 @@ class EmailManagementService(
             to = email,
             locale = user.preferredLanguage.toLocale(),
             code = issue.code,
+                    // Аудит 2026-08-01: без аудитории сотруднику уходил клиентский шаблон.
+            audience = com.qleex.auth.StaffAudience.fromRole(user.role),
         )
         auditService.log(
             action = "EMAIL_ADD_REQUESTED",
@@ -261,6 +263,8 @@ class EmailManagementService(
             to = newEmail,
             locale = user.preferredLanguage.toLocale(),
             code = issue.code,
+                    // Аудит 2026-08-01: без аудитории сотруднику уходил клиентский шаблон.
+            audience = com.qleex.auth.StaffAudience.fromRole(user.role),
         )
 
         auditService.log(
@@ -448,6 +452,7 @@ class EmailManagementService(
             revertToken = tokenString,
             revertExpiresAt = revertExpiresAt,
             userLocale = user.preferredLanguage,
+            userRole = user.role,
         )
     }
 
@@ -570,6 +575,7 @@ class EmailManagementService(
             oldEmail = pending.oldEmail,
             newEmail = pending.newEmail,
             userLocale = pending.user.preferredLanguage,
+            userRole = pending.user.role,
         )
     }
 
@@ -696,6 +702,14 @@ class EmailManagementService(
         val revertToken: String,
         val revertExpiresAt: Instant,
         val userLocale: Language,
+        /**
+         * Роль владельца ящика — нужна контроллеру, чтобы выбрать брендовый шаблон
+         * (`email-change-alert-admin` / `-support`). Носится здесь по той же причине,
+         * что и [userLocale]: в момент отправки письма пользователь уже не под рукой,
+         * а лезть в репозиторий второй раз ради одного поля — лишний запрос.
+         * Аудит 2026-08-01: без неё сотрудникам уходил клиентский шаблон.
+         */
+        val userRole: com.qleex.users.enums.Role,
     )
 
     sealed interface RevertLookup {
@@ -719,7 +733,13 @@ class EmailManagementService(
     }
 
     sealed interface RevertOutcome {
-        data class Reverted(val oldEmail: String, val newEmail: String, val userLocale: Language) : RevertOutcome
+        data class Reverted(
+            val oldEmail: String,
+            val newEmail: String,
+            val userLocale: Language,
+            /** Роль владельца — выбирает брендовый шаблон, см. ChangeOutcome.userRole. */
+            val userRole: com.qleex.users.enums.Role,
+        ) : RevertOutcome
         data object Expired : RevertOutcome
         data object Invalid : RevertOutcome
     }

@@ -254,6 +254,9 @@ class NewDeviceLoginNotifier(
                 recoveryUrl = recoveryUrl,
                 reason = reason,
                 master = isMaster,
+                // master перекрывает аудиторию в хендлере; для сотрудников это даёт
+                // new-device-login-admin / -support вместо клиентского.
+                audience = com.qleex.auth.StaffAudience.fromRole(user.role),
             )
             recordOutcome(if (reason == SignInAlertReason.NEW_DEVICE) "sent" else "sent_unfamiliar_geo")
         } catch (e: Exception) {

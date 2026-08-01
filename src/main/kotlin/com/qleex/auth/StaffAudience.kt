@@ -44,5 +44,31 @@ enum class StaffAudience {
             fromHost(originHost)?.let { return it }
             return ADMIN
         }
+
+        /**
+         * Аудитория по РОЛИ получателя — для писем, которые инициирует сервер, а не
+         * браузер: смена пароля, блокировка аккаунта, вход с нового устройства,
+         * управление email, приглашение сотрудника.
+         *
+         * Зачем (аудит 2026-08-01): у этих событий давно есть брендовые варианты
+         * шаблонов (`password-changed-admin`, `account-locked-support`, …), но НИ ОДИН
+         * вызывающий не передавал аудиторию — `templateFor(base, null)` возвращает
+         * базовый КЛИЕНТСКИЙ шаблон, и сотрудники получали письма в клиентском
+         * оформлении. Origin здесь не поможет: события рождаются внутри сервера, где
+         * заголовков запроса может не быть вовсе. Роль — надёжный источник.
+         *
+         * CLIENT и MASTER → null: у них базовый шаблон и есть верный (для мастера
+         * отдельные `-master` варианты выбираются флагом `master`, а не аудиторией).
+         * FINANCE и SUPER_ADMIN → ADMIN: они работают в админ-интерфейсе, и
+         * утилитарное admin-оформление им подходит (та же логика, что в [resolve]).
+         */
+        fun fromRole(role: com.qleex.users.enums.Role?): StaffAudience? = when (role) {
+            com.qleex.users.enums.Role.SUPPORT -> SUPPORT
+            com.qleex.users.enums.Role.ADMIN,
+            com.qleex.users.enums.Role.FINANCE,
+            com.qleex.users.enums.Role.SUPER_ADMIN,
+            -> ADMIN
+            else -> null
+        }
     }
 }

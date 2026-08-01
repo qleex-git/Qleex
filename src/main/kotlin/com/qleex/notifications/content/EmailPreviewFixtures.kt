@@ -50,7 +50,7 @@ object EmailPreviewFixtures {
         "legalEntityOgrn" to "1167746543210",
         // 13 цифр → «ОГРН»: фикстура намеренно описывает ЮРЛИЦО, чтобы превью
         // показывало и вторую ветку подписи. Прод-значение — 15-значный ОГРНИП.
-        "legalEntityOgrnLabel" to "ОГРН",
+        "legalEntityOgrnLine" to "ОГРН 1167746543210",
         "legalEntityAddress" to "Россия, 125009, Москва, ул. Тверская, д. 1, оф. 12",
         "supportEmail" to "support@qleex.com",
         "privacyUrl" to "https://qleex.com/legal/privacy",

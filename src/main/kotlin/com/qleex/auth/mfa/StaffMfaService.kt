@@ -228,6 +228,8 @@ class StaffMfaService(
                 changedAt = Instant.now(clock),
                 requesterContext = action,
                 recoveryUrl = appUrlProperties.clientUrl("/auth/recover"),
+                // Аудит 2026-08-01: без аудитории сотруднику уходил клиентский шаблон.
+                audience = com.qleex.auth.StaffAudience.fromRole(user.role),
             )
         }.onFailure { log.warn("Failed to send MFA-change alert for userId={}", userId, it) }
     }

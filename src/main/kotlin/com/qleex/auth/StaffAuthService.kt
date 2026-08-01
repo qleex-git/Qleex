@@ -126,6 +126,9 @@ class StaffAuthService(
                     lifecycleEmailService.sendAccountLocked(
                         to = normalized, locale = user.preferredLanguage.toLocale(),
                         lockedUntil = user.lockedUntil!!, recoveryUrl = appUrlProperties.clientUrl("/auth/recover"),
+                        // Аудитория по роли: без неё сотруднику уходил КЛИЕНТСКИЙ шаблон,
+                        // хотя account-locked-admin / -support существуют (аудит 2026-08-01).
+                        audience = StaffAudience.fromRole(user.role),
                     )
                 }.onFailure { log.warn("Failed to send account-locked email for userId={}", user.id, it) }
             }
@@ -311,6 +314,7 @@ class StaffAuthService(
                 lifecycleEmailService.sendPasswordChanged(
                     to = email, locale = user.preferredLanguage.toLocale(), changedAt = Instant.now(clock),
                     requesterContext = "Recovery-code sign-in", recoveryUrl = appUrlProperties.clientUrl("/auth/recover"),
+                    audience = StaffAudience.fromRole(user.role),
                 )
             }.onFailure { log.warn("Failed to send recovery-login alert for userId={}", user.id, it) }
         }
@@ -361,6 +365,7 @@ class StaffAuthService(
                     changedAt = Instant.now(clock),
                     requesterContext = "Admin-initiated reset",
                     recoveryUrl = appUrlProperties.clientUrl("/auth/recover"),
+                    audience = StaffAudience.fromRole(user.role),
                 )
             } catch (e: Exception) {
                 log.warn("Failed to send password-changed email for userId={}", user.id, e)

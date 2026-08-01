@@ -229,6 +229,8 @@ class EmailManagementController(
                     oldEmail = outcome.oldEmail,
                     newEmail = outcome.newEmail,
                     changedAt = changedAt,
+                                    // Аудит 2026-08-01: без аудитории сотруднику уходил клиентский шаблон.
+                    audience = com.qleex.auth.StaffAudience.fromRole(user.role),
                 )
             } catch (e: Exception) {
                 log.warn("sendEmailChangedConfirmed-to-old failed for userId={}: {}", userId, e.message)
@@ -240,6 +242,8 @@ class EmailManagementController(
                     oldEmail = outcome.oldEmail,
                     newEmail = outcome.newEmail,
                     changedAt = changedAt,
+                                    // Аудит 2026-08-01: без аудитории сотруднику уходил клиентский шаблон.
+                    audience = com.qleex.auth.StaffAudience.fromRole(user.role),
                 )
             } catch (e: Exception) {
                 log.warn("sendEmailChangedConfirmed-to-new failed for userId={}: {}", userId, e.message)
@@ -273,6 +277,8 @@ class EmailManagementController(
                         locale = outcome.userLocale.toLocale(),
                         restoredEmail = outcome.oldEmail,
                         revertedAt = revertedAt,
+                        // Аудит 2026-08-01: без аудитории сотруднику уходил клиентский шаблон.
+                        audience = com.qleex.auth.StaffAudience.fromRole(outcome.userRole),
                     )
                 } catch (e: Exception) {
                     log.warn("sendEmailReverted-to-old failed: {}", e.message)
@@ -283,6 +289,8 @@ class EmailManagementController(
                         locale = outcome.userLocale.toLocale(),
                         restoredEmail = outcome.oldEmail,
                         revertedAt = revertedAt,
+                                            // Аудит 2026-08-01: без аудитории сотруднику уходил клиентский шаблон.
+                        audience = com.qleex.auth.StaffAudience.fromRole(outcome.userRole),
                     )
                 } catch (e: Exception) {
                     log.warn("sendEmailReverted-to-new failed: {}", e.message)
@@ -378,6 +386,8 @@ class EmailManagementController(
                     maskedNewEmail = service.maskEmail(outcome.newEmail),
                     revertUrl = appUrlProperties.clientUrl("/email/revert?token=${outcome.revertToken}"),
                     revertExpiresAt = outcome.revertExpiresAt,
+                    // Аудит 2026-08-01: без аудитории сотруднику уходил клиентский шаблон.
+                    audience = com.qleex.auth.StaffAudience.fromRole(outcome.userRole),
                 )
                 if (attempt > 0) {
                     log.warn(

@@ -52,4 +52,15 @@ data class LegalProperties(
      */
     val entityOgrnLabel: String
         get() = if (entityOgrn.trim().length == 15) "ОГРНИП" else "ОГРН"
+
+    /**
+     * Готовая строка «ОГРНИП 3269…» / «ОГРН 1167…» для подвала письма.
+     *
+     * Склеивается ЗДЕСЬ, а не в шаблоне: два соседних `<Var>` в общем компоненте дают
+     * React-маркер гидратации `<!-- -->`, который отбивает Phase-1 GATE (на таких
+     * маркерах ломается рендерер Word). Пустой номер → пустая строка, и подвал прячет
+     * блок целиком.
+     */
+    val entityOgrnLine: String
+        get() = if (entityOgrn.isBlank()) "" else "$entityOgrnLabel ${entityOgrn.trim()}"
 }

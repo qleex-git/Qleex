@@ -76,6 +76,8 @@ class StaffPasswordService(
                         changedAt = Instant.now(clock),
                         requesterContext = "Self-service change",
                         recoveryUrl = appUrlProperties.clientUrl("/auth/recover"),
+                        // Аудит 2026-08-01: без аудитории сотруднику уходил клиентский шаблон.
+                        audience = com.qleex.auth.StaffAudience.fromRole(user.role),
                     )
                 }.onFailure { log.warn("Failed to send password-changed email for userId={}", userId, it) }
             }
