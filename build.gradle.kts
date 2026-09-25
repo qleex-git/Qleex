@@ -15,7 +15,7 @@ plugins {
 }
 
 group = "com.qleex"
-version = "1.6.0" // x-release-please-version
+version = "1.7.0" // x-release-please-version
 
 // CVE remediation (Trivy HIGH/CRITICAL, 2026-06): override Spring-Boot-managed
 // transitive versions to their patched releases. Remove an entry once the Boot
