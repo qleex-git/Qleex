@@ -1,15 +1,14 @@
 package com.qleex.payments.provider
 
 import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.http.jdkRequestFactory
 import com.qleex.payments.fiscal.Receipt
 import com.qleex.payments.fiscal.ReceiptPaymentObject
 import io.github.resilience4j.bulkhead.annotation.Bulkhead
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker
 import org.slf4j.LoggerFactory
 import org.springframework.http.MediaType
-import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.web.client.RestClient
-import java.net.http.HttpClient
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -55,9 +54,7 @@ class TBankPaymentProviderPort(
             h.contentType = MediaType.APPLICATION_JSON
         }
         .requestFactory(
-            JdkClientHttpRequestFactory(
-                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
-            ).also { it.setReadTimeout(Duration.ofSeconds(30)) }
+            jdkRequestFactory(connect = Duration.ofSeconds(10), read = Duration.ofSeconds(30))
         )
         .build()
 

@@ -1,5 +1,6 @@
 package com.qleex.auth.sender
 
+import com.qleex.auth.IdentifierMasker
 import com.qleex.auth.otp.OtpCodeRepository
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
@@ -33,7 +34,7 @@ class PhoneCodeDeliveryService(
 
     private fun sendViaTelegram(phone: String, code: String, otpId: UUID): DeliveryResult {
         if (telegramGateway == null) {
-            log.info("TG Gateway disabled, falling back to SMS for {}", maskPhone(phone))
+            log.info("TG Gateway disabled, falling back to SMS for {}", IdentifierMasker.mask(phone))
             return sendViaSms(phone, code)
         }
 
@@ -53,11 +54,11 @@ class PhoneCodeDeliveryService(
 
             DeliveryResult(channel = DeliveryChannel.TELEGRAM, requestId = result.requestId)
         } catch (e: Exception) {
-            log.warn("TG Gateway failed for {}: {}", maskPhone(phone), e.message)
+            log.warn("TG Gateway failed for {}: {}", IdentifierMasker.mask(phone), e.message)
             when (props.telegramGateway.fallbackMode) {
                 SenderProperties.FallbackMode.DISABLED -> throw e
                 else -> {
-                    log.info("Immediate SMS fallback for {}", maskPhone(phone))
+                    log.info("Immediate SMS fallback for {}", IdentifierMasker.mask(phone))
                     sendViaSms(phone, code)
                 }
             }
@@ -72,7 +73,7 @@ class PhoneCodeDeliveryService(
             } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()
             } catch (e: Exception) {
-                log.error("Fallback check failed for {}: {}", maskPhone(phone), e.message)
+                log.error("Fallback check failed for {}: {}", IdentifierMasker.mask(phone), e.message)
             }
         }
     }
@@ -88,7 +89,7 @@ class PhoneCodeDeliveryService(
             if (status in listOf("delivered", "read")) return@executeWithoutResult
 
             log.info("TG not delivered (status={}) after {}s for {}, sending SMS fallback",
-                status, props.telegramGateway.fallbackDelaySeconds, maskPhone(phone))
+                status, props.telegramGateway.fallbackDelaySeconds, IdentifierMasker.mask(phone))
 
             val sender = smsSender
                 ?: run { log.error("No SMS sender for fallback"); return@executeWithoutResult }
@@ -117,10 +118,6 @@ class PhoneCodeDeliveryService(
         return DeliveryResult(channel = DeliveryChannel.SMS)
     }
 }
-
-fun maskPhone(phone: String): String =
-    if (phone.length >= 6) phone.take(4) + "*".repeat(phone.length - 6) + phone.takeLast(2)
-    else "***"
 
 data class DeliveryResult(
     val channel: DeliveryChannel,

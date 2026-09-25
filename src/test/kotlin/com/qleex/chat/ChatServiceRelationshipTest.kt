@@ -6,6 +6,7 @@ import com.qleex.chat.dto.SendChatMessageDto
 import com.qleex.chat.entity.BookingChatThread
 import com.qleex.chat.entity.ChatMessage
 import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.redis.stubIncrementInWindow
 import com.qleex.fixtures.TestIdHelper
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.testUser
@@ -23,7 +24,6 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.*
 import org.mockito.quality.Strictness
 import org.springframework.data.redis.core.StringRedisTemplate
-import org.springframework.data.redis.core.ValueOperations
 import org.springframework.security.access.AccessDeniedException
 import java.time.Clock
 import java.time.Instant
@@ -49,7 +49,6 @@ class ChatServiceRelationshipTest {
     @Mock lateinit var relationshipChatPolicy: RelationshipChatPolicy
     @Mock lateinit var auditService: AuditService
     @Mock lateinit var userRepository: com.qleex.users.repository.UserRepository
-    @Mock lateinit var valueOps: ValueOperations<String, String>
 
     private val clientId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     private val masterUserId = UUID.fromString("00000000-0000-0000-0000-000000000002")
@@ -81,8 +80,7 @@ class ChatServiceRelationshipTest {
 
     @BeforeEach
     fun setUp() {
-        lenient().whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
-        lenient().whenever(valueOps.increment(any<String>())).thenReturn(1L)
+        redisTemplate.stubIncrementInWindow(lenient = true) { _, _ -> 1L }
         lenient().whenever(messageRepository.save(any<ChatMessage>())).thenAnswer { inv ->
             (inv.arguments[0] as ChatMessage).also { TestIdHelper.setId(it, messageId) }
         }

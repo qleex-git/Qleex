@@ -504,7 +504,7 @@ class AuthService(
         notifyNewDeviceLoginIfApplicable(user, deviceId)
 
         val tokens = TokenResponseDto(
-            accessToken = jwtService.generateAccessToken(user, savedRt.sessionId),
+            accessToken = jwtService.accessTokenFor(user, savedRt),
             refreshToken = rawRefreshToken,
             isNewUser = isNewUser,
         )

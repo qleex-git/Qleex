@@ -1,6 +1,8 @@
 package com.qleex.auth.sender
 
 import com.qleex.auth.ReAuthService
+import com.qleex.auth.otp.OTP_CODE_MESSAGE
+import com.qleex.auth.otp.OTP_CODE_REGEX
 import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.response.ApiResponse
 import com.qleex.users.entity.User
@@ -447,7 +449,7 @@ data class PhoneAddVerifyDto(
     @field:Pattern(regexp = "^[+0-9][0-9 ()\\-]{6,23}$", message = "Phone has invalid characters")
     val phone: String,
     @field:NotBlank
-    @field:Pattern(regexp = "\\d{6}", message = "OTP must be 6 digits")
+    @field:Pattern(regexp = OTP_CODE_REGEX, message = OTP_CODE_MESSAGE)
     val code: String,
 )
 
@@ -457,7 +459,7 @@ data class PhoneChangeVerifyDto(
     @field:Pattern(regexp = "^[+0-9][0-9 ()\\-]{6,23}$", message = "Phone has invalid characters")
     val newPhone: String,
     @field:NotBlank
-    @field:Pattern(regexp = "\\d{6}", message = "OTP must be 6 digits")
+    @field:Pattern(regexp = OTP_CODE_REGEX, message = OTP_CODE_MESSAGE)
     val code: String,
 )
 

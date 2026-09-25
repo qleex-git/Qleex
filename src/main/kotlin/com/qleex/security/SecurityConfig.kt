@@ -36,7 +36,7 @@ class SecurityConfig(
 ) {
     private fun isPrivateOrLoopback(ip: String?): Boolean {
         if (ip.isNullOrBlank()) return false
-        val addr = runCatching { InetAddress.getByName(ip) }.getOrNull() ?: return false
+        val addr = runCatching { InetAddress.ofLiteral(ip) }.getOrNull() ?: return false
         return addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress
     }
 

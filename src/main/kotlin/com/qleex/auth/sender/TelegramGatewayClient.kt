@@ -1,16 +1,15 @@
 package com.qleex.auth.sender
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.qleex.common.http.OutboundTimeouts
+import com.qleex.common.http.jdkRequestFactory
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.http.MediaType
-import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
-import java.net.http.HttpClient
-import java.time.Duration
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -52,9 +51,7 @@ class TelegramGatewayClient(
         .baseUrl(props.telegramGateway.baseUrl)
         .defaultHeader("Authorization", "Bearer ${props.telegramGateway.token}")
         .requestFactory(
-            JdkClientHttpRequestFactory(
-                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build(),
-            ).also { it.setReadTimeout(Duration.ofSeconds(5)) }
+            jdkRequestFactory(OutboundTimeouts.INLINE_CHECK)
         )
         .build()
 

@@ -1,5 +1,6 @@
 package com.qleex.security
 
+import com.qleex.common.redis.incrementInWindow
 import io.micrometer.core.instrument.MeterRegistry
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
@@ -74,11 +75,7 @@ class RateLimitFilter(
         val key = buildRateLimitKey(category, ip, request)
 
         val allowed = try {
-            val count = redisTemplate.opsForValue().increment(key) ?: 1L
-            if (count == 1L) {
-                redisTemplate.expire(key, limit.window)
-            }
-            count <= limit.maxRequests
+            redisTemplate.incrementInWindow(key, limit.window) <= limit.maxRequests
         } catch (_: Exception) {
             if (category in SECURITY_CRITICAL_CATEGORIES) {
                 // Redis unavailable + security-critical → fail closed (503)
@@ -222,6 +219,13 @@ class RateLimitFilter(
         // let a stolen-OTP attacker burn through brute-force attempts before
         // the per-OTP max-attempts (5) hard-stop fires.
         path.startsWith("/api/v1/app/me/auth/reauth") -> "verify"
+        // Exact branches whose path CONTAINS "/verify" must sit ABOVE the generic
+        // catch-all — `when` is first-match. Placed further down they were dead code:
+        // /me/phone/verify-add got 10/min (600/hr) instead of its 10/hr cap (Review
+        // M2, see phone_mgmt_request below), and /me/mfa/register/verify got `verify`
+        // instead of `mfa_mgmt`. Pinned by RateLimitFilterTest.
+        path == "/api/v1/app/me/phone/verify-add" -> "phone_mgmt_request"
+        path.startsWith("/api/v1/app/me/mfa/") -> "mfa_mgmt"
         path.contains("/verify") -> "verify"
         // Two-stage registration completion. The 32-byte opaque token is the
         // primary protection (brute-force is computationally infeasible in
@@ -261,8 +265,8 @@ class RateLimitFilter(
         // gets 10/hr issued + 600/hr verifies, eroding the IP-level cap. The
         // OTP-layer 5-attempts-per-identifier hard stop still applies; this
         // is defence-in-depth across multiple identifiers.
+        // (`/me/phone/verify-add` → same bucket, matched above the `/verify` catch-all.)
         path == "/api/v1/app/me/phone/add" ||
-            path == "/api/v1/app/me/phone/verify-add" ||
             path == "/api/v1/app/me/phone/change-request" -> "phone_mgmt_request"
         // Stage-3-tail (cancel-from-UI): DELETE /me/phone/change → same
         // 10/hr/IP cap as the rest of phone management. A stolen AT
@@ -282,7 +286,7 @@ class RateLimitFilter(
         // recovery-code regenerate). Each register/options call mints a fresh Redis challenge,
         // so a stolen 5-min staff AT could otherwise cycle 100/min on the `default` category.
         // 10/15min/IP + fail-CLOSED on Redis down (factor changes are privileged events).
-        path.startsWith("/api/v1/app/me/mfa/") -> "mfa_mgmt"
+        // (`/me/mfa/` → mfa_mgmt is matched above the `/verify` catch-all.)
         path == "/api/v1/app/gift-cards/check" -> "gift_card_check"
         // V68 / Stage-2 session-management. DELETE one + POST revoke-other
         // are account-control mutations: an attacker holding a valid AT on

@@ -12,10 +12,15 @@ import java.net.InetAddress
  * a direct connection with a public remoteAddr cannot forge X-Forwarded-For.
  *
  * Header priority (highest first):
- *   1. Forwarded (RFC 7239) — `for=<ip>` entries, scanned right-to-left
- *   2. X-Forwarded-For — scanned right-to-left, first non-trusted entry wins
- *   3. X-Real-IP
- *   4. remoteAddr (fallback)
+ *   1. X-Forwarded-For — scanned right-to-left, first non-trusted entry wins
+ *   2. X-Real-IP
+ *   3. remoteAddr (fallback)
+ *
+ * RFC 7239 `Forwarded` is deliberately NOT read: nginx neither sets nor strips it,
+ * so its content is always written by the client (a rotating `for=` per request
+ * was a full rate-limit bypass). Only IP literals are ever accepted — a hostname
+ * in a header is neither returned as "the IP" nor handed to DNS (a blocking
+ * lookup on attacker input, on every request).
  *
  * **Why right-to-left:** nginx (and most reverse proxies) append the connecting
  * client IP to any incoming XFF. An attacker submitting `X-Forwarded-For: <spoof>`
@@ -31,17 +36,14 @@ class ClientIpResolver(private val props: IpSecurityProperties) {
         val remoteAddr = request.remoteAddr ?: "unknown"
         if (!isTrustedProxy(remoteAddr)) return remoteAddr
 
-        request.getHeader("Forwarded")?.let { hdr ->
-            rightmostNonTrustedFromForwarded(hdr)?.let { return it }
-        }
         request.getHeader("X-Forwarded-For")?.let { hdr ->
             hdr.split(",").asReversed()
                 .map { stripPort(it.trim()) }
-                .firstOrNull { it.isNotBlank() && !isTrustedProxy(it) }
+                .firstOrNull { parseIpLiteral(it) != null && !isTrustedProxy(it) }
                 ?.let { return it }
         }
         request.getHeader("X-Real-IP")?.let { hdr ->
-            stripPort(hdr.trim()).takeIf { !isTrustedProxy(it) }?.let { return it }
+            stripPort(hdr.trim()).takeIf { parseIpLiteral(it) != null && !isTrustedProxy(it) }?.let { return it }
         }
         return remoteAddr
     }
@@ -61,7 +63,7 @@ class ClientIpResolver(private val props: IpSecurityProperties) {
         if (isTrustedProxy(remoteAddr)) {
             request.getHeader(customHeader)
                 ?.trim()
-                ?.takeIf { it.isNotBlank() }
+                ?.takeIf { parseIpLiteral(it) != null }
                 ?.let { return it }
         }
         return resolve(request)
@@ -69,8 +71,7 @@ class ClientIpResolver(private val props: IpSecurityProperties) {
 
     fun isTrustedProxy(ip: String): Boolean {
         if (ip == "unknown") return false
-        val cleanIp = stripPort(ip)
-        val addr = runCatching { InetAddress.getByName(cleanIp) }.getOrNull() ?: return false
+        val addr = parseIpLiteral(stripPort(ip)) ?: return false
         return props.trustedProxies.any { cidr -> isInCidr(addr, cidr) }
     }
 
@@ -79,32 +80,16 @@ class ClientIpResolver(private val props: IpSecurityProperties) {
      * Used externally (e.g. webhook allowlist checks).
      */
     fun isInAnyCidr(ip: String, cidrs: List<String>): Boolean {
-        val addr = runCatching { InetAddress.getByName(stripPort(ip)) }.getOrNull() ?: return false
+        val addr = parseIpLiteral(stripPort(ip)) ?: return false
         return cidrs.any { cidr -> isInCidr(addr, cidr) }
     }
 
     /**
-     * Walks RFC 7239 `Forwarded: for=<ip>; ..., for=<ip>; ...` entries right-to-left
-     * and returns the first non-trusted IP. Same anti-spoofing rationale as XFF.
+     * Parses an IP literal WITHOUT name resolution. `InetAddress.getByName` would
+     * resolve a hostname via DNS — synchronously, on attacker-controlled input.
      */
-    private fun rightmostNonTrustedFromForwarded(hdr: String): String? {
-        for (entry in hdr.split(",").asReversed()) {
-            val ip = parseForwardedEntry(entry.trim()) ?: continue
-            if (!isTrustedProxy(ip)) return ip
-        }
-        return null
-    }
-
-    /** Parses a single RFC 7239 entry like "for=203.0.113.1;proto=https" or "for=\"[2001:db8::1]\"". */
-    private fun parseForwardedEntry(entry: String): String? {
-        val forToken = entry.split(";")
-            .firstOrNull { it.trim().startsWith("for=", ignoreCase = true) } ?: return null
-        val value = forToken.substringAfter("=", "").trim().trim('"')
-        if (value.startsWith("[")) {
-            return value.substringAfter("[").substringBefore("]").takeIf { it.isNotBlank() }
-        }
-        return stripPort(value).takeIf { it.isNotBlank() }
-    }
+    private fun parseIpLiteral(raw: String): InetAddress? =
+        runCatching { InetAddress.ofLiteral(raw) }.getOrNull()
 
     /** Strips the port suffix from "203.0.113.1:1234" → "203.0.113.1" or "[::1]:8080" → "::1". */
     internal fun stripPort(raw: String): String {
@@ -127,7 +112,7 @@ class ClientIpResolver(private val props: IpSecurityProperties) {
     private fun isInCidr(addr: InetAddress, cidr: String): Boolean =
         runCatching {
             val parts = cidr.split("/")
-            val network = InetAddress.getByName(parts[0])
+            val network = InetAddress.ofLiteral(parts[0])
             val prefix = parts.getOrNull(1)?.toInt() ?: 32
             isInCidrRange(addr, network, prefix)
         }.getOrDefault(false)

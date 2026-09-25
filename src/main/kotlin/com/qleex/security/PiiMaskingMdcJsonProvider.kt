@@ -22,7 +22,7 @@ class PiiMaskingMdcJsonProvider : MdcJsonProvider() {
         val effectiveAllow: Set<String>? = allowed?.toSet()?.takeIf { it.isNotEmpty() }
         for ((key, value) in mdc) {
             if (effectiveAllow != null && key !in effectiveAllow) continue
-            generator.writeStringField(key, LogPiiMasker.mask(value) ?: "")
+            generator.writeStringField(key, LogPiiMasker.maskOrRedact(value))
         }
     }
 }

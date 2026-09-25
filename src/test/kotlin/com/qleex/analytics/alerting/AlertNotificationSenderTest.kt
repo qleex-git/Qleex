@@ -60,6 +60,7 @@ class AlertNotificationSenderTest {
 
     @Test
     fun `sends notification on NEW transition`() {
+        whenever(clientBot.sendMessage(any(), any())).thenReturn(true)
         sender = AlertNotificationSender(clientBot, props(), repository)
         val inc = incident()
 
@@ -71,6 +72,7 @@ class AlertNotificationSenderTest {
 
     @Test
     fun `sends recovery on RESOLVED transition`() {
+        whenever(clientBot.sendMessage(any(), any())).thenReturn(true)
         sender = AlertNotificationSender(clientBot, props(), repository)
         val inc = incident()
 
@@ -93,7 +95,8 @@ class AlertNotificationSenderTest {
 
     @Test
     fun `increments attempts on all-chat failure`() {
-        whenever(clientBot.sendMessage(any(), any())).thenThrow(RuntimeException("network error"))
+        // The real client never throws — it reports failure by returning false.
+        whenever(clientBot.sendMessage(any(), any())).thenReturn(false)
         sender = AlertNotificationSender(clientBot, props(), repository)
         val inc = incident()
 
@@ -106,8 +109,8 @@ class AlertNotificationSenderTest {
     @Test
     fun `sets notificationSentAt on any-chat success`() {
         // First chat fails, second succeeds
-        whenever(clientBot.sendMessage(eq(111L), any())).thenThrow(RuntimeException("fail"))
-        whenever(clientBot.sendMessage(eq(222L), any())).then { }
+        whenever(clientBot.sendMessage(eq(111L), any())).thenReturn(false)
+        whenever(clientBot.sendMessage(eq(222L), any())).thenReturn(true)
         sender = AlertNotificationSender(clientBot, props(), repository)
         val inc = incident()
 

@@ -39,11 +39,13 @@ class AlertNotificationSender(
         val text = formatMessage(transition, incident)
         var anySuccess = false
         for (chatId in props.adminChatIds) {
-            try {
-                clientBot.sendMessage(chatId, text)
+            // sendMessage reports failure by its return value — it never throws. Treating
+            // "no exception" as success marked every incident notified even when Telegram
+            // was down, so the notificationAttempts retry never ran.
+            if (clientBot.sendMessage(chatId, text)) {
                 anySuccess = true
-            } catch (e: Exception) {
-                log.warn("Failed to send alert to chatId={}: {}", chatId, e.message)
+            } else {
+                log.warn("Failed to send alert to chatId={}", chatId)
             }
         }
 

@@ -1,6 +1,8 @@
 package com.qleex.security
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.qleex.common.http.OutboundTimeouts
+import com.qleex.common.http.jdkRequestFactory
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.http.MediaType
@@ -41,11 +43,7 @@ class TurnstileService(
 
     private val restClient = RestClient.builder()
         .requestFactory(
-            org.springframework.http.client.JdkClientHttpRequestFactory(
-                java.net.http.HttpClient.newBuilder()
-                    .connectTimeout(java.time.Duration.ofSeconds(3))
-                    .build(),
-            ).also { it.setReadTimeout(java.time.Duration.ofSeconds(5)) }
+            jdkRequestFactory(OutboundTimeouts.INLINE_CHECK)
         )
         .build()
 

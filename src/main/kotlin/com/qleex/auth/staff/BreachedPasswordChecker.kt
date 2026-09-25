@@ -2,15 +2,14 @@ package com.qleex.auth.staff
 
 import com.qleex.auth.StaffAuthProperties
 import com.qleex.common.exception.BusinessRuleException
+import com.qleex.common.http.OutboundTimeouts
+import com.qleex.common.http.jdkRequestFactory
 import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
-import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
-import java.net.http.HttpClient
 import java.security.MessageDigest
-import java.time.Duration
 
 /**
  * Phase 3c — rejects staff passwords found in the Have I Been Pwned breach corpus, via the
@@ -29,9 +28,7 @@ class BreachedPasswordChecker(
 
     private val restClient = RestClient.builder()
         .requestFactory(
-            JdkClientHttpRequestFactory(
-                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build(),
-            ).also { it.setReadTimeout(Duration.ofSeconds(5)) },
+            jdkRequestFactory(OutboundTimeouts.INLINE_CHECK),
         )
         .build()
 

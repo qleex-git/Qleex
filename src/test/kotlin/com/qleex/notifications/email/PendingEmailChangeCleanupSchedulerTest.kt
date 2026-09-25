@@ -20,8 +20,8 @@ import java.time.ZoneOffset
  * Behavioural contract for [PendingEmailChangeCleanupScheduler]:
  *  - executor receives the JobConfig and the lambda is invoked inline (test).
  *  - finalizeExpired called with the clock's current instant.
- *  - counter `email.management.pending_change.finalized` incremented by the
- *    returned row count even when zero (cadence-visibility for ops).
+ *  - `…cleanup.runs` +1 on EVERY run (liveness — a quiet day must not look dead);
+ *  - `…finalized` incremented by the reaped row count (volume only).
  */
 class PendingEmailChangeCleanupSchedulerTest {
 
@@ -59,14 +59,14 @@ class PendingEmailChangeCleanupSchedulerTest {
     }
 
     @Test
-    fun `run — zero rows still touches the counter so ops can detect a stuck scheduler`() {
+    fun `run — a quiet run with zero rows still proves liveness via the runs counter`() {
         whenever(repository.finalizeExpired(eq(now))).thenReturn(0)
 
         scheduler.run()
 
-        // Counter exists with 0.0 — the metric is registered even when no rows reaped.
-        // A consistently-flat counter in Prometheus signals the scheduler IS firing
-        // (vs absent series which would mean it never ran).
+        // increment(0.0) does not move a counter — `finalized` alone cannot tell a
+        // quiet day from a dead scheduler. `runs` can.
+        assertEquals(1.0, meterRegistry.counter("email.management.pending_change.cleanup.runs").count())
         assertEquals(0.0, meterRegistry.counter("email.management.pending_change.finalized").count())
         verify(repository).finalizeExpired(eq(now))
     }

@@ -45,30 +45,37 @@ class SentryPiiScrubberConfig {
     fun sentryBeforeSendCallback(): SentryOptions.BeforeSendCallback =
         SentryOptions.BeforeSendCallback { event: SentryEvent, _: Hint ->
             try {
+                // maskOrRedact never throws: a field whose masking fails is redacted,
+                // not forwarded raw.
                 event.message?.let { msg ->
-                    msg.formatted = LogPiiMasker.mask(msg.formatted)
-                    msg.message = LogPiiMasker.mask(msg.message)
+                    msg.formatted = msg.formatted?.let(LogPiiMasker::maskOrRedact)
+                    msg.message = msg.message?.let(LogPiiMasker::maskOrRedact)
                 }
                 event.exceptions?.forEach { exc ->
-                    exc.value = LogPiiMasker.mask(exc.value)
+                    exc.value = exc.value?.let(LogPiiMasker::maskOrRedact)
                 }
                 event.breadcrumbs?.forEach { crumb ->
-                    crumb.message = LogPiiMasker.mask(crumb.message)
+                    crumb.message = crumb.message?.let(LogPiiMasker::maskOrRedact)
                     val url = crumb.data["url"] as? String
-                    if (url != null) crumb.setData("url", LogPiiMasker.mask(url) ?: url)
+                    if (url != null) crumb.setData("url", LogPiiMasker.maskOrRedact(url))
                 }
                 event.request?.let { req ->
                     req.headers = req.headers
                         ?.filterKeys { it.lowercase() !in DROPPED_HEADERS }
                         ?.toMutableMap()
-                    req.queryString = LogPiiMasker.mask(req.queryString)
+                    req.queryString = req.queryString?.let(LogPiiMasker::maskOrRedact)
                 }
                 event
             } catch (e: Exception) {
-                // Never let redaction itself drop an event silently — log
-                // and forward as-is. A parse failure here would otherwise
-                // hide the original error in production.
-                log.warn("Sentry PII scrub failed; forwarding event without redaction: {}", e.message)
+                // Never drop the error silently — but never ship it to a third party
+                // unredacted either (the old fallback forwarded the raw event: a
+                // 152-ФЗ leak). Keep what identifies the failure (exception types +
+                // stack frames), strip every free-text / request field.
+                log.warn("Sentry PII scrub failed; forwarding a stripped event: {}", e.message)
+                event.message = null
+                event.exceptions?.forEach { it.value = "[redacted: PII scrub failed]" }
+                event.breadcrumbs = null
+                event.request = null
                 event
             }
         }

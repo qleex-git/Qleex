@@ -7,6 +7,7 @@ import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.outbox.AbandonedBookingRecoveryEventData
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.common.redis.incrementInWindow
 import com.qleex.common.scheduling.FailureMode
 import com.qleex.common.scheduling.JobCategory
 import com.qleex.common.scheduling.JobConfig
@@ -101,8 +102,7 @@ class AbandonedBookingScheduler(
                 outboxService.publish(DomainEvent.AbandonedBookingRecovery(intent.id!!, data))
 
                 // Increment daily cap
-                val capCount = redisTemplate.opsForValue().increment(capKey)
-                if (capCount == 1L) redisTemplate.expire(capKey, Duration.ofHours(24))
+                redisTemplate.incrementInWindow(capKey, Duration.ofHours(24))
                 sent++
             }
 

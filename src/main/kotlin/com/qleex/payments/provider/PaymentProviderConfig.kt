@@ -1,5 +1,6 @@
 package com.qleex.payments.provider
 
+import com.qleex.common.http.jdkRequestFactory
 import com.qleex.payments.PaymentFlowProperties
 import com.qleex.payments.enums.PaymentProvider
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
@@ -8,9 +9,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.MediaType
-import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.web.client.RestClient
-import java.net.http.HttpClient
 import java.time.Clock
 import java.time.Duration
 
@@ -49,9 +48,7 @@ class PaymentProviderConfig {
             .baseUrl(props.baseUrl)
             .defaultHeaders { h -> h.contentType = MediaType.APPLICATION_JSON }
             .requestFactory(
-                JdkClientHttpRequestFactory(
-                    HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
-                ).also { it.setReadTimeout(Duration.ofSeconds(30)) }
+                jdkRequestFactory(connect = Duration.ofSeconds(10), read = Duration.ofSeconds(30))
             )
             .build()
         return TBankCustomerService(props, signer, restClient)

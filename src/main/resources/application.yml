@@ -99,6 +99,20 @@ spring:
     validate-on-migrate: true
     out-of-order: false
 
+# Разбор X-Forwarded-* делает Tomcat RemoteIpValve (prod/staging включают его через
+# `forward-headers-strategy: native`). Valve идёт по X-Forwarded-For справа налево и
+# доверяет только этим подсетям — ТОТ ЖЕ список, что `app.security.trusted-proxies`
+# (паритет держит ForwardedHeaderSpoofTest). Явно, потому что дефолт Boot включает
+# 100.64.0.0/10, а CGN в РФ выдаётся абонентам. НЕ возвращать стратегию `framework`:
+# Spring ForwardedHeaderFilter берёт САМОЕ ЛЕВОЕ значение XFF / `Forwarded`, которое
+# пишет клиент, — это был полный обход rate-limit-ов и allowlist-а сотрудников.
+server:
+  tomcat:
+    remoteip:
+      internal-proxies: "127.0.0.1/32, ::1/128, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7, fe80::/10"
+      remote-ip-header: X-Forwarded-For
+      protocol-header: X-Forwarded-Proto
+
 management:
   endpoints:
     web:

@@ -278,9 +278,7 @@ class RefreshTokenService(
         )
 
         return TokenResponseDto(
-            accessToken = jwtService.generateAccessToken(
-                user, savedRt.sessionId, AuthSurface.fromName(savedRt.surface),
-            ),
+            accessToken = jwtService.accessTokenFor(user, savedRt),
             refreshToken = rawRefreshToken,
         )
     }

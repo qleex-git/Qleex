@@ -1,5 +1,5 @@
 server:
-  forward-headers-strategy: framework
+  forward-headers-strategy: native  # НЕ framework — см. server.tomcat.remoteip в application.yml
   shutdown: graceful
 
 spring:

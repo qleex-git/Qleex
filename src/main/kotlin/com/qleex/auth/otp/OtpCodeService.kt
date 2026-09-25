@@ -49,7 +49,9 @@ class OtpCodeService(
         // Fail fast on misconfig: generateRandomCode() does Math.pow(10, codeLength).toInt(),
         // which silently overflows to Int.MAX_VALUE at codeLength >= 10 and then makes
         // secureRandom.nextInt(bound<=0) throw at first use. Bound it at boot instead.
-        require(codeLength in 4..8) { "app.auth.otp.code-length=$codeLength is out of the supported [4,8] range" }
+        require(codeLength in OTP_CODE_MIN_LENGTH..OTP_CODE_MAX_LENGTH) {
+            "app.auth.otp.code-length=$codeLength is out of the supported [$OTP_CODE_MIN_LENGTH,$OTP_CODE_MAX_LENGTH] range"
+        }
 
         if (fixedCode.isNotBlank()) {
             val profiles = environment.activeProfiles.toSet()

@@ -1,5 +1,6 @@
 package com.qleex.storage
 
+import com.qleex.common.http.jdkRequestFactory
 import io.github.resilience4j.bulkhead.annotation.Bulkhead
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker
 import io.github.resilience4j.retry.annotation.Retry
@@ -9,10 +10,8 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
-import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
-import java.net.http.HttpClient
 import java.time.Duration
 
 /**
@@ -51,9 +50,7 @@ class YandexCdnPurgeClient(
     private val restClient: RestClient = RestClient.builder()
         .baseUrl(apiBase)
         .requestFactory(
-            JdkClientHttpRequestFactory(
-                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()
-            ).also { it.setReadTimeout(Duration.ofSeconds(15)) }
+            jdkRequestFactory(connect = Duration.ofSeconds(5), read = Duration.ofSeconds(15))
         )
         .build()
 

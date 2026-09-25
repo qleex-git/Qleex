@@ -78,21 +78,29 @@ class ClientIpResolverTest {
         assertEquals("203.0.113.1", resolver.resolve(req))
     }
 
+    // nginx не выставляет `Forwarded` и не вычищает его → значение пишет клиент.
     @Test
-    fun `Forwarded header RFC7239 is preferred over XFF`() {
+    fun `client-supplied Forwarded header is ignored`() {
         val req = MockHttpServletRequest()
         req.remoteAddr = "127.0.0.1"
         req.addHeader("Forwarded", "for=203.0.113.5;proto=https")
-        req.addHeader("X-Forwarded-For", "9.9.9.9")  // should be ignored
-        assertEquals("203.0.113.5", resolver.resolve(req))
+        req.addHeader("X-Forwarded-For", "9.9.9.9")
+        assertEquals("9.9.9.9", resolver.resolve(req))
+    }
+
+    // Не-литерал в заголовке не должен ни уходить в DNS, ни становиться «IP».
+    @Test
+    fun `hostname in XFF is never returned as the client IP`() {
+        val req = MockHttpServletRequest()
+        req.remoteAddr = "127.0.0.1"
+        req.addHeader("X-Forwarded-For", "attacker-controlled.example")
+        assertEquals("127.0.0.1", resolver.resolve(req))
     }
 
     @Test
-    fun `Forwarded header with quoted IPv6 bracket notation`() {
-        val req = MockHttpServletRequest()
-        req.remoteAddr = "127.0.0.1"
-        req.addHeader("Forwarded", "for=\"[2001:db8::1]\"")
-        assertEquals("2001:db8::1", resolver.resolve(req))
+    fun `hostname is not a trusted proxy and is not in any CIDR`() {
+        assertEquals(false, resolver.isTrustedProxy("localhost"))
+        assertEquals(false, resolver.isInAnyCidr("localhost", listOf("127.0.0.0/8")))
     }
 
     @Test
@@ -124,12 +132,13 @@ class ClientIpResolverTest {
 
     // ── CGN / carrier-grade NAT (100.64.0.0/10) ──────────────────────────────
 
+    // CGN в РФ выдаётся абонентам напрямую — такой адрес клиент, а не прокси.
     @Test
-    fun `CGN proxy reads XFF`() {
+    fun `CGN remoteAddr is a client, not a trusted proxy`() {
         val req = MockHttpServletRequest()
-        req.remoteAddr = "100.64.0.1"  // CGN range — trusted
+        req.remoteAddr = "100.64.0.1"
         req.addHeader("X-Forwarded-For", "203.0.113.9")
-        assertEquals("203.0.113.9", resolver.resolve(req))
+        assertEquals("100.64.0.1", resolver.resolve(req))
     }
 
     // ── stripPort ─────────────────────────────────────────────────────────────
@@ -181,6 +190,15 @@ class ClientIpResolverTest {
         req.addHeader("X-Qleex-Geo-IP", "   ") // whitespace
         req.addHeader("X-Real-IP", "203.0.113.99")
         assertEquals("203.0.113.99", resolver.resolveAllowingHeader(req, "X-Qleex-Geo-IP"))
+    }
+
+    @Test
+    fun `resolveAllowingHeader ignores a non-IP custom header value`() {
+        val req = MockHttpServletRequest()
+        req.remoteAddr = "127.0.0.1"
+        req.addHeader("X-Qleex-Geo-IP", "not-an-ip")
+        req.addHeader("X-Real-IP", "203.0.113.8")
+        assertEquals("203.0.113.8", resolver.resolveAllowingHeader(req, "X-Qleex-Geo-IP"))
     }
 
     @Test

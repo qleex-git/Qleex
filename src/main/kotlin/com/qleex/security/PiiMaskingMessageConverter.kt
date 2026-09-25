@@ -11,5 +11,5 @@ import ch.qos.logback.classic.spi.ILoggingEvent
  */
 class PiiMaskingMessageConverter : MessageConverter() {
     override fun convert(event: ILoggingEvent): String =
-        LogPiiMasker.mask(super.convert(event)) ?: ""
+        LogPiiMasker.maskOrRedact(super.convert(event))
 }

@@ -106,6 +106,11 @@ class AuthServiceTest {
     @BeforeEach
     fun setUp() {
         meterRegistry = SimpleMeterRegistry()
+        // OTP-send path now inspects the DeliveryResult (requireSentIfRetryable) —
+        // an unstubbed mock would return null for the non-null result.
+        org.mockito.Mockito.lenient().`when`(
+            otpEmailService.sendCode(any(), any(), any(), any(), anyOrNull(), any()),
+        ).thenReturn(com.qleex.notifications.delivery.DeliveryResult.Sent())
         // Rotation reports a lost race via the conditional delete's row count; the
         // Mockito default of 0 would read as "a concurrent rotation won" everywhere.
         org.mockito.Mockito.lenient()

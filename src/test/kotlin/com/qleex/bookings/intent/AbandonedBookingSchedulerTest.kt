@@ -6,6 +6,7 @@ import com.qleex.bookings.intent.repository.BookingIntentRepository
 import com.qleex.bookings.repository.BookingRepository
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.common.redis.stubIncrementInWindow
 import com.qleex.common.scheduling.JobResult
 import com.qleex.common.scheduling.ScheduledJobExecutor
 import com.qleex.masters.entity.MasterProfile
@@ -15,6 +16,7 @@ import com.qleex.retention.enums.SuppressionCategory
 import com.qleex.retention.repository.NotificationCategoryOptOutRepository
 import com.qleex.testUser
 import com.qleex.users.enums.Role
+import java.time.Duration
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -26,6 +28,7 @@ import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.data.redis.core.ValueOperations
 import java.time.*
 import java.util.*
+import org.springframework.data.redis.core.script.RedisScript
 
 @ExtendWith(MockitoExtension::class)
 @org.mockito.junit.jupiter.MockitoSettings(strictness = org.mockito.quality.Strictness.LENIENT)
@@ -100,7 +103,7 @@ class AbandonedBookingSchedulerTest {
         }
         whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
         whenever(valueOps.get(any())).thenReturn(null) // no daily cap by default
-        whenever(valueOps.increment(any())).thenReturn(1L)
+        redisTemplate.stubIncrementInWindow(lenient = true) { _, _ -> 1L }
 
         scheduler = AbandonedBookingScheduler(
             intentRepository, intentService, bookingRepository, timeBlockRepository,
@@ -120,7 +123,11 @@ class AbandonedBookingSchedulerTest {
         scheduler.processAbandoned()
 
         verify(outboxService).publish(argThat<DomainEvent> { this is DomainEvent.AbandonedBookingRecovery })
-        verify(valueOps).increment(any())
+        verify(redisTemplate).execute(
+            any<RedisScript<Long>>(),
+            argThat<List<String>> { single().startsWith("abandoned-recovery:") },
+            eq(Duration.ofHours(24).toMillis().toString()),
+        )
     }
 
     @Test

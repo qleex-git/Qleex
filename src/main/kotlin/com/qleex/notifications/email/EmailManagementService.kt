@@ -3,6 +3,8 @@ package com.qleex.notifications.email
 import com.qleex.audit.AuditService
 import com.qleex.auth.otp.OtpCodeService
 import com.qleex.auth.otp.OtpType
+import com.qleex.auth.otp.issueAndDeliver
+import com.qleex.auth.otp.requireSentIfRetryable
 import com.qleex.auth.sender.EmailNormalizer
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ErrorCode
@@ -142,14 +144,15 @@ class EmailManagementService(
         }
 
         // OtpCodeService handles cooldown + per-(identifier × type) rate limit + storage.
-        val issue = otpCodeService.generate(email, OtpType.EMAIL_ADD)
-        lifecycleEmailService.sendEmailAddVerify(
-            to = email,
-            locale = user.preferredLanguage.toLocale(),
-            code = issue.code,
-                    // Аудит 2026-08-01: без аудитории сотруднику уходил клиентский шаблон.
-            audience = com.qleex.auth.StaffAudience.fromRole(user.role),
-        )
+        otpCodeService.issueAndDeliver(email, OtpType.EMAIL_ADD) { issue ->
+            lifecycleEmailService.sendEmailAddVerify(
+                to = email,
+                locale = user.preferredLanguage.toLocale(),
+                code = issue.code,
+                // Аудит 2026-08-01: без аудитории сотруднику уходил клиентский шаблон.
+                audience = com.qleex.auth.StaffAudience.fromRole(user.role),
+            ).requireSentIfRetryable()
+        }
         auditService.log(
             action = "EMAIL_ADD_REQUESTED",
             actorId = user.id,
@@ -258,14 +261,15 @@ class EmailManagementService(
         detectSuspiciousEmailAfterDeviceChange(user, current.providerUserId, newEmail)
 
         // OTP to the NEW email — proves possession before swap.
-        val issue = otpCodeService.generate(newEmail, OtpType.EMAIL_CHANGE)
-        lifecycleEmailService.sendEmailChangeOtp(
-            to = newEmail,
-            locale = user.preferredLanguage.toLocale(),
-            code = issue.code,
-                    // Аудит 2026-08-01: без аудитории сотруднику уходил клиентский шаблон.
-            audience = com.qleex.auth.StaffAudience.fromRole(user.role),
-        )
+        otpCodeService.issueAndDeliver(newEmail, OtpType.EMAIL_CHANGE) { issue ->
+            lifecycleEmailService.sendEmailChangeOtp(
+                to = newEmail,
+                locale = user.preferredLanguage.toLocale(),
+                code = issue.code,
+                // Аудит 2026-08-01: без аудитории сотруднику уходил клиентский шаблон.
+                audience = com.qleex.auth.StaffAudience.fromRole(user.role),
+            ).requireSentIfRetryable()
+        }
 
         auditService.log(
             action = "EMAIL_CHANGE_REQUESTED",

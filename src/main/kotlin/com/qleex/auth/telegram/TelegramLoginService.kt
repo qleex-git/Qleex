@@ -7,6 +7,8 @@ import com.qleex.auth.dto.TelegramLoginIntentResponseDto
 import com.qleex.auth.dto.TelegramLoginVerifyDto
 import com.qleex.auth.otp.OtpCodeService
 import com.qleex.auth.otp.OtpType
+import com.qleex.auth.otp.issueAndDeliver
+import com.qleex.auth.sender.SenderException
 import com.qleex.bot.BotContext
 import com.qleex.bot.TelegramBotClient
 import com.qleex.bot.TelegramBotProperties
@@ -67,8 +69,12 @@ class TelegramLoginService(
 
     @Transactional
     fun handleBotCallback(sessionToken: String, chatId: Long, telegramUserId: Long) {
-        val session = telegramLoginSessionRepository.findBySessionTokenAndStatusNotAndExpiresAtAfter(
-            sessionToken, TelegramLoginStatus.EXPIRED, Instant.now(clock),
+        // Only a session still waiting for its code may be (re)sent one. VERIFIED is
+        // excluded: re-opening the deep link (or Telegram redelivering the same
+        // `/start` — updates are at-least-once) used to reset a consumed session to
+        // CODE_SENT, so one single-use link could mint another token pair.
+        val session = telegramLoginSessionRepository.findBySessionTokenAndStatusInAndExpiresAtAfter(
+            sessionToken, RESENDABLE_STATUSES, Instant.now(clock),
         ) ?: run {
             clientBotClient.sendMessage(chatId, "Сессия не найдена или истекла.")
             return
@@ -80,8 +86,17 @@ class TelegramLoginService(
             return
         }
 
-        val issue = otpCodeService.generate(sessionToken, OtpType.TELEGRAM_LOGIN)
-        botClient.sendMessage(chatId, "\uD83D\uDD10 Код для входа в Qleex: ${issue.code}\n\nВведите этот код на сайте.")
+        try {
+            otpCodeService.issueAndDeliver(sessionToken, OtpType.TELEGRAM_LOGIN) { issue ->
+                val sent = botClient.sendMessage(chatId, "\uD83D\uDD10 Код для входа в Qleex: ${issue.code}\n\nВведите этот код на сайте.")
+                if (!sent) throw SenderException("telegram_bot", null, "Telegram sendMessage failed")
+            }
+        } catch (e: SenderException) {
+            // The code was rolled back; the session stays PENDING so the user can
+            // simply re-open the link instead of hitting the OTP cooldown.
+            log.warn("Telegram login OTP not delivered for context={}: {}", session.botContext, e.message)
+            return
+        }
 
         // Mutate the managed entity only AFTER the OTP is sent — assigning before
         // the isConfigured early-return would still be flushed by Hibernate
@@ -184,5 +199,10 @@ class TelegramLoginService(
     private fun botClientFor(ctx: BotContext): TelegramBotClient = when (ctx) {
         BotContext.CLIENT -> clientBotClient
         BotContext.MASTER -> masterBotClient
+    }
+
+    companion object {
+        /** Sessions that may still be (re)sent a code — never VERIFIED or EXPIRED. */
+        val RESENDABLE_STATUSES = listOf(TelegramLoginStatus.PENDING, TelegramLoginStatus.CODE_SENT)
     }
 }

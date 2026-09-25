@@ -3,6 +3,7 @@ package com.qleex.auth.sender
 import com.qleex.audit.AuditService
 import com.qleex.auth.otp.OtpCodeService
 import com.qleex.auth.otp.OtpType
+import com.qleex.auth.otp.issueAndDeliver
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.response.ErrorCode
 import com.qleex.common.security.HmacTokenVerifyResult
@@ -182,8 +183,7 @@ class PhoneManagementService(
             )
         }
 
-        val issue = otpCodeService.generate(phone, OtpType.PHONE_ADD)
-        sendOtpSms(phone, issue.code)
+        otpCodeService.issueAndDeliver(phone, OtpType.PHONE_ADD) { sendOtpSms(phone, it.code) }
 
         auditService.log(
             action = "PHONE_ADD_REQUESTED",
@@ -328,8 +328,7 @@ class PhoneManagementService(
         detector.detectAfterDeviceChange(user, current.providerUserId, newPhone)
 
         // OTP to the NEW number — proves SIM possession before swap.
-        val issue = otpCodeService.generate(newPhone, OtpType.PHONE_CHANGE)
-        sendOtpSms(newPhone, issue.code)
+        otpCodeService.issueAndDeliver(newPhone, OtpType.PHONE_CHANGE) { sendOtpSms(newPhone, it.code) }
 
         auditService.log(
             action = "PHONE_CHANGE_REQUESTED",

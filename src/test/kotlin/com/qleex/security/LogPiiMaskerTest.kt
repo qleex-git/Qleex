@@ -158,4 +158,23 @@ class LogPiiMaskerTest {
         val result = LogPiiMasker.mask(msg)
         assertNotNull(result)
     }
+
+    // ── maskOrRedact (logback / Sentry hooks) ──
+
+    @Test
+    fun `maskOrRedact masks like mask and maps null to empty`() {
+        assertEquals(LogPiiMasker.mask("call +79991234567"), LogPiiMasker.maskOrRedact("call +79991234567"))
+        assertEquals("", LogPiiMasker.maskOrRedact(null))
+    }
+
+    @Test
+    fun `maskOrRedact redacts instead of dropping or leaking when masking fails`() {
+        // Сбой маскировщика внутри logback-хука раньше терял событие целиком,
+        // а в Sentry — уходил наружу БЕЗ маскировки. Теперь — заглушка без PII.
+        val raw = "user +79991234567 failed"
+        val result = LogPiiMasker.maskOrRedact(raw) { throw StackOverflowError() }
+
+        assertFalse(result.contains("79991234567"), "raw PII must not survive a masking failure")
+        assertTrue(result.startsWith("[redacted: PII masking failed (StackOverflowError)"), result)
+    }
 }

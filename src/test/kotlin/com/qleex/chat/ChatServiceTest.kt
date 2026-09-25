@@ -12,6 +12,7 @@ import com.qleex.chat.repository.ChatMessageRepository
 import com.qleex.chat.repository.ChatReadCursorRepository
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.outbox.OutboxService
+import com.qleex.common.redis.stubIncrementInWindow
 import com.qleex.masters.entity.MasterProfile
 import com.qleex.masters.entity.MasterService
 import com.qleex.support.SupportTicketService
@@ -27,7 +28,6 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.*
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.redis.core.StringRedisTemplate
-import org.springframework.data.redis.core.ValueOperations
 import org.springframework.security.access.AccessDeniedException
 import java.time.Clock
 import java.time.Instant
@@ -59,7 +59,6 @@ class ChatServiceTest {
 
     @Mock lateinit var chatBlockService: com.qleex.chat.block.ChatBlockService
 
-    @Mock lateinit var valueOps: ValueOperations<String, String>
 
     private lateinit var chatService: ChatService
     private val chatPolicy = BookingChatPolicy()
@@ -131,8 +130,7 @@ class ChatServiceTest {
 
     @BeforeEach
     fun setUp() {
-        lenient().whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
-        lenient().whenever(valueOps.increment(any<String>())).thenReturn(1L)
+        redisTemplate.stubIncrementInWindow(lenient = true) { _, _ -> 1L }
 
         chatService = ChatService(
             threadRepository,
@@ -333,7 +331,7 @@ class ChatServiceTest {
 
         whenever(bookingRepository.findById(bookingId)).thenReturn(Optional.of(booking))
         whenever(threadRepository.findByBookingId(bookingId)).thenReturn(thread)
-        whenever(valueOps.increment(any<String>())).thenReturn(31L)
+        redisTemplate.stubIncrementInWindow { _, _ -> 31L }
 
         val ex = assertThrows(BusinessRuleException::class.java) {
             chatService.sendMessage(clientUser, bookingId, SendChatMessageDto(message = "Hello"))

@@ -49,6 +49,11 @@ class OtpSendServiceTest {
     @BeforeEach
     fun setUp() {
         meterRegistry = SimpleMeterRegistry()
+        // OTP-send path now inspects the DeliveryResult (requireSentIfRetryable) —
+        // an unstubbed mock would return null for the non-null result.
+        org.mockito.Mockito.lenient().`when`(
+            otpEmailService.sendCode(any(), any(), any(), any(), anyOrNull(), any()),
+        ).thenReturn(com.qleex.notifications.delivery.DeliveryResult.Sent())
         service = OtpSendService(
             otpCodeService = otpCodeService,
             phoneCodeDeliveryService = phoneCodeDeliveryService,
@@ -145,6 +150,30 @@ class OtpSendServiceTest {
             service.requestPhoneOtp("+79991234567", DeliveryChannel.SMS)
         }
         assertEquals(boom, thrown)
+    }
+
+    @Test
+    fun `requestEmailOtp and requestStaffEmailOtp roll back the code when the email send fails`() {
+        // Раньше откат был только у телефона: сбой Postbox оставлял строку, и её
+        // кулдаун не давал запросить код повторно — в т.ч. сотруднику на вход.
+        val clientIssue = OtpIssue(UUID.randomUUID(), "111111", Instant.now().plusSeconds(300))
+        val staffIssue = OtpIssue(UUID.randomUUID(), "222222", Instant.now().plusSeconds(300))
+        whenever(otpCodeService.generate(any(), eq(OtpType.EMAIL))).thenReturn(clientIssue)
+        whenever(otpCodeService.generate(any(), eq(OtpType.EMAIL_STAFF))).thenReturn(staffIssue)
+        org.mockito.kotlin.doThrow(IllegalStateException("postbox down")).whenever(otpEmailService).sendCode(
+            to = any(),
+            code = any(),
+            locale = anyOrNull(),
+            staff = any(),
+            staffAudience = anyOrNull(),
+            master = any(),
+        )
+
+        org.junit.jupiter.api.assertThrows<IllegalStateException> { service.requestEmailOtp("user@example.com") }
+        org.junit.jupiter.api.assertThrows<IllegalStateException> { service.requestStaffEmailOtp("admin@example.com") }
+
+        verify(otpCodeService).discard(eq(clientIssue.otpId))
+        verify(otpCodeService).discard(eq(staffIssue.otpId))
     }
 
     @Test

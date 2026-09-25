@@ -133,12 +133,6 @@ class PhoneCodeDeliveryServiceTest {
     }
 
     @Test
-    fun `maskPhone masks correctly`() {
-        assertEquals("+799******67", maskPhone("+79991234567"))
-        assertEquals("***", maskPhone("+79"))
-    }
-
-    @Test
     fun `TG disabled fallback to SMS sends via smsSender`() {
         val service = createService(tgGateway = null)
         service.send("+79991234567", "654321", DeliveryChannel.TELEGRAM, otpId)

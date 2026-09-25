@@ -21,7 +21,7 @@ import net.logstash.logback.composite.loggingevent.MessageJsonProvider
  */
 class PiiMaskingJsonProvider : MessageJsonProvider() {
     override fun writeTo(generator: JsonGenerator, event: ILoggingEvent) {
-        val masked = LogPiiMasker.mask(event.formattedMessage) ?: ""
+        val masked = LogPiiMasker.maskOrRedact(event.formattedMessage)
         generator.writeStringField(fieldName ?: "message", masked)
     }
 }

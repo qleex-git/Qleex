@@ -171,9 +171,7 @@ class TokenIssuanceService(
         return TokenResponseDto(
             // Bind the AT to the same surface the RT was minted for (resolved from
             // the login request inside saveRefreshToken) — see AuthSurface.
-            accessToken = jwtService.generateAccessToken(
-                user, savedRt.sessionId, AuthSurface.fromName(savedRt.surface),
-            ),
+            accessToken = jwtService.accessTokenFor(user, savedRt),
             refreshToken = rawRefreshToken,
             isNewUser = isNewUser,
         )

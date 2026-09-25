@@ -25,6 +25,7 @@ import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.exception.NotFoundException
 import com.qleex.common.outbox.DomainEvent
 import com.qleex.common.outbox.OutboxService
+import com.qleex.common.redis.incrementInWindow
 import com.qleex.common.response.ErrorCode
 import com.qleex.support.SupportTicketService
 import com.qleex.support.dto.CreateTicketDto
@@ -508,8 +509,7 @@ class ChatService(
         val flag = checkNotNull(pairChatFlag) { "pairChatFlag required for initiate rate limit" }
         val key = "chat:initiate:$masterUserId"
         try {
-            val count = redisTemplate.opsForValue().increment(key) ?: 1
-            if (count == 1L) redisTemplate.expire(key, java.time.Duration.ofDays(1))
+            val count = redisTemplate.incrementInWindow(key, java.time.Duration.ofDays(1))
             if (count > flag.props.maxInitiationsPerDay) {
                 meterRegistry?.counter("pair_chat.initiate", "result", "rate_limited")?.increment()
                 throw BusinessRuleException("Слишком много новых диалогов за сегодня", ErrorCode.RATE_LIMITED)
@@ -963,10 +963,7 @@ class ChatService(
     private fun checkRateLimit(userId: UUID, threadId: UUID) {
         val key = "chat:rate:$threadId:$userId"
         try {
-            val count = redisTemplate.opsForValue().increment(key) ?: 1
-            if (count == 1L) {
-                redisTemplate.expire(key, RATE_LIMIT_WINDOW)
-            }
+            val count = redisTemplate.incrementInWindow(key, RATE_LIMIT_WINDOW)
             if (count > RATE_LIMIT_MAX) {
                 throw BusinessRuleException("Слишком много сообщений, попробуйте позже", ErrorCode.RATE_LIMITED)
             }

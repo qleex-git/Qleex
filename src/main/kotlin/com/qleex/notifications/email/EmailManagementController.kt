@@ -1,6 +1,8 @@
 package com.qleex.notifications.email
 
 import com.qleex.auth.ReAuthService
+import com.qleex.auth.otp.OTP_CODE_MESSAGE
+import com.qleex.auth.otp.OTP_CODE_REGEX
 import com.qleex.common.config.AppUrlProperties
 import com.qleex.common.exception.BusinessRuleException
 import com.qleex.common.json.NormalizedEmailDeserializer
@@ -488,7 +490,7 @@ data class EmailAddVerifyDto(
     @JsonDeserialize(using = NormalizedEmailDeserializer::class)
     val email: String,
     @field:NotBlank
-    @field:Pattern(regexp = "\\d{6}", message = "OTP must be 6 digits")
+    @field:Pattern(regexp = OTP_CODE_REGEX, message = OTP_CODE_MESSAGE)
     val code: String,
 )
 
@@ -498,7 +500,7 @@ data class EmailChangeVerifyDto(
     @JsonDeserialize(using = NormalizedEmailDeserializer::class)
     val newEmail: String,
     @field:NotBlank
-    @field:Pattern(regexp = "\\d{6}", message = "OTP must be 6 digits")
+    @field:Pattern(regexp = OTP_CODE_REGEX, message = OTP_CODE_MESSAGE)
     val code: String,
 )
 

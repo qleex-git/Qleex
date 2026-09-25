@@ -80,6 +80,9 @@ class EmailManagementServiceTest {
     @BeforeEach
     fun setUp() {
         meterRegistry = io.micrometer.core.instrument.simple.SimpleMeterRegistry()
+        // OTP-send path now inspects the DeliveryResult (requireSentIfRetryable).
+        whenever(lifecycleEmail.sendEmailAddVerify(any(), any(), any(), anyOrNull())).thenReturn(com.qleex.notifications.delivery.DeliveryResult.Sent())
+        whenever(lifecycleEmail.sendEmailChangeOtp(any(), any(), any(), anyOrNull())).thenReturn(com.qleex.notifications.delivery.DeliveryResult.Sent())
         service = EmailManagementService(
             identityRepo, pendingRepo, otpService, lifecycleEmail, auditService,
             managementProps, unsubscribeProps, emailVerificationGuard, clock,

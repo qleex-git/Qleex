@@ -61,9 +61,11 @@ class PendingPhoneChangeCleanupScheduler(
             ),
         ) {
             val finalized = repository.finalizeExpired(clock.instant())
-            // Counter even when 0 — operators want to see the scheduler is firing
-            // (a non-incrementing rate over 24h+ flags a stuck quartz/lock issue
-            // independent of whether there were rows to reap).
+            // Liveness and volume are separate counters: increment(0.0) does not move
+            // a counter, so a single "finalized" counter looked exactly like a dead
+            // scheduler on every quiet day. `runs` (+1 per run) is what a
+            // "scheduler stopped" alert must watch; `finalized` is volume only.
+            meterRegistry.counter("phone.management.pending_change.cleanup.runs").increment()
             meterRegistry.counter("phone.management.pending_change.finalized").increment(finalized.toDouble())
             if (finalized > 0) {
                 log.info("PendingPhoneChangeCleanup: finalized {} expired rows", finalized)

@@ -89,14 +89,15 @@ class TelegramLoginServiceTest {
         )
 
         whenever(
-            telegramLoginSessionRepository.findBySessionTokenAndStatusNotAndExpiresAtAfter(
-                eq("test-session-token"), eq(TelegramLoginStatus.EXPIRED), any()
+            telegramLoginSessionRepository.findBySessionTokenAndStatusInAndExpiresAtAfter(
+                eq("test-session-token"), eq(TelegramLoginService.RESENDABLE_STATUSES), any()
             )
         ).thenReturn(session)
         whenever(otpCodeService.generate("test-session-token", OtpType.TELEGRAM_LOGIN))
             .thenReturn(com.qleex.auth.otp.OtpIssue(java.util.UUID.randomUUID(), "123456", Instant.now().plusSeconds(300)))
         whenever(telegramLoginSessionRepository.save(any<TelegramLoginSession>())).thenAnswer { it.arguments[0] }
         whenever(clientBotClient.isConfigured).thenReturn(true)
+        whenever(clientBotClient.sendMessage(any(), any())).thenReturn(true)
 
         telegramLoginService.handleBotCallback("test-session-token", 99999L, 12345L)
 
@@ -104,6 +105,50 @@ class TelegramLoginServiceTest {
         assertEquals(99999L, session.telegramChatId)
         assertEquals(TelegramLoginStatus.CODE_SENT, session.status)
         verify(clientBotClient).sendMessage(eq(99999L), argThat { this.contains("123456") })
+    }
+
+    @Test
+    fun `handleBotCallback never re-opens a consumed session`() {
+        // A VERIFIED/EXPIRED session is not in RESENDABLE_STATUSES → the lookup misses.
+        assertFalse(TelegramLoginStatus.VERIFIED in TelegramLoginService.RESENDABLE_STATUSES)
+        assertFalse(TelegramLoginStatus.EXPIRED in TelegramLoginService.RESENDABLE_STATUSES)
+        whenever(
+            telegramLoginSessionRepository.findBySessionTokenAndStatusInAndExpiresAtAfter(
+                eq("used-token"), eq(TelegramLoginService.RESENDABLE_STATUSES), any()
+            )
+        ).thenReturn(null)
+
+        telegramLoginService.handleBotCallback("used-token", 99999L, 12345L)
+
+        verify(otpCodeService, never()).generate(any(), any())
+        verify(telegramLoginSessionRepository, never()).save(any<TelegramLoginSession>())
+    }
+
+    @Test
+    fun `handleBotCallback rolls the code back and keeps the session PENDING when Telegram send fails`() {
+        val session = TelegramLoginSession(
+            sessionToken = "flaky-token",
+            status = TelegramLoginStatus.PENDING,
+            botContext = BotContext.CLIENT,
+            expiresAt = Instant.now().plusSeconds(600),
+            createdAt = Instant.now(),
+        )
+        val otpId = java.util.UUID.randomUUID()
+        whenever(
+            telegramLoginSessionRepository.findBySessionTokenAndStatusInAndExpiresAtAfter(
+                eq("flaky-token"), eq(TelegramLoginService.RESENDABLE_STATUSES), any()
+            )
+        ).thenReturn(session)
+        whenever(otpCodeService.generate("flaky-token", OtpType.TELEGRAM_LOGIN))
+            .thenReturn(com.qleex.auth.otp.OtpIssue(otpId, "111222", Instant.now().plusSeconds(300)))
+        whenever(clientBotClient.isConfigured).thenReturn(true)
+        whenever(clientBotClient.sendMessage(any(), any())).thenReturn(false)
+
+        telegramLoginService.handleBotCallback("flaky-token", 99999L, 12345L)
+
+        verify(otpCodeService).discard(otpId)
+        assertEquals(TelegramLoginStatus.PENDING, session.status)
+        verify(telegramLoginSessionRepository, never()).save(any<TelegramLoginSession>())
     }
 
     @Test
@@ -272,14 +317,15 @@ class TelegramLoginServiceTest {
         )
 
         whenever(
-            telegramLoginSessionRepository.findBySessionTokenAndStatusNotAndExpiresAtAfter(
-                eq("master-session"), eq(TelegramLoginStatus.EXPIRED), any()
+            telegramLoginSessionRepository.findBySessionTokenAndStatusInAndExpiresAtAfter(
+                eq("master-session"), eq(TelegramLoginService.RESENDABLE_STATUSES), any()
             )
         ).thenReturn(session)
         whenever(otpCodeService.generate("master-session", OtpType.TELEGRAM_LOGIN))
             .thenReturn(com.qleex.auth.otp.OtpIssue(java.util.UUID.randomUUID(), "654321", Instant.now().plusSeconds(300)))
         whenever(telegramLoginSessionRepository.save(any<TelegramLoginSession>())).thenAnswer { it.arguments[0] }
         whenever(masterBotClient.isConfigured).thenReturn(true)
+        whenever(masterBotClient.sendMessage(any(), any())).thenReturn(true)
 
         telegramLoginService.handleBotCallback("master-session", 88888L, 77777L)
 

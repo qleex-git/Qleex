@@ -1,10 +1,12 @@
 package com.qleex.bot
 
 import com.qleex.bot.dto.TelegramUpdatesResponse
+import com.qleex.common.http.jdkRequestFactory
 import io.github.resilience4j.bulkhead.BulkheadRegistry
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry
 import io.github.resilience4j.ratelimiter.RateLimiterRegistry
 import io.github.resilience4j.retry.RetryRegistry
+import java.time.Duration
 import org.slf4j.LoggerFactory
 import org.springframework.web.client.RestClient
 
@@ -57,11 +59,7 @@ class TelegramBotClient(
         RestClient.builder()
             .baseUrl("https://api.telegram.org/bot$botToken")
             .requestFactory(
-                org.springframework.http.client.JdkClientHttpRequestFactory(
-                    java.net.http.HttpClient.newBuilder()
-                        .connectTimeout(java.time.Duration.ofSeconds(5))
-                        .build(),
-                ).also { it.setReadTimeout(java.time.Duration.ofSeconds(30)) }
+                jdkRequestFactory(connect = Duration.ofSeconds(5), read = Duration.ofSeconds(30))
             )
             .build()
     }
@@ -93,9 +91,14 @@ class TelegramBotClient(
             }
         }
 
-    fun sendMessage(chatId: Long, text: String) {
-        if (!isConfigured) return
-        try {
+    /**
+     * Best-effort send: failures are logged, never thrown (most callers are
+     * notifications). Returns whether the message was accepted, for callers whose
+     * correctness depends on delivery (e.g. a login code).
+     */
+    fun sendMessage(chatId: Long, text: String): Boolean {
+        if (!isConfigured) return false
+        return try {
             protectedCall {
                 client.post()
                     .uri("/sendMessage")
@@ -103,8 +106,10 @@ class TelegramBotClient(
                     .retrieve()
                     .toBodilessEntity()
             }
+            true
         } catch (ex: Exception) {
             log.warn("Failed to send Telegram message to chatId={}: {}", chatId, ex.message)
+            false
         }
     }
 

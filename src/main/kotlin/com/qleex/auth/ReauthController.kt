@@ -2,6 +2,8 @@ package com.qleex.auth
 
 import com.qleex.audit.AuditService
 import com.qleex.auth.mfa.StaffMfaService
+import com.qleex.auth.otp.OTP_CODE_MESSAGE
+import com.qleex.auth.otp.OTP_CODE_REGEX
 import com.qleex.auth.otp.OtpCodeService
 import com.qleex.auth.otp.OtpType
 import com.qleex.common.exception.BusinessRuleException
@@ -184,7 +186,7 @@ data class ReauthWebauthnVerifyDto(
 
 data class ReauthRequestDto(
     @field:NotBlank
-    @field:Pattern(regexp = "\\d{6}", message = "OTP must be 6 digits")
+    @field:Pattern(regexp = OTP_CODE_REGEX, message = OTP_CODE_MESSAGE)
     val otp: String,
     /**
      * Which channel the OTP belongs to. Avoids us incrementing attempts on

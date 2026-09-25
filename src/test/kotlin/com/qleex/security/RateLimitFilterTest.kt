@@ -1,12 +1,13 @@
 package com.qleex.security
 
+import com.qleex.common.redis.stubIncrementInWindow
+import com.qleex.common.redis.verifyIncrementInWindow
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
 import org.springframework.data.redis.core.StringRedisTemplate
-import org.springframework.data.redis.core.ValueOperations
 import org.springframework.mock.web.MockFilterChain
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
@@ -23,7 +24,6 @@ class RateLimitFilterTest {
 
     private lateinit var filter: RateLimitFilter
     private lateinit var redisTemplate: StringRedisTemplate
-    private lateinit var valueOps: ValueOperations<String, String>
 
     /** Simple in-memory counter to simulate Redis INCR */
     private val counters = ConcurrentHashMap<String, Long>()
@@ -32,13 +32,7 @@ class RateLimitFilterTest {
     fun setUp() {
         counters.clear()
         redisTemplate = mock()
-        valueOps = mock()
-        whenever(redisTemplate.opsForValue()).thenReturn(valueOps)
-        whenever(valueOps.increment(any<String>())).thenAnswer { invocation ->
-            val key = invocation.getArgument<String>(0)
-            counters.merge(key, 1L, Long::plus)
-        }
-        whenever(redisTemplate.expire(any<String>(), any<Duration>())).thenReturn(true)
+        redisTemplate.stubIncrementInWindow { key, _ -> counters.merge(key, 1L, Long::plus)!! }
 
         filter = RateLimitFilter(
             props = RateLimitProperties(enabled = true, maxBuckets = 100_000, bucketTtlMinutes = 15),
@@ -298,6 +292,26 @@ class RateLimitFilterTest {
         assertEquals(429, res.status, "6th booking create should be rate-limited")
     }
 
+    // Первая по порядку ветка `when` выигрывает. Общий `contains("/verify")` стоял выше
+    // точных веток и перехватывал их: /me/phone/verify-add получал 10/мин (600/ч)
+    // вместо 10/ч, а подтверждение passkey сотрудника — `verify` вместо `mfa_mgmt`.
+    @Test
+    fun `phone verify-add is not shadowed by the generic verify bucket`() {
+        assertEquals("phone_mgmt_request", filter.resolveCategory("/api/v1/app/me/phone/verify-add", "POST"))
+    }
+
+    @Test
+    fun `staff passkey register verify is not shadowed by the generic verify bucket`() {
+        assertEquals("mfa_mgmt", filter.resolveCategory("/api/v1/app/me/mfa/register/verify", "POST"))
+    }
+
+    @Test
+    fun `auth verify endpoints still use the verify bucket`() {
+        assertEquals("verify", filter.resolveCategory("/api/v1/auth/phone/verify", "POST"))
+        assertEquals("verify", filter.resolveCategory("/api/v1/auth/email/verify", "POST"))
+        assertEquals("verify", filter.resolveCategory("/api/v1/app/me/email/verify-add", "POST"))
+    }
+
     // PR-8 — email-management OTP-issuing endpoints.
     @Test
     fun `email mgmt add resolves to email_mgmt_request category`() {
@@ -372,7 +386,7 @@ class RateLimitFilterTest {
 
     @Test
     fun `public reviews showcase fails open when Redis is down (public read, not security-critical)`() {
-        whenever(valueOps.increment(any<String>())).thenThrow(RuntimeException("Redis down"))
+        redisTemplate.stubIncrementInWindow { _, _ -> throw RuntimeException("Redis down") }
         val req = MockHttpServletRequest("GET", "/api/v1/public/reviews/showcase")
         req.remoteAddr = "10.0.0.62"
         val res = MockHttpServletResponse()
@@ -384,7 +398,7 @@ class RateLimitFilterTest {
 
     @Test
     fun `redis failure allows request through (fail-open)`() {
-        whenever(valueOps.increment(any<String>())).thenThrow(RuntimeException("Redis down"))
+        redisTemplate.stubIncrementInWindow { _, _ -> throw RuntimeException("Redis down") }
 
         // Security-critical category (otp) → fail-CLOSED → 503
         val criticalReq = MockHttpServletRequest("POST", "/api/v1/auth/phone/request")
@@ -409,7 +423,7 @@ class RateLimitFilterTest {
         req.remoteAddr = "10.0.0.90"
         filter.doFilter(req, MockHttpServletResponse(), MockFilterChain())
 
-        verify(redisTemplate).expire(eq("rate_limit:otp:10.0.0.90"), eq(Duration.ofMinutes(1)))
+        redisTemplate.verifyIncrementInWindow("rate_limit:otp:10.0.0.90", Duration.ofMinutes(1))
     }
 
     // --- geo_detect: trusted internal X-Qleex-Geo-IP keys per real client IP ---
@@ -424,10 +438,7 @@ class RateLimitFilterTest {
         req.addHeader("X-Qleex-Geo-IP", "203.0.113.123")
         filter.doFilter(req, MockHttpServletResponse(), MockFilterChain())
 
-        verify(redisTemplate).expire(
-            eq("rate_limit:geo_detect:203.0.113.123"),
-            eq(Duration.ofMinutes(1)),
-        )
+        redisTemplate.verifyIncrementInWindow("rate_limit:geo_detect:203.0.113.123", Duration.ofMinutes(1))
     }
 
     @Test
@@ -439,10 +450,7 @@ class RateLimitFilterTest {
         req.addHeader("X-Qleex-Geo-IP", "8.8.8.8")
         filter.doFilter(req, MockHttpServletResponse(), MockFilterChain())
 
-        verify(redisTemplate).expire(
-            eq("rate_limit:geo_detect:198.51.100.5"),
-            eq(Duration.ofMinutes(1)),
-        )
+        redisTemplate.verifyIncrementInWindow("rate_limit:geo_detect:198.51.100.5", Duration.ofMinutes(1))
     }
 
     @Test

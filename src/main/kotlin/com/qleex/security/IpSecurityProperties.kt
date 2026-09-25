@@ -13,7 +13,6 @@ data class IpSecurityProperties(
         "10.0.0.0/8",
         "172.16.0.0/12",
         "192.168.0.0/16",
-        "100.64.0.0/10",  // carrier-grade NAT (RFC 6598)
         "fc00::/7",       // IPv6 Unique Local
         "fe80::/10",      // IPv6 Link-local
     ),

@@ -9,9 +9,9 @@ import java.util.UUID
 
 interface TelegramLoginSessionRepository : JpaRepository<TelegramLoginSession, UUID> {
 
-    fun findBySessionTokenAndStatusNotAndExpiresAtAfter(
+    fun findBySessionTokenAndStatusInAndExpiresAtAfter(
         sessionToken: String,
-        excludeStatus: TelegramLoginStatus,
+        statuses: Collection<TelegramLoginStatus>,
         now: Instant,
     ): TelegramLoginSession?
 

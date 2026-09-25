@@ -53,4 +53,21 @@ object LogPiiMasker {
         }
         return s
     }
+
+    /**
+     * [mask] for the logback hooks (JSON providers, `%piiMsg`). A throw there makes
+     * logback drop the WHOLE event, so a masking failure (e.g. a regex blowing the
+     * stack on a huge unbroken token) would silently eat an error log. Falling back
+     * to the raw text is not an option either — that is exactly the PII leak the
+     * masker exists to stop — so the event survives with its content redacted.
+     */
+    fun maskOrRedact(message: String?): String = maskOrRedact(message, ::mask)
+
+    internal fun maskOrRedact(message: String?, masker: (String?) -> String?): String =
+        try {
+            masker(message) ?: ""
+        } catch (e: Throwable) {
+            // StackOverflowError is an Error, not an Exception — hence Throwable.
+            "[redacted: PII masking failed (${e.javaClass.simpleName}), ${message?.length ?: 0} chars]"
+        }
 }
