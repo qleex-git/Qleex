@@ -80,10 +80,18 @@ docker push cr.yandex/<registry>/qleex-web:<tag>
 
 ## Перед push в registry
 
-Docker-авторизация на VM и локально протухает:
+Docker-авторизация протухает (IAM-токен живёт ~12 ч) — и на Mac, и на VM, но
+обновляется по-разному:
 
 ```bash
+# Mac (push): токен из локального профиля yc
 yc iam create-token | docker login --username iam --password-stdin cr.yandex
+
+# VM (pull): профиля yc там НЕТ намеренно (см. bootstrap-vm.sh §5b) — токен
+# сервисного аккаунта берётся из metadata-сервиса инстанса
+ssh -i ~/.ssh/qleex_prod ubuntu@<IP> 'curl -sf -H "Metadata-Flavor: Google" \
+  http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token \
+  | jq -r .access_token | docker login --username iam --password-stdin cr.yandex'
 ```
 
 Дальше — по `docs/runbooks/deploy-rollback.md`. На VM `docker compose`

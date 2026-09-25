@@ -46,15 +46,29 @@ ssh -i ~/.ssh/qleex_prod ubuntu@<IP> 'cd /opt/qleex && \
   docker compose --env-file .env.prod -f docker-compose.prod.yml \
     --profile monitoring --profile tools down --timeout 30 && sync'
 
-# 3. Остановить ВМ и снять снапшот
+# 3. Ужать диск перед снапшотом — без этого снапшот ~34 ГБ вместо ~6 (разбор ниже).
+#    Сервисы уже погашены, поэтому `prune -a` снесёт ВСЕ образы — так и нужно:
+#    при возврате они пересобираются (шаг 3 «Возврата»).
+#    БЕЗ `--volumes` — иначе удалится том с базой.
+#    `fstrim` обязателен: без него освобождённые блоки остаются в снапшоте.
+ssh -i ~/.ssh/qleex_prod ubuntu@<IP> 'docker system prune -a -f && \
+  sudo journalctl --vacuum-size=100M && sudo fstrim -v /'
+
+# 4. Остановить ВМ и снять снапшот
 yc compute instance stop <INSTANCE_ID>
 yc compute snapshot create --disk-id <BOOT_DISK_ID> --name qleex-prod-vm-boot-<YYYYMMDD>
 
-# 4. ТОЛЬКО после status=READY у снапшота — удалить ВМ (диск уходит вместе с ней)
+# 5. ТОЛЬКО после status=READY у снапшота — удалить ВМ (диск уходит вместе с ней)
 yc compute snapshot get <SNAPSHOT_ID> --format json | jq -r .status   # ждём READY
 yc compute instance delete <INSTANCE_ID>
 
-# 5. Убедиться, что статический адрес остался зарезервированным
+# 6. Удалить образы из Container Registry (~10 ₽/мес; при возврате их всё равно
+#    пересобирают). С Mac — нужен профиль yc. Сначала посмотреть, что удалится:
+yc container image list --registry-id crp9jtd58o773bfq2no4
+yc container image list --registry-id crp9jtd58o773bfq2no4 --format json \
+  | jq -r '.[].id' | xargs -n1 yc container image delete
+
+# 7. Убедиться, что статический адрес остался зарезервированным
 yc vpc address list        # qleex-prod-static → RESERVED=true, USED=false
 ```
 
@@ -69,10 +83,11 @@ yc vpc address list        # qleex-prod-static → RESERVED=true, USED=false
 накопилось несколько десятков. Полезных данных — 384 МБ в томах и 33 МБ в
 `/opt/qleex`.
 
-Чистка: `docker system prune -a` (БЕЗ `--volumes` — иначе снесёт том с базой),
-`journalctl --vacuum-size`, затем **обязательно `fstrim /`**. Без `fstrim`
-освобождённые блоки остаются занятыми с точки зрения снапшота, и он не ужмётся.
-Результат: занято 3.5 ГБ вместо 33 ГБ, снапшот 6.2 ГБ вместо 34.3 ГБ.
+Чистка — теперь шаг 3 «Консервации»: `docker system prune -a` (БЕЗ `--volumes` —
+иначе снесёт том с базой), `journalctl --vacuum-size=100M`, затем **обязательно
+`fstrim /`**. Без `fstrim` освобождённые блоки остаются занятыми с точки зрения
+снапшота, и он не ужмётся. Результат: занято 3.5 ГБ вместо 33 ГБ, снапшот 6.2 ГБ
+вместо 34.3 ГБ.
 
 Вывод на будущее: держать на проде `docker image prune` в cron (сейчас есть
 `qleex-prune`, но он, судя по накопившимся 84 образам, чистит недостаточно
@@ -93,10 +108,15 @@ yc compute instance create --name qleex-prod-vm --zone ru-central1-a \
   --network-interface subnet-name=<SUBNET>,nat-ip-version=ipv4,nat-address=93.77.185.139 \
   --ssh-key ~/.ssh/qleex_prod.pub
 
-# 3. Пересобрать и запушить образы — в registry их НЕТ (удалены при консервации).
-#    Порядок и грабли — в manual-deploy-runtime-image.md. Ориентировочно 30–40 минут.
-#    ⚠️ После долгого простоя docker-авторизация на VM протухла: обновить токеном
-#    metadata-сервиса инстанса, а не локальным `yc iam create-token`.
+# 3. Пересобрать и запушить образы — в registry их НЕТ (удалены в шаге 6
+#    консервации). Сборка и push — с Mac, по manual-deploy-runtime-image.md
+#    (там же, как обновить авторизацию на Mac). Ориентировочно 30–40 минут.
+#    ⚠️ На VM docker-авторизация после простоя протухла. Профиля yc на VM нет
+#    намеренно, поэтому `yc iam create-token` там не сработает — токен берётся из
+#    metadata-сервиса инстанса:
+ssh -i ~/.ssh/qleex_prod ubuntu@93.77.185.139 'curl -sf -H "Metadata-Flavor: Google" \
+  http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token \
+  | jq -r .access_token | docker login --username iam --password-stdin cr.yandex'
 
 # 4. Поднять сервисы
 ssh -i ~/.ssh/qleex_prod ubuntu@93.77.185.139 'cd /opt/qleex && \
