@@ -88,7 +88,7 @@ dependencies {
     implementation("org.flywaydb:flyway-database-postgresql")
 
     // Rate limiting
-    implementation("com.bucket4j:bucket4j_jdk17-core:8.14.0")
+    implementation("com.bucket4j:bucket4j_jdk17-core:8.17.0")
     implementation("com.github.ben-manes.caffeine:caffeine")
 
     // OpenAPI / Swagger
