@@ -151,7 +151,7 @@ jobs:
             "${{ steps.vars.outputs.image }}@${{ steps.build.outputs.digest }}"
 
       - name: Deploy on VM
-        uses: appleboy/ssh-action@v1.0.3
+        uses: appleboy/ssh-action@v1.2.5
         with:
           host: ${{ secrets.VM_HOST }}
           username: ${{ secrets.VM_USER }}
