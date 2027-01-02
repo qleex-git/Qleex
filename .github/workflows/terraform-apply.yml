@@ -50,7 +50,7 @@ jobs:
     environment: ${{ (inputs.root == 'environments/prod' || inputs.root == 'bootstrap') && 'prod' || 'staging' }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: opentofu/setup-opentofu@v1
         with:
