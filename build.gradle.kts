@@ -7,7 +7,7 @@ plugins {
     // Email templating: project-local Node toolchain (no system Node). Drives react-email compilation.
     id("com.github.node-gradle.node") version "7.1.0"
     kotlin("jvm") version "2.1.10"
-    kotlin("plugin.spring") version "2.1.10"
+    kotlin("plugin.spring") version "2.3.20"
     kotlin("plugin.jpa") version "2.1.10"
     // Coverage — `./gradlew koverXmlReport` / `koverHtmlReport`. No CI gate yet (the full suite
     // must be JVM-split first, see docs/TEST_AUDIT.md), but gives an objective local number.
